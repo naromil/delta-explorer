@@ -79,7 +79,7 @@ import {
 import type { CanvasContextLink } from '@delta/core/canvas-context'
 import { contextExcerpts, sessionContextLinks } from '@delta/core/canvas-context'
 import { estimateTokens } from '@delta/core/context-budget'
-import type { ExpansionTarget } from '@delta/core/rich-text'
+import type { ExpansionTarget, GuidanceMark } from '@delta/core/rich-text'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
@@ -89,6 +89,8 @@ import { ToolActivityContext } from '../lib/tool-activity'
 import { useExpansionContextMenu } from '../conversation/useExpansionContextMenu'
 import type { SelectedPassage } from '../conversation/useExpansionContextMenu'
 import { isEditableTarget } from '../lib/editable'
+import { guidanceTarget } from '../lib/guidance'
+import type { GuidanceAction } from '../conversation/useGuidanceHover'
 import type { ConversationMeta, Turn } from '@delta/core/conversation'
 import type { ViewportMotion } from '../lib/viewport-motion'
 import { createViewportMotion } from '../lib/viewport-motion'
@@ -390,24 +392,64 @@ function CanvasBoard({
     if (kept.length !== selectedRef.current.size) select(kept)
   }, [cards, frames, links, select])
 
-  const beginPlacing = useCallback((turnId: number, target: ExpansionTarget, prompt?: string) => {
-    const host = cardsRef.current.find((card) =>
-      target.parentExpansionId !== undefined
-        ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
-        : (card.kind === 'message' || card.kind === 'page') && card.turnId === turnId
-    )
-    if (!host) return { ok: false as const, reason: 'turn-not-found' }
-    window.getSelection()?.removeAllRanges()
-    setDraft(null)
-    setPlacing({
-      turnId,
-      target,
-      ...(prompt !== undefined ? { prompt } : {}),
-      hostId: host.id,
-      label: flattenMarkdown(target.selection ?? '').slice(0, 40)
-    })
-    return { ok: true as const }
-  }, [])
+  const beginPlacing = useCallback(
+    (turnId: number, target: ExpansionTarget, prompt?: string, guidance?: Placing['guidance']) => {
+      const host = cardsRef.current.find((card) =>
+        target.parentExpansionId !== undefined
+          ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
+          : (card.kind === 'message' || card.kind === 'page') && card.turnId === turnId
+      )
+      if (!host) return { ok: false as const, reason: 'turn-not-found' }
+      window.getSelection()?.removeAllRanges()
+      setDraft(null)
+      setPlacing({
+        turnId,
+        target,
+        ...(prompt !== undefined ? { prompt } : {}),
+        hostId: host.id,
+        label: flattenMarkdown(target.selection ?? '').slice(0, 40),
+        ...(guidance ? { guidance } : {})
+      })
+      return { ok: true as const }
+    },
+    []
+  )
+
+  const placeSelection = useCallback(
+    (turnId: number, target: ExpansionTarget, prompt?: string) =>
+      beginPlacing(turnId, target, prompt),
+    [beginPlacing]
+  )
+
+  /**
+   * Expand on a guidance mark asks for the rectangle like any expansion, with the mark's
+   * question; Silence just hides it. Both are kept for the curator.
+   */
+  const setGuidanceStatus = canvas.setGuidanceStatus
+  const handleGuidance = useCallback(
+    (id: string, mark: GuidanceMark, action: GuidanceAction): void => {
+      const card = cardsRef.current.find((item) => item.id === id)
+      if (card?.kind !== 'message' && card?.kind !== 'expansion') return
+      const scope =
+        card.kind === 'message'
+          ? { turnId: card.turnId }
+          : { turnId: card.turnId, expansionId: card.expansionId }
+      if (action === 'silence') {
+        setGuidanceStatus(scope, mark.start, 'silenced')
+        return
+      }
+      const source = guidanceTarget(canvasRef.current.turns, scope)?.source
+      if (source === undefined) return
+      const target = {
+        start: mark.start,
+        end: mark.end,
+        selection: source.slice(mark.start, mark.end),
+        ...(scope.expansionId !== undefined ? { parentExpansionId: scope.expansionId } : {})
+      }
+      beginPlacing(scope.turnId, target, mark.question, { scope, start: mark.start })
+    },
+    [beginPlacing, setGuidanceStatus]
+  )
 
   // A page's text is a user turn, and as expandable as an answer.
   const pageTurnIds = useMemo(
@@ -461,7 +503,7 @@ function CanvasBoard({
 
   const selection = useExpansionContextMenu({
     turns,
-    onExpand: beginPlacing,
+    onExpand: placeSelection,
     onUnfold: () => {},
     canExpandTurn,
     onHighlight: canvas.toggleHighlight,
@@ -529,6 +571,9 @@ function CanvasBoard({
           rect: outcome.rect
         })
         if (!result.ok) showNotice('That selection is no longer available. Select it again.')
+        else if (placing.guidance) {
+          setGuidanceStatus(placing.guidance.scope, placing.guidance.start, 'expanded')
+        }
         setPlacing(null)
         setTool('select')
         return
@@ -546,7 +591,7 @@ function CanvasBoard({
       })
       setTool('select')
     },
-    [canvas, cards, drawnRect, placing, select, showNotice]
+    [canvas, cards, drawnRect, placing, select, setGuidanceStatus, showNotice]
   )
 
   /* ---- Pointer gestures ---- */
@@ -2220,9 +2265,11 @@ function CanvasBoard({
       onCardKeyDown: handleCardKeyDown,
       onCardClick: handleCardClick,
       onCardMenu: handleCardMenu,
-      onToggleCollapse: handleToggleCollapse
+      onToggleCollapse: handleToggleCollapse,
+      onGuidance: handleGuidance
     }),
     [
+      handleGuidance,
       askAnotherExpansion,
       goToSource,
       handleCardClick,

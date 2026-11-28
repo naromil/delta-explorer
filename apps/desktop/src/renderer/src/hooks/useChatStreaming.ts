@@ -7,7 +7,14 @@ import {
   CONVERSATION_TITLE_MAX_LENGTH
 } from '@delta/core/conversation'
 import type { ImageAttachment } from '@delta/core/attachments'
-import type { ExpansionTarget } from '@delta/core/rich-text'
+import type { ExpansionTarget, GuidanceMark } from '@delta/core/rich-text'
+import type { GuidanceScope } from '@delta/core/guidance'
+import {
+  placeGuidanceMarks,
+  setGuidanceMarksInTurns,
+  setGuidanceStatusInTurns
+} from '@delta/core/guidance'
+import { GUIDANCE_MARK_LIMIT } from '@delta/core/prompts'
 import {
   expansionMessageInput,
   expansionSubtreeIds,
@@ -22,9 +29,11 @@ import {
   updateExpansion
 } from '@delta/core/rich-text'
 import { isAnchoredRange } from '@delta/ui/lib/markdown'
+import { guidanceAnchor, guidanceTarget } from '@delta/ui/lib/guidance'
 import type {
   ActivityLabels,
   ExpandOutcome,
+  GuidanceAction,
   HighlightRequest,
   ToolActivity
 } from '@delta/ui/conversation'
@@ -46,6 +55,47 @@ import type { ConversationMeta } from './chat/persistence'
 import { subscribeChatTransport } from './chat/transport'
 
 let nextTurnId = Date.now()
+
+/** Expand or Silence a guidance mark in a turn, or in one of its expansions. */
+export type GuidanceHandler = (
+  scope: GuidanceScope,
+  mark: GuidanceMark,
+  action: GuidanceAction
+) => void
+
+/** The answer in `scope` and the request that ends with it, as a follow-up would send it. */
+function guidanceRequest(
+  state: ConversationState,
+  scope: GuidanceScope,
+  role: 'chat' | 'lookup'
+): { source: string; messages: ProviderMessage[] } | null {
+  const index = state.turns.findIndex((turn) => turn.id === scope.turnId)
+  const turn = state.turns[index]
+  if (!turn || turn.role !== 'assistant' || turn.error) return null
+  if (scope.expansionId === undefined) {
+    if (turn.marks !== undefined || turn.content.trim() === '') return null
+    const upTo = { ...state, turns: state.turns.slice(0, index + 1) }
+    return { source: turn.content, messages: serializeForChat(upTo, role) }
+  }
+  const location = findExpansionInTurns(state.turns, scope.expansionId)
+  const node = location?.node
+  if (!node || node.status !== 'done' || node.marks !== undefined) return null
+  if (node.answer.trim() === '') return null
+  const asked = buildExpandRequest(
+    state,
+    turn,
+    location.parent?.id,
+    node,
+    role,
+    node.prompt,
+    node.attachments
+  )
+  if (!asked) return null
+  return {
+    source: node.answer,
+    messages: [...asked, { role: 'assistant', content: node.answer }]
+  }
+}
 
 interface UseChatStreamingOptions {
   role?: 'chat' | 'lookup'
@@ -80,6 +130,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   editExpansion: (expansionId: number, prompt: string) => void
   dismissExpansion: (expansionId: number) => void
   toggleHighlight: HighlightRequest
+  guide: GuidanceHandler
   fold: (id: number) => void
   unfold: (id: number) => void
   renameConversation: (title: string) => void
@@ -102,6 +153,9 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   const expansionIdCounterRef = useRef(1)
   const hasSentRef = useRef(false)
   const conversationMetaRef = useRef<ConversationMeta | null>(null)
+  /** Answers that finished and wait for their guidance pass. */
+  const answeredRef = useRef<GuidanceScope[]>([])
+  const [answeredTick, setAnsweredTick] = useState(0)
   const stateRef = useRef<ConversationState>({
     context: options?.initial?.context ?? '',
     turns: options?.initial?.turns ?? []
@@ -136,6 +190,11 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       setLoading,
       setContextReady,
       requestSave,
+      onAnswered: (scope) => {
+        // The answer lands in state on this same update; guidance reads it once it has.
+        answeredRef.current.push(scope)
+        setAnsweredTick((tick) => tick + 1)
+      },
       onGrown: options?.onGrown,
       onReplaceConversation: (imported) => {
         // The transferred conversation replaces every in-flight request; their
@@ -517,6 +576,61 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     [requestSave]
   )
 
+  /**
+   * After an answer, the guidance pass marks a few of its passages. The look-up popup is left
+   * out; the reply is placed only if that answer is still the same text.
+   */
+  useEffect(() => {
+    if (answeredRef.current.length === 0) return
+    const scopes = answeredRef.current
+    answeredRef.current = []
+    if (role !== 'chat') return
+    for (const scope of scopes) {
+      const request = guidanceRequest(state, scope, role)
+      if (!request) continue
+      const { source, messages } = request
+      void window.api.chatGuidance(messages).then(
+        (proposals) => {
+          if (proposals.length === 0) return
+          setState((prev) => {
+            const target = guidanceTarget(prev.turns, scope)
+            if (target?.source !== source) return prev
+            const marks = placeGuidanceMarks(
+              source,
+              target.expansions,
+              proposals,
+              GUIDANCE_MARK_LIMIT,
+              guidanceAnchor(source)
+            )
+            if (marks.length === 0) return prev
+            return { ...prev, turns: setGuidanceMarksInTurns(prev.turns, scope, marks) }
+          })
+          requestSave(false)
+        },
+        (err: unknown) => console.warn('Could not mark guidance:', err)
+      )
+    }
+    // Runs once per finished answer; `state` is read as it stands then.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answeredTick])
+
+  /** Expand opens an expansion on the passage with the mark's question; both are signals. */
+  const guide = useCallback<GuidanceHandler>(
+    (scope, mark, action) => {
+      if (action === 'expand') {
+        const target = { start: mark.start, end: mark.end, parentExpansionId: scope.expansionId }
+        if (!expand(scope.turnId, target, mark.question).ok) return
+      }
+      const status = action === 'expand' ? 'expanded' : 'silenced'
+      setState((prev) => ({
+        ...prev,
+        turns: setGuidanceStatusInTurns(prev.turns, scope, mark.start, status)
+      }))
+      requestSave(true)
+    },
+    [expand, requestSave]
+  )
+
   const fold = useCallback(
     (expansionId: number) => {
       setState((prev) => ({ ...prev, turns: setExpansionFolded(prev.turns, expansionId, true) }))
@@ -627,6 +741,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     editExpansion,
     dismissExpansion,
     toggleHighlight,
+    guide,
     fold,
     unfold,
     renameConversation,

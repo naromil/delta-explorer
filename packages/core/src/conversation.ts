@@ -10,6 +10,7 @@ import {
   buildScreenContextMessage
 } from './prompts'
 import type { ExpansionNode, LegacyTurn, RichTextTurn } from './rich-text'
+import { soundTurnMarks } from './guidance'
 import {
   finalizeTurns,
   flattenMarkdown,
@@ -160,7 +161,9 @@ export function migrateConversationRecord(record: ConversationRecord): Conversat
   const stored = record as StoredRecord
   const { id, title, createdAt, updatedAt, kbFed } = stored
   const legacyTurns = stored.state.turns as unknown as LegacyTurn[]
-  const turns = soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[]))
+  const turns = soundTurnMarks(
+    soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[]))
+  )
   const base = { id, title, createdAt, updatedAt, kbFed }
   if (stored.source === 'canvas') {
     const canvas = stored.canvas ?? stored.state.canvas ?? normalizeCanvasLayout(undefined, turns)

@@ -1,0 +1,185 @@
+import { describe, expect, it } from 'vitest'
+import {
+  guidanceOutcomes,
+  locateQuote,
+  openGuidanceMarks,
+  parseGuidanceReply,
+  placeGuidanceMarks,
+  setGuidanceMarksInTurns,
+  setGuidanceStatusInTurns,
+  soundGuidanceMarks,
+  soundTurnMarks
+} from '../src/guidance'
+import type { ExpansionNode, GuidanceMark, RichTextTurn } from '../src/rich-text'
+import { restartExpansion } from '../src/rich-text'
+import { GUIDANCE_MARK_LIMIT, buildGuidanceInstruction } from '../src/prompts'
+
+const answer =
+  'Enzymes lower **activation energy**. The two fit like a lock and its key.\n\nAbove 37 °C the active site loses its shape for good.'
+
+const mark = (start: number, end: number, extra: Partial<GuidanceMark> = {}): GuidanceMark => ({
+  start,
+  end,
+  kind: 'gray-area',
+  question: 'What next?',
+  status: 'open',
+  ...extra
+})
+
+const node = (id: number, start: number, end: number, text = 'An answer.'): ExpansionNode => ({
+  id,
+  start,
+  end,
+  originalText: '',
+  answer: text,
+  status: 'done',
+  folded: false,
+  children: []
+})
+
+describe('the guidance reply', () => {
+  it('is read from a JSON array, fenced or not', () => {
+    const reply =
+      'Sure:\n```json\n[{"quote": " lock  and its key ", "kind": "conflict", "question": "Is it really rigid?"}]\n```'
+    expect(parseGuidanceReply(reply)).toEqual([
+      { quote: 'lock and its key', kind: 'conflict', question: 'Is it really rigid?' }
+    ])
+  })
+
+  it('drops proposals with an unknown kind or missing fields, and reads junk as none', () => {
+    const reply = JSON.stringify([
+      { quote: 'a', kind: 'hint', question: 'q' },
+      { quote: '', kind: 'conflict', question: 'q' },
+      { quote: 'a', kind: 'gray-area' },
+      { quote: 'a', kind: 'gray-area', question: 'q' }
+    ])
+    expect(parseGuidanceReply(reply)).toHaveLength(1)
+    expect(parseGuidanceReply('[not json')).toEqual([])
+    expect(parseGuidanceReply('{"quote": "a"}')).toEqual([])
+  })
+})
+
+describe('placing marks', () => {
+  it('finds a quote exactly, or across the emphasis it was quoted without', () => {
+    expect(locateQuote(answer, 'a lock and its key')).toEqual({
+      start: answer.indexOf('a lock'),
+      end: answer.indexOf('a lock') + 'a lock and its key'.length
+    })
+    const across = locateQuote(answer, 'lower activation energy')
+    expect(answer.slice(across!.start, across!.end)).toBe('lower **activation energy')
+    expect(locateQuote(answer, 'not in the answer')).toBeNull()
+  })
+
+  it('keeps at most the limit, in text order, as open marks', () => {
+    const marks = placeGuidanceMarks(
+      answer,
+      [],
+      [
+        { quote: 'loses its shape for good', kind: 'gray-area', question: 'Can it refold?' },
+        { quote: 'a lock and its key', kind: 'conflict', question: 'Is it rigid?' },
+        { quote: 'Enzymes lower', kind: 'gray-area', question: 'How?' }
+      ],
+      2
+    )
+    expect(marks.map((item) => item.question)).toEqual(['Is it rigid?', 'Can it refold?'])
+    expect(marks.every((item) => item.status === 'open')).toBe(true)
+  })
+
+  it('refuses a passage across paragraphs, on an expansion, or on another mark', () => {
+    const lock = answer.indexOf('lock')
+    const marks = placeGuidanceMarks(
+      answer,
+      [node(1, lock, lock + 4)],
+      [
+        { quote: 'its key.\n\nAbove', kind: 'gray-area', question: 'a' },
+        { quote: 'a lock and', kind: 'conflict', question: 'b' },
+        { quote: 'active site', kind: 'gray-area', question: 'c' },
+        { quote: 'the active site loses', kind: 'gray-area', question: 'd' }
+      ],
+      GUIDANCE_MARK_LIMIT
+    )
+    expect(marks.map((item) => item.question)).toEqual(['c'])
+  })
+
+  it('lets the renderer adjust a range or refuse it', () => {
+    const proposals = [{ quote: 'Enzymes', kind: 'gray-area' as const, question: 'q' }]
+    expect(placeGuidanceMarks(answer, [], proposals, 2, () => null)).toEqual([])
+    const widened = placeGuidanceMarks(answer, [], proposals, 2, () => ({ start: 0, end: 13 }))
+    expect(widened[0]).toMatchObject({ start: 0, end: 13 })
+  })
+})
+
+describe('stored marks', () => {
+  it('are made sound at load: in bounds, known fields, no overlaps', () => {
+    const raw = [
+      mark(10, 20),
+      mark(15, 25),
+      mark(30, 40, { kind: 'odd' as never }),
+      mark(30, 999),
+      { start: 1 },
+      mark(0, 5, { status: 'silenced' })
+    ]
+    expect(soundGuidanceMarks(raw, 100)).toEqual([mark(0, 5, { status: 'silenced' }), mark(10, 20)])
+    expect(soundGuidanceMarks('junk', 10)).toEqual([])
+  })
+
+  it('are cleaned on turns and nested expansions, and empty lists dropped', () => {
+    const turns: RichTextTurn[] = [
+      {
+        id: 1,
+        content: 'short',
+        marks: [mark(0, 99)],
+        expansions: [{ ...node(2, 0, 5, 'nested answer'), marks: [mark(0, 6)] }]
+      }
+    ]
+    const [turn] = soundTurnMarks(turns)
+    expect('marks' in turn).toBe(false)
+    expect(turn.expansions[0].marks).toEqual([mark(0, 6)])
+  })
+})
+
+describe('mark actions', () => {
+  const turns: RichTextTurn[] = [
+    { id: 1, content: answer, expansions: [node(5, 0, 7, 'An expansion answer here.')] }
+  ]
+
+  it('set marks once per answer, on a turn or inside an expansion', () => {
+    const once = setGuidanceMarksInTurns(turns, { turnId: 1 }, [mark(8, 13)])
+    expect(once[0].marks).toEqual([mark(8, 13)])
+    expect(setGuidanceMarksInTurns(once, { turnId: 1 }, [mark(0, 3)])[0].marks).toEqual([
+      mark(8, 13)
+    ])
+    const nested = setGuidanceMarksInTurns(turns, { turnId: 1, expansionId: 5 }, [mark(3, 12)])
+    expect(nested[0].expansions[0].marks).toEqual([mark(3, 12)])
+    expect(setGuidanceMarksInTurns(turns, { turnId: 9 }, [mark(0, 1)])).toBe(turns)
+  })
+
+  it('record Expand and Silence, which hide the mark but keep it for the curator', () => {
+    let next = setGuidanceMarksInTurns(turns, { turnId: 1 }, [
+      mark(answer.indexOf('a lock'), answer.indexOf('a lock') + 18, { kind: 'conflict' }),
+      mark(answer.indexOf('loses'), answer.indexOf('loses') + 5)
+    ])
+    next = setGuidanceStatusInTurns(next, { turnId: 1 }, answer.indexOf('a lock'), 'expanded')
+    next = setGuidanceStatusInTurns(next, { turnId: 1 }, answer.indexOf('loses'), 'silenced')
+    expect(openGuidanceMarks(next[0].marks)).toEqual([])
+    expect(guidanceOutcomes(answer, next[0].marks)).toEqual([
+      { passage: 'a lock and its key', kind: 'conflict', status: 'expanded' },
+      { passage: 'loses', kind: 'gray-area', status: 'silenced' }
+    ])
+  })
+
+  it('go with an expansion answer that is regenerated', () => {
+    const marked = setGuidanceMarksInTurns(turns, { turnId: 1, expansionId: 5 }, [mark(3, 12)])
+    expect(restartExpansion(marked, 5)[0].expansions[0].marks).toBeUndefined()
+  })
+})
+
+describe('the guidance instruction', () => {
+  it('states the limit and carries the notes only when there are some', () => {
+    const bare = buildGuidanceInstruction(2, [])
+    expect(bare).toMatch(/at most 2/)
+    expect(bare).not.toMatch(/notes about the user follow/)
+    const noted = buildGuidanceInstruction(2, [{ path: 'index.md', content: 'Knows enzymes.' }])
+    expect(noted).toMatch(/Current index\.md:\nKnows enzymes\./)
+  })
+})

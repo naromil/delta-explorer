@@ -33,6 +33,7 @@ import { applyContextBudget } from './context-budget'
 import { exportConversationToFile, renderConversationMarkdown } from './conversation-export'
 import { loadWindowState, trackWindowState } from './window-state'
 import { generateConversationTitle } from './conversation-title'
+import { generateGuidance } from './guidance'
 import type { ChatRecord, ConversationState, ConversationTarget } from '@delta/core/conversation'
 import { buildConversationTitle } from '@delta/core/conversation'
 import { prepareTransferredState } from './transfer'
@@ -136,6 +137,9 @@ if (!hasSingleInstanceLock) {
 
     /* Whether the assistant's model reads images; the composer asks before attaching. */
     ipcMain.handle('chat-image-support', () => modelImageSupport(ASSISTANT_ROLE))
+
+    /* Passages of the answer that ends `messages` worth exploring; `[]` when off or failed. */
+    ipcMain.handle('chat-guidance', (_event, messages: unknown) => generateGuidance(messages))
 
     /* Chat streaming: expand a word/excerpt */
     ipcMain.on('chat-expand', (event, payload: unknown) => {

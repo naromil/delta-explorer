@@ -49,6 +49,8 @@
   --canvas-red: #d98a80;
   --canvas-amber: #d9b36c;
   --highlight-bg: rgba(217, 179, 108, 0.3);
+  --guidance-line: rgba(217, 179, 108, 0.85);
+  --guidance-hover-bg: rgba(217, 179, 108, 0.1);
   --canvas-green: #8fbf8c;
   --canvas-teal: #7fc0bb;
   --canvas-blue: #88aedb;
@@ -174,6 +176,8 @@
     --canvas-red: #b5564a;
     --canvas-amber: #a67c23;
     --highlight-bg: rgba(230, 180, 60, 0.32);
+    --guidance-line: rgba(176, 120, 20, 0.85);
+    --guidance-hover-bg: rgba(230, 180, 60, 0.12);
     --canvas-green: #4d8350;
     --canvas-teal: #3a817c;
     --canvas-blue: #40709f;

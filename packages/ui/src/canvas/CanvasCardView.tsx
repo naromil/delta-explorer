@@ -6,9 +6,10 @@ import type {
   CanvasRect,
   CanvasSide
 } from '@delta/core/canvas'
-import type { ExpansionNode, TextHighlight } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../conversation/Markdown'
+import type { GuidanceAction } from '../conversation/useGuidanceHover'
 import { OriginalText } from '../conversation/ExpansionFrame'
 import ToolActivityLine from '../conversation/ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
@@ -41,6 +42,8 @@ export interface CanvasCardActions {
   onCardClick: (e: React.MouseEvent, id: string) => void
   onCardMenu: (e: React.MouseEvent, id: string) => void
   onToggleCollapse: (id: string) => void
+  /** Expand or Silence a guidance mark in this card's answer. */
+  onGuidance: (id: string, mark: GuidanceMark, action: GuidanceAction) => void
 }
 
 interface CanvasCardViewProps extends CanvasCardActions {
@@ -52,6 +55,7 @@ interface CanvasCardViewProps extends CanvasCardActions {
   answer: string
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
+  marks?: GuidanceMark[]
   status: CanvasCardStatus
   /** Why the card has no answer, when `status` is `failed`. */
   failure?: string
@@ -166,12 +170,18 @@ function CardQuestionEditor({
 
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
+  const { marks, onGuidance } = props
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
   const { onDragStart, onResizeStart, onStop, onRegenerate, onEdit, onDelete } = props
   const { onContinue, onContinueStart } = props
   const { onAskAnother, onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
+  const cardId = card.id
+  const handleGuidance = useCallback(
+    (mark: GuidanceMark, action: GuidanceAction) => onGuidance(cardId, mark, action),
+    [onGuidance, cardId]
+  )
   const [editing, setEditing] = useState(false)
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -505,6 +515,8 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                   source={answer}
                   expansions={expansions}
                   highlights={highlights}
+                  marks={marks}
+                  onGuidance={status === 'done' ? handleGuidance : undefined}
                   onFold={noop}
                   onUnfold={noop}
                   renderExpansion={renderExpansion}

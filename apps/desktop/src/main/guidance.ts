@@ -1,0 +1,57 @@
+import type { ProviderMessage } from '@delta/core/messages'
+import type { RoleId } from '../shared/models'
+import type { GuidanceProposal } from '@delta/core/guidance'
+import { parseGuidanceReply } from '@delta/core/guidance'
+import { GUIDANCE_MARK_LIMIT, buildGuidanceInstruction } from '@delta/core/prompts'
+import { loadAppSettings } from './config'
+import { applyContextBudget } from './context-budget'
+import { fitImagesToSupport, modelImageSupport } from './image-support'
+import { memoriesDir, readAutoLoadedMemories } from './memory/store'
+import { callProviderStream } from './provider'
+import { parseProviderMessages } from './streaming'
+
+/** The assistant's model: marks belong to the answer it wrote. */
+const GUIDANCE_ROLE: RoleId = 'chat'
+const GUIDANCE_TIMEOUT_MS = 60_000
+
+function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
+  try {
+    return readAutoLoadedMemories(memoriesDir())
+  } catch (err) {
+    console.warn('Memories are unavailable for guidance:', err)
+    return []
+  }
+}
+
+/**
+ * The guidance pass after an answer: `raw` is the conversation ending with that answer, as a
+ * follow-up would send it. The assistant's model, without tools, names a few passages worth
+ * exploring; the user's auto-loaded notes let it skip what they know. Never throws: guidance
+ * is optional, so a failure, a timeout or the setting being off is simply no marks.
+ */
+export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]> {
+  if (!loadAppSettings().guidanceMarks) return []
+  const messages = parseProviderMessages(raw)
+  if (!messages || messages.at(-1)?.role !== 'assistant') return []
+  const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
+  if (!fitted) return []
+  const request: ProviderMessage[] = [
+    ...fitted,
+    { role: 'user', content: buildGuidanceInstruction(GUIDANCE_MARK_LIMIT, autoLoadedNotes()) }
+  ]
+  try {
+    let reply = ''
+    const signal = AbortSignal.timeout(GUIDANCE_TIMEOUT_MS)
+    for await (const chunk of callProviderStream(
+      applyContextBudget(request, GUIDANCE_ROLE),
+      GUIDANCE_ROLE,
+      signal
+    )) {
+      reply += chunk
+    }
+    return parseGuidanceReply(reply).slice(0, GUIDANCE_MARK_LIMIT * 2)
+  } catch (err) {
+    console.warn('Could not mark guidance:', err)
+    return []
+  }
+}

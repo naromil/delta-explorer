@@ -11,15 +11,16 @@
  *   class, so an expansion answer can live inside the frame `<span>` without
  *   invalid nesting.
  */
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useId, useMemo, useRef, useState } from 'react'
 import * as jsxRuntime from 'react/jsx-runtime'
 import { toHast } from 'mdast-util-to-hast'
 import type { Handlers } from 'mdast-util-to-hast'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
 import type { Element, Root as HastRoot } from 'hast'
 import type { Root as MdastRoot } from 'mdast'
-import type { ExpansionNode, TextHighlight } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { isSameRange } from '@delta/core/rich-text'
+import { openGuidanceMarks } from '@delta/core/guidance'
 import { highlightCode } from '../lib/highlight'
 import { renderMath } from '../lib/math'
 import { safeHref } from '../lib/safe-url'
@@ -27,8 +28,11 @@ import { isVisualLanguage } from '../lib/visuals'
 import { EXPANSION_NODE, SOURCED_TEXT, isDisplayMath, prepareMarkdownTree } from '../lib/markdown'
 import type { MarkdownNode } from '../lib/markdown'
 import VisualBlock from './VisualBlock'
+import { guidanceKey, useGuidanceHover } from './useGuidanceHover'
+import type { GuidanceRequest } from './useGuidanceHover'
 
 const EXPANSION_ELEMENT = 'expansion-frame'
+const NO_MARKS: GuidanceMark[] = []
 const MATH_ELEMENT = 'math-formula'
 
 export interface MarkdownActions {
@@ -237,17 +241,30 @@ function mathElement(tex: string, display: boolean, atom: Record<string, number>
   }
 }
 
-function createHandlers(source: string, anchored: boolean): Handlers {
+function sourcedClasses(node: MarkdownNode): string[] {
+  return [...(node.highlighted ? ['md-highlight'] : []), ...(node.guidance ? ['md-guidance'] : [])]
+}
+
+function createHandlers(source: string, anchored: boolean, guidanceScope: string): Handlers {
   return {
-    [SOURCED_TEXT]: (_state, node: MarkdownNode) => ({
-      type: 'element',
-      tagName: 'span',
-      properties: {
-        ...(anchored ? { 'data-src': node.src ?? 0 } : {}),
-        ...(node.highlighted ? { className: ['md-highlight'] } : {})
-      },
-      children: [{ type: 'text', value: node.value ?? '' }]
-    }),
+    [SOURCED_TEXT]: (_state, node: MarkdownNode) => {
+      const className = sourcedClasses(node)
+      return {
+        type: 'element',
+        tagName: 'span',
+        properties: {
+          ...(anchored ? { 'data-src': node.src ?? 0 } : {}),
+          ...(className.length > 0 ? { className } : {}),
+          ...(node.guidance
+            ? {
+                'data-guidance': guidanceKey(guidanceScope, node.guidance.start),
+                'data-guidance-kind': node.guidance.kind
+              }
+            : {})
+        },
+        children: [{ type: 'text', value: node.value ?? '' }]
+      }
+    },
     [EXPANSION_NODE]: (_state, node: MarkdownNode) => ({
       type: 'element',
       tagName: EXPANSION_ELEMENT,
@@ -308,12 +325,14 @@ function renderMarkdown(
   source: string,
   expansions: ExpansionNode[],
   highlights: TextHighlight[] | undefined,
+  marks: GuidanceMark[],
+  guidanceScope: string,
   inline: boolean,
   anchored: boolean
 ): React.ReactNode {
-  const tree = prepareMarkdownTree(source, expansions, highlights)
+  const tree = prepareMarkdownTree(source, expansions, highlights, marks)
   const hast = toHast(tree as unknown as MdastRoot, {
-    handlers: createHandlers(source, anchored)
+    handlers: createHandlers(source, anchored, guidanceScope)
   }) as HastRoot
   const components = inline ? INLINE_COMPONENTS : BLOCK_COMPONENTS
   return toJsxRuntime(hast, {
@@ -327,6 +346,9 @@ export interface MarkdownProps extends MarkdownActions {
   expansions: ExpansionNode[]
   /** Passages the user marked; offsets into `source`. */
   highlights?: TextHighlight[]
+  /** Guidance on passages of `source`; only open ones are drawn, and only with `onGuidance`. */
+  marks?: GuidanceMark[]
+  onGuidance?: GuidanceRequest
   inline?: boolean
   /**
    * `false` renders display-only text (a folded pill's original): offsets would be
@@ -351,12 +373,20 @@ function Markdown({
   source,
   expansions,
   highlights,
+  marks,
+  onGuidance,
   inline = false,
   anchored = true,
   onFold,
   onUnfold,
   renderExpansion
 }: MarkdownProps): React.JSX.Element {
+  const guidanceScope = useId()
+  const shownMarks = useMemo(
+    () => (anchored && onGuidance ? openGuidanceMarks(marks) : NO_MARKS),
+    [anchored, onGuidance, marks]
+  )
+  const guidance = useGuidanceHover(guidanceScope, shownMarks, onGuidance)
   const context = useMemo<ExpansionRenderContext>(
     () => ({
       nodes: buildNodeEntries(expansions),
@@ -368,17 +398,27 @@ function Markdown({
   )
 
   const body = useMemo(
-    () => renderMarkdown(source, expansions, highlights, inline, anchored),
-    [source, expansions, highlights, inline, anchored]
+    () =>
+      renderMarkdown(source, expansions, highlights, shownMarks, guidanceScope, inline, anchored),
+    [source, expansions, highlights, shownMarks, guidanceScope, inline, anchored]
   )
+  const hover =
+    shownMarks.length > 0
+      ? { onMouseOver: guidance.onMouseOver, onMouseLeave: guidance.onMouseLeave }
+      : {}
 
   return (
     <ExpansionRenderContext.Provider value={context}>
       {inline ? (
-        <span className="markdown-inline">{body}</span>
+        <span className="markdown-inline" {...hover}>
+          {body}
+        </span>
       ) : (
-        <div className="markdown-body">{body}</div>
+        <div className="markdown-body" {...hover}>
+          {body}
+        </div>
       )}
+      {guidance.bar}
     </ExpansionRenderContext.Provider>
   )
 }

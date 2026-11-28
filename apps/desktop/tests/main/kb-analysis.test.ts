@@ -135,6 +135,28 @@ describe('buildSingleMaterial', () => {
     expect(material).toContain('- "their own DNA"\n  In the answer to: Why?')
   })
 
+  it('lists the guidance marks the user expanded or silenced, not the open ones', () => {
+    const content = 'Enzymes fit like a lock and its key, and lose their shape above 40 °C.'
+    const at = (text: string): { start: number; end: number } => ({
+      start: content.indexOf(text),
+      end: content.indexOf(text) + text.length
+    })
+    const answer: Turn = {
+      ...turn(2, 'assistant', content),
+      marks: [
+        { ...at('a lock and its key'), kind: 'conflict', question: 'Rigid?', status: 'expanded' },
+        { ...at('lose their shape'), kind: 'gray-area', question: 'Why?', status: 'silenced' },
+        { ...at('above 40 °C'), kind: 'gray-area', question: 'When?', status: 'open' }
+      ]
+    }
+    const material = buildSingleMaterial(chatRecord([turn(1, 'user', 'Enzymes?'), answer]))
+    expect(material).toContain('Guidance marks the user answered:')
+    expect(material).toContain('- Expanded (conflict): "a lock and its key"')
+    expect(material).toContain('- Silenced (gray area): "lose their shape"')
+    expect(material).not.toContain('"above 40')
+    expect(buildSingleMaterial(chatRecord(exchangeTurns(1)))).not.toContain('Guidance marks')
+  })
+
   it('omits the highlight section when nothing is highlighted', () => {
     expect(buildSingleMaterial(chatRecord(exchangeTurns(1)))).not.toContain('Highlighted')
   })

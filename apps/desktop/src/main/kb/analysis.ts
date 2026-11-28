@@ -3,6 +3,7 @@ import { normalizeCanvasLayout } from '@delta/core/canvas'
 import type { CanvasRecord, ConversationRecord, Turn } from '@delta/core/conversation'
 import type { ExpansionNode } from '@delta/core/rich-text'
 import { highlightedPassages } from '@delta/core/rich-text'
+import { guidanceOutcomes } from '@delta/core/guidance'
 import type { ProviderMessage } from '../provider'
 
 const ANSWER_LIMIT = 300
@@ -69,6 +70,29 @@ function collectHighlights(
     const asked = node.prompt?.trim() || `About "${node.originalText.trim()}"`
     collectHighlights(asked, node.answer, node.highlights, node.children, result)
   }
+}
+
+/** A guidance mark the user answered: expanded (the guess was right) or silenced. */
+interface GuidanceSummary {
+  passage: string
+  kind: 'gray-area' | 'conflict'
+  status: 'expanded' | 'silenced'
+}
+
+function collectGuidance(
+  source: string,
+  marks: Turn['marks'],
+  nodes: ExpansionNode[],
+  result: GuidanceSummary[]
+): void {
+  for (const outcome of guidanceOutcomes(source, marks)) {
+    const passage =
+      outcome.passage.length > HIGHLIGHT_LIMIT
+        ? outcome.passage.slice(0, HIGHLIGHT_LIMIT) + '...'
+        : outcome.passage
+    result.push({ ...outcome, passage })
+  }
+  for (const node of nodes) collectGuidance(node.answer, node.marks, node.children, result)
 }
 
 /** Turns in order, as one line of conversation. */
@@ -180,6 +204,7 @@ export function buildSingleMaterial(record: ConversationRecord): string {
     answer: string
   }> = []
   const highlights: HighlightSummary[] = []
+  const guidance: GuidanceSummary[] = []
 
   for (const thread of threads) {
     if (threads.length > 1) questionLines.push(threadHeader(thread))
@@ -192,6 +217,7 @@ export function buildSingleMaterial(record: ConversationRecord): string {
       for (const turn of [exchange.question, exchange.answer]) {
         if (turn)
           collectHighlights(asked, turn.content, turn.highlights, turn.expansions, highlights)
+        if (turn) collectGuidance(turn.content, turn.marks, turn.expansions, guidance)
       }
     }
   }
@@ -205,6 +231,17 @@ export function buildSingleMaterial(record: ConversationRecord): string {
     for (const item of highlights) {
       parts.push('- "' + item.passage + '"')
       if (item.question) parts.push('  In the answer to: ' + clipAnswer(item.question))
+    }
+    parts.push('')
+  }
+
+  if (guidance.length > 0) {
+    parts.push('Guidance marks the user answered:')
+    for (const item of guidance) {
+      const kind = item.kind === 'gray-area' ? 'gray area' : 'conflict'
+      parts.push(
+        `- ${item.status === 'expanded' ? 'Expanded' : 'Silenced'} (${kind}): "${item.passage}"`
+      )
     }
     parts.push('')
   }

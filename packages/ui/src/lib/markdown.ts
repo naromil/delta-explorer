@@ -6,7 +6,13 @@ import { unified } from 'unified'
 import remarkParse from 'remark-parse'
 import remarkGfm from 'remark-gfm'
 import remarkMath from 'remark-math'
-import type { ExpansionNode, ExpansionRange, TextHighlight } from '@delta/core/rich-text'
+import type {
+  ExpansionNode,
+  ExpansionRange,
+  GuidanceKind,
+  GuidanceMark,
+  TextHighlight
+} from '@delta/core/rich-text'
 import { activeExpansion, isSameRange } from '@delta/core/rich-text'
 
 export const SOURCED_TEXT = 'sourcedText'
@@ -24,6 +30,8 @@ export interface MarkdownNode {
   src?: number
   /** A sourced text fragment inside a highlight. */
   highlighted?: boolean
+  /** A sourced text fragment inside an open guidance mark: the mark's start and kind. */
+  guidance?: { start: number; kind: GuidanceKind }
   lang?: string | null
   position?: MarkdownPosition
   children?: MarkdownNode[]
@@ -321,47 +329,72 @@ function spliceInChildren(parent: MarkdownNode, expansion: ExpansionNode): boole
   return spliceInChildren(first, expansion)
 }
 
-function sourcedText(value: string, src: number, highlighted: boolean): MarkdownNode {
-  return { type: SOURCED_TEXT, value, src, ...(highlighted ? { highlighted: true } : {}) }
+/** The decorations a sourced text fragment sits in: highlights and open guidance marks. */
+interface Decorations {
+  highlights: TextHighlight[]
+  marks: GuidanceMark[]
+}
+
+function sourcedText(
+  value: string,
+  src: number,
+  inside: (range: ExpansionRange) => boolean,
+  mark: GuidanceMark | undefined
+): MarkdownNode {
+  const range = { start: src, end: src + value.length }
+  return {
+    type: SOURCED_TEXT,
+    value,
+    src,
+    ...(inside(range) ? { highlighted: true } : {}),
+    ...(mark ? { guidance: { start: mark.start, kind: mark.kind } } : {})
+  }
 }
 
 /**
- * Cuts a text node at highlight edges. Each piece keeps its own source offset, so the
- * selection mapper reads pieces as it reads whole nodes. Text that is not its source
- * slice (escapes) cannot be cut by offset and is marked only when wholly inside.
+ * Cuts a text node at highlight and guidance edges. Each piece keeps its own source offset,
+ * so the selection mapper reads pieces as it reads whole nodes. Text that is not its source
+ * slice (escapes) cannot be cut by offset and is decorated only when wholly inside.
  */
-function splitAtHighlights(
+function splitAtDecorations(
   node: MarkdownNode,
   source: string,
-  highlights: TextHighlight[]
+  decorations: Decorations
 ): MarkdownNode[] {
   const value = node.value ?? ''
   const start = offsetAt(node.position, 'start') ?? 0
   const end = offsetAt(node.position, 'end') ?? start + value.length
-  const touching = highlights.filter((item) => item.end > start && item.start < end)
-  if (touching.length === 0) return [sourcedText(value, start, false)]
+  const touches = (item: ExpansionRange): boolean => item.end > start && item.start < end
+  const highlights = decorations.highlights.filter(touches)
+  const marks = decorations.marks.filter(touches)
+  const highlighted = (range: ExpansionRange): boolean =>
+    highlights.some((item) => item.start <= range.start && range.end <= item.end)
+  const markOf = (from: number, to: number): GuidanceMark | undefined =>
+    marks.find((item) => item.start <= from && to <= item.end)
+  if (highlights.length === 0 && marks.length === 0) {
+    return [sourcedText(value, start, () => false, undefined)]
+  }
   if (source.slice(start, end) !== value) {
-    const inside = touching.some((item) => item.start <= start && end <= item.end)
-    return [sourcedText(value, start, inside)]
+    const whole = { start, end }
+    return [sourcedText(value, start, () => highlighted(whole), markOf(start, end))]
   }
   const cuts = new Set([start, end])
-  for (const item of touching) {
+  for (const item of [...highlights, ...marks]) {
     if (item.start > start) cuts.add(item.start)
     if (item.end < end) cuts.add(item.end)
   }
   const points = [...cuts].sort((a, b) => a - b)
   return points.slice(0, -1).map((from, index) => {
     const to = points[index + 1]
-    const inside = touching.some((item) => item.start <= from && to <= item.end)
-    return sourcedText(value.slice(from - start, to - start), from, inside)
+    return sourcedText(value.slice(from - start, to - start), from, highlighted, markOf(from, to))
   })
 }
 
-function markSourceText(node: MarkdownNode, source: string, highlights: TextHighlight[]): void {
+function markSourceText(node: MarkdownNode, source: string, decorations: Decorations): void {
   if (!node.children) return
   node.children = node.children.flatMap((child) => {
-    if (child.type === 'text') return splitAtHighlights(child, source, highlights)
-    markSourceText(child, source, highlights)
+    if (child.type === 'text') return splitAtDecorations(child, source, decorations)
+    markSourceText(child, source, decorations)
     return [child]
   })
 }
@@ -381,15 +414,16 @@ function visibleExpansions(expansions: ExpansionNode[]): ExpansionNode[] {
  * Parses `source` and splices every anchored expansion into the tree as an
  * `expansion` node between split text fragments. Each remaining text node is
  * converted to `sourcedText` nodes carrying their absolute source offsets, cut where
- * a highlight starts or ends.
+ * a highlight or guidance mark starts or ends.
  */
 export function prepareMarkdownTree(
   source: string,
   expansions: ExpansionNode[],
-  highlights: TextHighlight[] = []
+  highlights: TextHighlight[] = [],
+  marks: GuidanceMark[] = []
 ): MarkdownNode {
   const tree = parseMarkdown(source)
   for (const expansion of visibleExpansions(expansions)) spliceInChildren(tree, expansion)
-  markSourceText(tree, source, highlights)
+  markSourceText(tree, source, { highlights, marks })
   return tree
 }

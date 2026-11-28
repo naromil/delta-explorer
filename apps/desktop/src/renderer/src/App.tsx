@@ -157,6 +157,7 @@ function App(): React.JSX.Element {
     editExpansion,
     dismissExpansion,
     toggleHighlight,
+    guide,
     fold,
     unfold,
     renameConversation,
@@ -359,6 +360,7 @@ function App(): React.JSX.Element {
                 onEditExpansion={editExpansion}
                 onDismissExpansion={dismissExpansion}
                 onHighlight={toggleHighlight}
+                onGuidance={guide}
                 transferKey={transferKey}
                 findRequest={findRequest}
                 onFindRequestDone={finishFindRequest}

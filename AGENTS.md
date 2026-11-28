@@ -118,6 +118,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-card`                               | Main → Renderer | A card the model added through a canvas tool during a canvas `chat-send` (`{requestId, card}`)     |
 | `chat-activity`                           | Main → Renderer | A tool call began during a `chat-send`/`chat-expand` (`{requestId, label}`); shown until text      |
 | `conversation-generate-title`             | Renderer → Main | A model-written title from the first message (`string` or `null`, never throws)                    |
+| `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: proposed passages (`[]` when off or failed)         |
 
 | `materials-choose-folder` / `-clear-folder` | Renderer → Main | Pick the learning-materials folder in the system dialog (main stores it) / forget it |
 | `materials-render` / `-render-ready` / `-render-result` | Main ↔ render window | A PDF or image to draw, the hidden window's ready handshake, and its pages (JPEG + text) |
@@ -150,6 +151,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `canvas-outline.ts`    | The canvas as a list: `canvasOutline`, `searchCanvasOutline`                                                                                                                                                                                                                                                 |
 | `canvas-context.ts`    | What links send: `sessionContextLinks`, `contextExcerpts` (limits, shared history once, quoted passages), `requestContext`                                                                                                                                                                                   |
 | `canvas-request.ts`    | What a card sends: `messageCardRequest` (session, sources, links, fit) and `expansionCardRequest` (a page's terms get the page as context)                                                                                                                                                                   |
+| `guidance.ts`          | Guidance marks: `parseGuidanceReply`, `locateQuote`, `placeGuidanceMarks` (anchorable, clear of expansions), `soundTurnMarks`, `setGuidanceMarksInTurns` / `setGuidanceStatusInTurns`, `guidanceOutcomes` for the curator                                                                                    |
 | `prompts.ts`           | All LLM-facing prompt/instruction strings: system prompts, context template, lookup default, expand instructions                                                                                                                                                                                             |
 
 ##### Shared UI (`packages/ui/src/`, imported as `@delta/ui/…`)
@@ -182,6 +184,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Conversation store  | `conversations.ts`            | CRUD on `{userData}/conversations/{id}.json` + `{id}.meta.json` sidecars; per-id write chain (`saveConversation`, `mutateConversation`); title+content search, KB-fed mark                                                            |
 | Image support       | `image-support.ts`            | `modelImageSupport(role)` (catalog modalities, fail-open) + `fitImagesToSupport` (refuse current, drop history images)                                                                                                                |
 | Conversation title  | `conversation-title.ts`       | `generateConversationTitle`: names a conversation from its first message with the assistant's model, no tools, `null` on any failure                                                                                                  |
+| Guidance pass       | `guidance.ts`                 | `generateGuidance`: after an answer, the assistant's model without tools proposes passages to mark; reads the auto-loaded notes, honours `guidanceMarks`, never throws                                                                |
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                      |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                 |
 | Memory tools        | `memory/tools.ts`             | `memory_*` AI SDK tools + `memoryAgentFor(role)` (assistant vs curator prompt, catalog gate, fail-open) + `memory-updated` broadcast                                                                                                  |
@@ -258,66 +261,67 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 
 #### What to touch when
 
-| Task                                     | File(s)                                                                                                                        |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Share logic with the extension           | `packages/core/src/*` + a one-line re-export in `apps/extension/src/shared/` (pure code only)                                  |
-| Add an AI provider                       | `shared/models.ts` (`providerRegistry`) + `provider.ts` (`ROUTES` row) + `CATALOG_PROVIDER_IDS` if models.dev lists it         |
-| Change the OCR/capture pipeline          | `lookup/capture.ts`                                                                                                            |
-| Change the hotkey response flow          | `lookup/lookup.ts` (`handleHotkeyPressed`)                                                                                     |
-| Change the look-up context source        | `lookup/lookup.ts` (`handleHotkeyPressed`) + `config.ts` + `shared/conversation.ts`                                            |
-| Reposition / restyle the lookup popup    | `lookup/window.ts` + CSS in `lookup.css`, `LookupApp.tsx`                                                                      |
-| Change what an expansion request sends   | `shared/expand-prompt.ts` (`buildExpandRequest`)                                                                               |
-| Change the one-click expand questions    | `shared/prompts.ts` (`EXPAND_INTENTS`)                                                                                         |
-| Change the expand selection bar/keys     | `ui/conversation/useExpansionContextMenu.ts` + `ExpandSelectionBar.tsx`                                                        |
-| Change frame actions                     | `ExpansionFrame.tsx` + `useChatStreaming.ts` (`retryExpansion`/`editExpansion`/`dismissExpansion`)                             |
-| Change the expand instruction text       | `shared/prompts.ts` (`buildExpandUserInstruction`, `buildExpandPromptedInstruction`)                                           |
-| Change the Expand Prompt UI              | `ui/conversation/ExpandPrompt.tsx`                                                                                             |
-| Change frame fold/unfold behaviour       | `shared/rich-text.ts` (`setExpansionFolded`) + `ExpansionFrame.tsx`                                                            |
-| Change the expansion targeting logic     | `ui/conversation/useExpansionContextMenu.ts` (DOM→offset mapping) + `shared/rich-text.ts` (`validateInsertion`)                |
-| Change the expand data model/anchors     | `shared/rich-text.ts` (+ `ui/lib/markdown.ts` splice, `Markdown.tsx` render)                                                   |
-| Add / change markdown rendering          | `ui/conversation/Markdown.tsx`, `ui/lib/markdown.ts`, `ui/styles/markdown.css`                                                 |
-| Syntax highlighting                      | `ui/lib/highlight.ts` + `hljs-*` rules in `ui/styles/markdown.css` + `--code-*` tokens                                         |
-| Math rendering / delimiters              | `ui/lib/markdown.ts` (`parseMarkdown`), `ui/lib/math.ts`, `Markdown.tsx` (`MathFormula`)                                       |
-| Light/dark theme or palette              | `config.ts` (`theme`) + light `:root` block in `assets/base.css`                                                               |
-| Image attachments                        | `shared/attachments.ts`, `main/image-support.ts`, `provider.ts` (`toModelMessage`), `Conversation.tsx`                         |
-| Persist or load user config/settings     | `config.ts`                                                                                                                    |
-| Wayland global-shortcut binding          | `services/global-shortcut.ts`                                                                                                  |
-| KDE Wayland silent screenshot            | `services/screen-capture.ts`                                                                                                   |
-| Add a new IPC channel                    | preload `index.ts` + `.d.ts`, then main `index.ts`                                                                             |
-| Change the chat streaming hook           | `hooks/useChatStreaming.ts` + `hooks/chat/{requests,persistence,transport}.ts`                                                 |
-| Persist or load conversations            | `conversations.ts` (main) + `useChatStreaming.ts` (renderer)                                                                   |
-| Add a property only one type uses        | `shared/conversation.ts` (record type, `migrateConversationRecord`) + `hasOwnTypeProperties` in `main/streaming.ts`            |
-| Canvas (anything on the board)           | `packages/ui/AGENTS.md` — the canvas guide lists its files                                                                     |
-| Conversation history lists               | `ConversationSearch.tsx`, `HomeView.tsx`, `showHistoryMenu` in `CanvasView.tsx`; opening goes through `conversation-open`      |
-| Search conversations                     | `conversations.ts` (`searchConversations`) + `ConversationSearch.tsx`                                                          |
-| Rename / regenerate a conversation       | `useChatStreaming.ts` (`renameConversation`/`regenerate`) + `Conversation.tsx`, `Turn.tsx`                                     |
-| Export a conversation                    | `conversation-export.ts` + `Conversation.tsx` (button states), preload `exportConversation`                                    |
-| Trim chats to the model context window   | `shared/context-budget.ts` (pure) + `main/context-budget.ts` (catalog lookup, fail-open)                                       |
-| KB view / fed flags                      | `kb/handlers.ts` + `conversations.ts` (`markConversationKbFed`) + `KnowledgeView.tsx`                                          |
-| Automatic learning pacing                | `kb/schedule.ts` (pure) + `kb/maintenance.ts` (timers, queue, status)                                                          |
-| What the curator is given                | `kb/run.ts` (`runKbAnalysis`) + `kb/analysis.ts` (material/messages)                                                           |
-| Stop/retry generation                    | `useChatStreaming.ts` (`stop`/`retry`) + `Conversation.tsx`, `Turn.tsx`                                                        |
-| Edit and resend a user message           | `useChatStreaming.ts` (`editMessage` → `truncateAndResend`) + `Turn.tsx`, `Conversation.tsx`                                   |
-| Delete the open conversation             | `useChatStreaming.ts` (`deleteConversation`) + `Conversation.tsx` toolbar                                                      |
-| App-wide shortcuts / search modal        | `App.tsx` (Ctrl/Cmd+N, K, `,` and `/`; `ConversationSearch` mount), the list in `components/KeyboardShortcuts.tsx`             |
-| Change chat auto-scroll                  | `ui/lib/stick-to-bottom.ts`                                                                                                    |
-| Renderer chat UI                         | `App.tsx`, `Conversation.tsx`, `Turn.tsx`, `ConversationSearch.tsx`                                                            |
-| Agent memory tools / document base       | `memory/store.ts` (ops + confinement), `memory/tools.ts` (tool set), `shared/prompts.ts` (rules)                               |
-| Learning materials tools / folder        | `materials/store.ts` (ops + limits), `materials/tools.ts`, `shared/prompts.ts` (`buildMaterialsPrompt`), `MaterialsFolder.tsx` |
-| How PDFs and images reach the model      | `materials/render.ts` + renderer `materials-render.ts` (drawing), `provider.ts` (`withToolImages`)                             |
-| What the curator saves                   | `shared/prompts.ts` (`KB_MEMORY_SYSTEM_PROMPT`), `kb/run.ts` (`updateMemories`)                                                |
-| What the window shows during tool calls  | `main/tool-activity.ts` (labels), `ui/lib/tool-activity.ts` (state + context), `ToolActivityLine.tsx`                          |
-| Memory browser in the Knowledge view     | `MemoryBrowser.tsx`, `memory/handlers.ts`, `memoryFiles` in `memory/store.ts`                                                  |
-| What the last review changed             | `kb/run.ts` (the curator's replies), `shared/kb.ts` (`normalizeKbChanges`), `KnowledgeView.tsx`                                |
-| Find in conversation                     | `components/conversation/FindBar.tsx` + `find-text.ts`, `::highlight` rules in `chat.css`                                      |
-| Main window size and position            | `main/window-state.ts`, `createWindow` in `index.ts`                                                                           |
-| "You expanded this before" in a frame    | `shared/expansion-terms.ts`, `ui/lib/expansion-history.ts`, `hooks/useExpansionHistory.ts`, `ExpansionFrame.tsx`               |
-| The Explored view (every expanded term)  | `shared/expansion-map.ts` (pure), `views/explored/*`, `explored-*` rules in `home.css`                                         |
-| Memory updated indicator                 | `components/MemoryIndicator.tsx`, `memory/tools.ts` (`broadcastMemoryUpdated`)                                                 |
-| Visual blocks (graphs, charts, diagrams) | `shared/prompts.ts` (`VISUAL_BLOCK_SYNTAX`) + `ui/lib/visuals.ts` (keep the two in step) + `VisualBlock.tsx`                   |
-| Provider config form                     | `components/settings/models/ModelsTab.tsx` (+ `RoleRow.tsx`, `ConnectionCard.tsx`)                                             |
-| Model picker / catalog                   | `shared/model-catalog.ts` (pure), `services/model-catalog.ts` (fetch+cache)                                                    |
-| Change the model-config schema           | `models/config-schema.ts` — add a vN→vN+1 step, bump `MODEL_CONFIG_VERSION`                                                    |
+| Task                                     | File(s)                                                                                                                                                                                           |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Share logic with the extension           | `packages/core/src/*` + a one-line re-export in `apps/extension/src/shared/` (pure code only)                                                                                                     |
+| Add an AI provider                       | `shared/models.ts` (`providerRegistry`) + `provider.ts` (`ROUTES` row) + `CATALOG_PROVIDER_IDS` if models.dev lists it                                                                            |
+| Change the OCR/capture pipeline          | `lookup/capture.ts`                                                                                                                                                                               |
+| Change the hotkey response flow          | `lookup/lookup.ts` (`handleHotkeyPressed`)                                                                                                                                                        |
+| Change the look-up context source        | `lookup/lookup.ts` (`handleHotkeyPressed`) + `config.ts` + `shared/conversation.ts`                                                                                                               |
+| Reposition / restyle the lookup popup    | `lookup/window.ts` + CSS in `lookup.css`, `LookupApp.tsx`                                                                                                                                         |
+| Change what an expansion request sends   | `shared/expand-prompt.ts` (`buildExpandRequest`)                                                                                                                                                  |
+| Change the one-click expand questions    | `shared/prompts.ts` (`EXPAND_INTENTS`)                                                                                                                                                            |
+| Change the expand selection bar/keys     | `ui/conversation/useExpansionContextMenu.ts` + `ExpandSelectionBar.tsx`                                                                                                                           |
+| Change frame actions                     | `ExpansionFrame.tsx` + `useChatStreaming.ts` (`retryExpansion`/`editExpansion`/`dismissExpansion`)                                                                                                |
+| Change the expand instruction text       | `shared/prompts.ts` (`buildExpandUserInstruction`, `buildExpandPromptedInstruction`)                                                                                                              |
+| Change the Expand Prompt UI              | `ui/conversation/ExpandPrompt.tsx`                                                                                                                                                                |
+| Change frame fold/unfold behaviour       | `shared/rich-text.ts` (`setExpansionFolded`) + `ExpansionFrame.tsx`                                                                                                                               |
+| Change the expansion targeting logic     | `ui/conversation/useExpansionContextMenu.ts` (DOM→offset mapping) + `shared/rich-text.ts` (`validateInsertion`)                                                                                   |
+| Change the expand data model/anchors     | `shared/rich-text.ts` (+ `ui/lib/markdown.ts` splice, `Markdown.tsx` render)                                                                                                                      |
+| Add / change markdown rendering          | `ui/conversation/Markdown.tsx`, `ui/lib/markdown.ts`, `ui/styles/markdown.css`                                                                                                                    |
+| Syntax highlighting                      | `ui/lib/highlight.ts` + `hljs-*` rules in `ui/styles/markdown.css` + `--code-*` tokens                                                                                                            |
+| Math rendering / delimiters              | `ui/lib/markdown.ts` (`parseMarkdown`), `ui/lib/math.ts`, `Markdown.tsx` (`MathFormula`)                                                                                                          |
+| Light/dark theme or palette              | `config.ts` (`theme`) + light `:root` block in `assets/base.css`                                                                                                                                  |
+| Image attachments                        | `shared/attachments.ts`, `main/image-support.ts`, `provider.ts` (`toModelMessage`), `Conversation.tsx`                                                                                            |
+| Persist or load user config/settings     | `config.ts`                                                                                                                                                                                       |
+| Wayland global-shortcut binding          | `services/global-shortcut.ts`                                                                                                                                                                     |
+| KDE Wayland silent screenshot            | `services/screen-capture.ts`                                                                                                                                                                      |
+| Add a new IPC channel                    | preload `index.ts` + `.d.ts`, then main `index.ts`                                                                                                                                                |
+| Change the chat streaming hook           | `hooks/useChatStreaming.ts` + `hooks/chat/{requests,persistence,transport}.ts`                                                                                                                    |
+| Persist or load conversations            | `conversations.ts` (main) + `useChatStreaming.ts` (renderer)                                                                                                                                      |
+| Add a property only one type uses        | `shared/conversation.ts` (record type, `migrateConversationRecord`) + `hasOwnTypeProperties` in `main/streaming.ts`                                                                               |
+| Canvas (anything on the board)           | `packages/ui/AGENTS.md` — the canvas guide lists its files                                                                                                                                        |
+| Conversation history lists               | `ConversationSearch.tsx`, `HomeView.tsx`, `showHistoryMenu` in `CanvasView.tsx`; opening goes through `conversation-open`                                                                         |
+| Search conversations                     | `conversations.ts` (`searchConversations`) + `ConversationSearch.tsx`                                                                                                                             |
+| Rename / regenerate a conversation       | `useChatStreaming.ts` (`renameConversation`/`regenerate`) + `Conversation.tsx`, `Turn.tsx`                                                                                                        |
+| Export a conversation                    | `conversation-export.ts` + `Conversation.tsx` (button states), preload `exportConversation`                                                                                                       |
+| Trim chats to the model context window   | `shared/context-budget.ts` (pure) + `main/context-budget.ts` (catalog lookup, fail-open)                                                                                                          |
+| KB view / fed flags                      | `kb/handlers.ts` + `conversations.ts` (`markConversationKbFed`) + `KnowledgeView.tsx`                                                                                                             |
+| Automatic learning pacing                | `kb/schedule.ts` (pure) + `kb/maintenance.ts` (timers, queue, status)                                                                                                                             |
+| What the curator is given                | `kb/run.ts` (`runKbAnalysis`) + `kb/analysis.ts` (material/messages)                                                                                                                              |
+| Stop/retry generation                    | `useChatStreaming.ts` (`stop`/`retry`) + `Conversation.tsx`, `Turn.tsx`                                                                                                                           |
+| Edit and resend a user message           | `useChatStreaming.ts` (`editMessage` → `truncateAndResend`) + `Turn.tsx`, `Conversation.tsx`                                                                                                      |
+| Delete the open conversation             | `useChatStreaming.ts` (`deleteConversation`) + `Conversation.tsx` toolbar                                                                                                                         |
+| App-wide shortcuts / search modal        | `App.tsx` (Ctrl/Cmd+N, K, `,` and `/`; `ConversationSearch` mount), the list in `components/KeyboardShortcuts.tsx`                                                                                |
+| Change chat auto-scroll                  | `ui/lib/stick-to-bottom.ts`                                                                                                                                                                       |
+| Renderer chat UI                         | `App.tsx`, `Conversation.tsx`, `Turn.tsx`, `ConversationSearch.tsx`                                                                                                                               |
+| Agent memory tools / document base       | `memory/store.ts` (ops + confinement), `memory/tools.ts` (tool set), `shared/prompts.ts` (rules)                                                                                                  |
+| Learning materials tools / folder        | `materials/store.ts` (ops + limits), `materials/tools.ts`, `shared/prompts.ts` (`buildMaterialsPrompt`), `MaterialsFolder.tsx`                                                                    |
+| How PDFs and images reach the model      | `materials/render.ts` + renderer `materials-render.ts` (drawing), `provider.ts` (`withToolImages`)                                                                                                |
+| What the curator saves                   | `shared/prompts.ts` (`KB_MEMORY_SYSTEM_PROMPT`), `kb/run.ts` (`updateMemories`)                                                                                                                   |
+| What the window shows during tool calls  | `main/tool-activity.ts` (labels), `ui/lib/tool-activity.ts` (state + context), `ToolActivityLine.tsx`                                                                                             |
+| Memory browser in the Knowledge view     | `MemoryBrowser.tsx`, `memory/handlers.ts`, `memoryFiles` in `memory/store.ts`                                                                                                                     |
+| What the last review changed             | `kb/run.ts` (the curator's replies), `shared/kb.ts` (`normalizeKbChanges`), `KnowledgeView.tsx`                                                                                                   |
+| Find in conversation                     | `components/conversation/FindBar.tsx` + `find-text.ts`, `::highlight` rules in `chat.css`                                                                                                         |
+| Main window size and position            | `main/window-state.ts`, `createWindow` in `index.ts`                                                                                                                                              |
+| "You expanded this before" in a frame    | `shared/expansion-terms.ts`, `ui/lib/expansion-history.ts`, `hooks/useExpansionHistory.ts`, `ExpansionFrame.tsx`                                                                                  |
+| The Explored view (every expanded term)  | `shared/expansion-map.ts` (pure), `views/explored/*`, `explored-*` rules in `home.css`                                                                                                            |
+| Memory updated indicator                 | `components/MemoryIndicator.tsx`, `memory/tools.ts` (`broadcastMemoryUpdated`)                                                                                                                    |
+| Guidance marks (gray areas, conflicts)   | `shared/guidance.ts`, `shared/prompts.ts` (`buildGuidanceInstruction`, `GUIDANCE_MARK_LIMIT`), `main/guidance.ts`, `ui/conversation/useGuidanceHover.tsx`, `useChatStreaming.ts` / `useCanvas.ts` |
+| Visual blocks (graphs, charts, diagrams) | `shared/prompts.ts` (`VISUAL_BLOCK_SYNTAX`) + `ui/lib/visuals.ts` (keep the two in step) + `VisualBlock.tsx`                                                                                      |
+| Provider config form                     | `components/settings/models/ModelsTab.tsx` (+ `RoleRow.tsx`, `ConnectionCard.tsx`)                                                                                                                |
+| Model picker / catalog                   | `shared/model-catalog.ts` (pure), `services/model-catalog.ts` (fetch+cache)                                                                                                                       |
+| Change the model-config schema           | `models/config-schema.ts` — add a vN→vN+1 step, bump `MODEL_CONFIG_VERSION`                                                                                                                       |
 
 #### Important conventions
 
@@ -369,7 +373,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   After changing them, test install, launch, upgrade and removal on a real distro image.
 - **Config files** live under `{userData}/config/` (`providers.json`, `settings.json`).
   `settings.json` holds `hotkey`, `closeToTray`, `lookupContextMode`
-  (default `'none'`), `kbAutoMaintain` (default `true`), `theme`
+  (default `'none'`), `kbAutoMaintain` (default `true`), `guidanceMarks` (default `true`), `theme`
   (`dark` / `light` / `system`, default `dark`) and `materialsDir` (default `''`); `save-settings` merges a **partial** patch over the stored settings
   (`mergeAppSettings`), so a caller sends only the fields it changes.
   Always go through `config.ts` helpers; call `ensureConfigDir()` before writing. Writes use
@@ -583,6 +587,25 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   cleaned by `cleanGeneratedTitle`). The answer replaces the title only if it is still the cut one, so a
   rename wins; it saves with `touchContent: false`. The canvas does the same through the optional
   `UiHost.generateTitle` (the extension leaves it out).
+- **Guidance marks point at what to explore, inside the text.** The essay "Guided Learning and
+  Exploration" (vault) asks for guidance that comes out of the answer rather than "next steps" after
+  it. After a chat answer, an expansion answer or a canvas card's answer finishes whole (not in the
+  look-up popup, not in the extension, whose host has no `guidance`), the renderer sends
+  `chat-guidance` with the request as a follow-up would send it, ending with the answer.
+  `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
+  the auto-loaded notes (so it leaves out what the user knows or silenced) for at most
+  `GUIDANCE_MARK_LIMIT` (2, meant to grow) passages, each a _gray area_ (where the material stops) or
+  a _conflict_ (where it pushes against what the reader likely thinks), quoted, with the question an
+  expansion would ask. `placeGuidanceMarks` finds each quote and keeps it only on a range an expansion
+  could take (`guidanceAnchor`: `anchoredRange`), clear of expansions and other marks, and only if the
+  answer is still the same text; an answer is marked once (`marks` set, even empty, is never asked
+  again). `GuidanceMark`s live on `Turn.marks` / `ExpansionNode.marks` like highlights (repaired by
+  `soundTurnMarks`, dropped with a regenerated expansion's answer). `Markdown` draws open marks as
+  `.md-guidance` (dashed warning outline) only when given `onGuidance`; `useGuidanceHover` shows the
+  Expand / Silence bar in a portal. Expand opens an ordinary expansion with the mark's question (on the
+  canvas, through the usual placing step) and marks it `expanded`; Silence marks it `silenced`; both
+  save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
+  answered" for the curator. Settings → General → Guidance marks turns the pass off.
 - **Highlights mark what the user found important.** `Turn.highlights` and `ExpansionNode.highlights`
   are offset ranges into `content`/`answer`, like expansion anchors but decorations: they may cross
   blocks and expansions. `prepareMarkdownTree` cuts sourced text at their edges (each piece keeps its

@@ -14,6 +14,7 @@ import type { ExpandRequest, HighlightRequest } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
 import Turn from './Turn'
+import type { GuidanceHandler } from '../../hooks/useChatStreaming'
 import FindBar from './FindBar'
 import type { FindRequest } from './find-text'
 
@@ -42,6 +43,7 @@ interface ConversationProps {
   onEditExpansion?: (expansionId: number, prompt: string) => void
   onDismissExpansion?: (expansionId: number) => void
   onHighlight?: HighlightRequest
+  onGuidance?: GuidanceHandler
   hideToolbar?: boolean
   transferKey?: number
   conversationId?: string | null
@@ -82,6 +84,7 @@ function Conversation({
   onEditExpansion,
   onDismissExpansion,
   onHighlight,
+  onGuidance,
   hideToolbar = false,
   transferKey,
   conversationId,
@@ -586,6 +589,7 @@ function Conversation({
                   onDismissExpansion={removeExpansion}
                   onAskAnotherExpansion={askAnotherExpansion}
                   onPickExpansionAnswer={pickExpansionAnswer}
+                  onGuidance={onGuidance}
                   editRequest={editRequest?.turnId === turn.id ? editRequest.key : undefined}
                 />
               </div>

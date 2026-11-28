@@ -1308,3 +1308,83 @@
     animation: none;
   }
 }
+
+/*
+ * A guidance mark: a passage the model points at after an answer, a gray area or a conflict.
+ * A dashed outline in a warning colour, drawn as an outline so the text does not move, and
+ * faded in once, since marks arrive after the answer has finished.
+ */
+.md-guidance {
+  border-radius: 3px;
+  outline: 1.5px dashed var(--guidance-line);
+  outline-offset: 1px;
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+  cursor: help;
+  animation: guidance-in 480ms var(--ease-out) both;
+  transition:
+    outline-color var(--dur-1) var(--ease-out),
+    background var(--dur-1) var(--ease-out);
+}
+
+.md-guidance:hover {
+  background: var(--guidance-hover-bg);
+}
+
+.md-guidance.is-leaving {
+  outline-color: transparent;
+}
+
+@keyframes guidance-in {
+  from {
+    outline-color: transparent;
+  }
+}
+
+.guidance-bar {
+  position: fixed;
+  z-index: var(--z-menu);
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.3);
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.guidance-bar-kind {
+  padding: 3px 6px 3px 7px;
+  color: var(--text-3);
+}
+
+.guidance-bar-button {
+  padding: 3px 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: pointer;
+}
+
+.guidance-bar-button.is-primary {
+  background: var(--accent-soft);
+  color: var(--text-1);
+}
+
+.guidance-bar-button:hover,
+.guidance-bar-button:focus-visible {
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .md-guidance {
+    animation: none;
+    transition: none;
+  }
+}

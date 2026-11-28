@@ -1,5 +1,5 @@
 import type { CanvasCard } from '@delta/core/canvas'
-import type { ExpansionNode, TextHighlight } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { findExpansionInTurns, flattenMarkdown } from '@delta/core/rich-text'
 import type { useCanvas } from './useCanvas'
 import type { CanvasCardStatus } from './CanvasCardView'
@@ -12,6 +12,7 @@ export interface CanvasCardContent {
   answer: string
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
+  marks?: GuidanceMark[]
   status: CanvasCardStatus
   failure?: string
 }
@@ -42,6 +43,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
       answer: content,
       expansions: turn?.expansions ?? [],
       highlights: turn?.highlights,
+      marks: turn?.marks,
       status: streaming ? 'streaming' : failed ? 'failed' : 'done',
       ...(failed ? { failure: blank ? 'Stopped before an answer.' : content } : {})
     }
@@ -53,6 +55,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
     answer: node?.answer ?? '',
     expansions: node?.children ?? [],
     highlights: node?.highlights,
+    marks: node?.marks,
     status: node?.status === 'loading' ? 'streaming' : node?.status === 'error' ? 'failed' : 'done',
     ...(node?.status === 'error' ? { failure: node.error ?? 'The answer failed.' } : {})
   }

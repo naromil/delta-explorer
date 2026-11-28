@@ -12,6 +12,7 @@ export type { ExpandSelectionBarState } from './ExpandSelectionBar'
 export { useExpansionContextMenu } from './useExpansionContextMenu'
 export type { ExpandRequest, HighlightRequest, SelectedPassage } from './useExpansionContextMenu'
 export { useImageAttachments } from './useImageAttachments'
+export type { GuidanceAction, GuidanceRequest } from './useGuidanceHover'
 export type { ExpandOutcome } from './expand-outcome'
 export { default as ToolActivityLine } from './ToolActivityLine'
 export {

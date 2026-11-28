@@ -30,6 +30,7 @@ const api = {
     closeToTray: boolean
     lookupContextMode: string
     kbAutoMaintain: boolean
+    guidanceMarks: boolean
     theme: string
     materialsDir: string
   }> => ipcRenderer.invoke('load-settings'),
@@ -38,6 +39,7 @@ const api = {
     closeToTray?: boolean
     lookupContextMode?: string
     kbAutoMaintain?: boolean
+    guidanceMarks?: boolean
     theme?: string
   }): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> =>
     ipcRenderer.invoke('save-settings', settings),
@@ -79,6 +81,14 @@ const api = {
   }) => ipcRenderer.send('chat-send', payload),
   chatImageSupport: (role: string): Promise<'yes' | 'no' | 'unknown'> =>
     ipcRenderer.invoke('chat-image-support', role),
+  chatGuidance: (
+    messages: Array<{
+      role: string
+      content: string
+      images?: Array<{ mediaType: string; data: string }>
+    }>
+  ): Promise<Array<{ quote: string; kind: 'gray-area' | 'conflict'; question: string }>> =>
+    ipcRenderer.invoke('chat-guidance', messages),
   chatExpand: (payload: {
     messages: Array<{ role: string; content: string }>
     requestId: string

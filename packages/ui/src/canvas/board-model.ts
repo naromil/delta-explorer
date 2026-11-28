@@ -4,6 +4,7 @@
  */
 import type { CanvasPoint, CanvasRect, CanvasSide, CanvasViewport } from '@delta/core/canvas'
 import type { CanvasContextLink } from '@delta/core/canvas-context'
+import type { GuidanceScope } from '@delta/core/guidance'
 import type { ExpansionTarget } from '@delta/core/rich-text'
 import type { CanvasTool } from './CanvasToolRail'
 import type { useCanvas } from './useCanvas'
@@ -94,6 +95,8 @@ export interface Placing {
   prompt?: string
   hostId: string
   label: string
+  /** The guidance mark this expansion follows, marked expanded once the card is placed. */
+  guidance?: { scope: GuidanceScope; start: number }
 }
 
 export interface CanvasNotice {

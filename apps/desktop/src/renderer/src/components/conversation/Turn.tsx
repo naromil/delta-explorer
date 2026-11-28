@@ -1,9 +1,10 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type { Turn as TurnType } from '@delta/core/conversation'
-import type { ExpansionNode } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark } from '@delta/core/rich-text'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
 import { ExpansionFrame, Markdown, ToolActivityLine, useToolActivity } from '@delta/ui/conversation'
-import type { FramePopupAt } from '@delta/ui/conversation'
+import type { FramePopupAt, GuidanceAction } from '@delta/ui/conversation'
+import type { GuidanceHandler } from '../../hooks/useChatStreaming'
 
 interface TurnProps {
   turn: TurnType
@@ -19,6 +20,8 @@ interface TurnProps {
   onDismissExpansion?: (expansionId: number) => void
   onAskAnotherExpansion?: (expansionId: number, at: FramePopupAt) => void
   onPickExpansionAnswer?: (expansionId: number, at: FramePopupAt) => void
+  /** Expand or Silence a guidance mark, in this turn or in one of its expansions. */
+  onGuidance?: GuidanceHandler
   /** Opens the editor each time it changes to a new number (Up in an empty composer). */
   editRequest?: number
 }
@@ -36,6 +39,7 @@ function Turn({
   onDismissExpansion,
   onAskAnotherExpansion,
   onPickExpansionAnswer,
+  onGuidance,
   editRequest
 }: TurnProps): React.JSX.Element {
   const isUser = turn.role === 'user'
@@ -105,6 +109,17 @@ function Turn({
   const isStreamingPlaceholder = turn.content === '' && loading && !isUser
   const activity = useToolActivity().turns.get(turn.id)
 
+  const turnId = turn.id
+  const handleGuidance = useCallback(
+    (mark: GuidanceMark, action: GuidanceAction) => onGuidance?.({ turnId }, mark, action),
+    [onGuidance, turnId]
+  )
+  const handleFrameGuidance = useCallback(
+    (expansionId: number, mark: GuidanceMark, action: GuidanceAction) =>
+      onGuidance?.({ turnId, expansionId }, mark, action),
+    [onGuidance, turnId]
+  )
+
   // Stable across streamed chunks, so memoized nested frames are not invalidated.
   const renderExpansion = useCallback(
     (node: ExpansionNode, group: ExpansionNode[]) => (
@@ -118,9 +133,12 @@ function Turn({
         onDismiss={onDismissExpansion}
         onAskAnother={onAskAnotherExpansion}
         onPickAnswer={onPickExpansionAnswer}
+        onGuidance={onGuidance ? handleFrameGuidance : undefined}
       />
     ),
     [
+      onGuidance,
+      handleFrameGuidance,
       onFold,
       onUnfold,
       onRetryExpansion,
@@ -224,6 +242,8 @@ function Turn({
               source={turn.content}
               expansions={turn.expansions}
               highlights={turn.highlights}
+              marks={turn.marks}
+              onGuidance={onGuidance && !isUser ? handleGuidance : undefined}
               onFold={onFold}
               onUnfold={onUnfold}
               renderExpansion={renderExpansion}

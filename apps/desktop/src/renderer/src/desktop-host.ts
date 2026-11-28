@@ -14,6 +14,7 @@ export const desktopHost: UiHost = {
   openConversation: (target) => window.api.openConversation(target),
   generateTitle: (firstMessage) => window.api.generateConversationTitle(firstMessage),
   imageSupport: (role) => window.api.chatImageSupport(role),
+  guidance: (messages) => window.api.chatGuidance(messages),
   send: (request) => window.api.chatSend(request),
   expand: (request) => window.api.chatExpand(request),
   cancel: (requestId) => window.api.chatCancel(requestId),

@@ -30,7 +30,14 @@ import { CONVERSATION_TITLE_MAX_LENGTH, buildConversationTitle } from '@delta/co
 import { expansionCardRequest, messageCardRequest } from '@delta/core/canvas-request'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
 import { settleSpawns, soundSpawn, spawnRect, spawnRole } from '@delta/core/canvas-spawn'
-import type { ExpansionRange, ExpansionTarget } from '@delta/core/rich-text'
+import type { GuidanceScope } from '@delta/core/guidance'
+import {
+  placeGuidanceMarks,
+  setGuidanceMarksInTurns,
+  setGuidanceStatusInTurns
+} from '@delta/core/guidance'
+import { GUIDANCE_MARK_LIMIT } from '@delta/core/prompts'
+import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/core/rich-text'
 import {
   applyExpansionChunk,
   expansionMessageInput,
@@ -45,6 +52,7 @@ import {
   updateExpansion
 } from '@delta/core/rich-text'
 import { isAnchoredRange } from '../lib/markdown'
+import { guidanceAnchor, guidanceTarget } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import { bodyCharWidth } from '../lib/char-width'
@@ -455,6 +463,99 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       return { ok: true }
     },
     [asksElsewhere, expansionMessages, requestSave, startExpand, updateDoc]
+  )
+
+  /** The request that ends with the answer in `scope`, as the card asked it; null when gone. */
+  const guidanceMessages = useCallback(
+    (scope: GuidanceScope, source: string): ProviderMessage[] | null => {
+      const { turns, layout } = docRef.current
+      const turn = turns.find((item) => item.id === scope.turnId)
+      if (!turn) return null
+      let asked: ProviderMessage[] | null = null
+      if (scope.expansionId === undefined) {
+        const card = layout.cards.find(
+          (item) => item.kind === 'message' && item.turnId === scope.turnId
+        )
+        if (card?.kind !== 'message') return null
+        // Asked again as it was first asked: with its answer still blank.
+        const before = turns.map((item) => (item.id === turn.id ? { ...item, content: '' } : item))
+        asked = messageCardRequest(layout.cards, layout.links, before, card, bodyCharWidth())
+      } else {
+        const location = findExpansionInTurns(turns, scope.expansionId)
+        const card = layout.cards.find(
+          (item) => item.kind === 'expansion' && item.expansionId === scope.expansionId
+        )
+        if (!location || !card) return null
+        const { node, parent } = location
+        const target = { start: node.start, end: node.end, parentExpansionId: parent?.id }
+        asked = expansionCardRequest(
+          layout.cards,
+          layout.links,
+          turns,
+          turn,
+          target,
+          node.prompt,
+          card.rect,
+          node.originalText,
+          bodyCharWidth()
+        )
+      }
+      return asked ? [...asked, { role: 'assistant', content: source }] : null
+    },
+    []
+  )
+
+  /**
+   * After an answer, the host's guidance pass marks a few of its passages. It is placed only
+   * when that answer is still the same text, and never twice on one answer.
+   */
+  const askGuidance = useCallback(
+    (scope: GuidanceScope): void => {
+      const guidance = host.guidance
+      if (!guidance || asksElsewhere()) return
+      const target = guidanceTarget(docRef.current.turns, scope)
+      if (!target || target.source.trim() === '') return
+      const { source } = target
+      const messages = guidanceMessages(scope, source)
+      if (!messages) return
+      void guidance(messages).then(
+        (proposals) => {
+          const current = guidanceTarget(docRef.current.turns, scope)
+          if (proposals.length === 0 || current?.source !== source) return
+          const marks = placeGuidanceMarks(
+            source,
+            current.expansions,
+            proposals,
+            GUIDANCE_MARK_LIMIT,
+            guidanceAnchor(source)
+          )
+          if (marks.length === 0) return
+          updateDoc((prev) => ({
+            ...prev,
+            turns: setGuidanceMarksInTurns(prev.turns, scope, marks)
+          }))
+          requestSave(false)
+        },
+        (err: unknown) => console.warn('Could not mark guidance:', err)
+      )
+    },
+    [asksElsewhere, guidanceMessages, host, requestSave, updateDoc]
+  )
+  const askGuidanceRef = useRef(askGuidance)
+  useEffect(() => {
+    askGuidanceRef.current = askGuidance
+  }, [askGuidance])
+
+  /** Expand or Silence on a guidance mark; either is a signal for the curator. */
+  const setGuidanceStatus = useCallback(
+    (scope: GuidanceScope, start: number, status: GuidanceStatus): void => {
+      updateDoc((prev) => ({
+        ...prev,
+        turns: setGuidanceStatusInTurns(prev.turns, scope, start, status)
+      }))
+      requestSave(true)
+    },
+    [requestSave, updateDoc]
   )
 
   /** A highlight is content for the curator; like an expansion it is not an undo step. */
@@ -1114,6 +1215,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         if (!cancelled && text.trim() !== '') {
           fitAnswered((card) => card.kind === 'message' && card.turnId === request.turnId)
           growExplores(request.turnId)
+          askGuidanceRef.current({ turnId: request.turnId })
         } else {
           pendingExploresRef.current.delete(request.turnId)
         }
@@ -1159,6 +1261,10 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
           fitAnswered(
             (card) => card.kind === 'expansion' && card.expansionId === request.expansionId
           )
+          const location = findExpansionInTurns(docRef.current.turns, request.expansionId)
+          if (location) {
+            askGuidanceRef.current({ turnId: location.turn.id, expansionId: request.expansionId })
+          }
         }
       }
     }
@@ -1213,6 +1319,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
     renameFrame,
     addLink,
     toggleHighlight,
+    setGuidanceStatus,
     labelLink,
     reverseLink,
     setLinkContext,

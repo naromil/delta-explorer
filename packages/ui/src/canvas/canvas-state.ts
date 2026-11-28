@@ -18,7 +18,8 @@ import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
 import type { CanvasSnapshot } from '@delta/core/canvas-history'
 import type { CanvasContextLink } from '@delta/core/canvas-context'
 import type { ConversationMeta, Turn } from '@delta/core/conversation'
-import type { ExpansionRange, ExpansionTarget } from '@delta/core/rich-text'
+import type { GuidanceScope } from '@delta/core/guidance'
+import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/core/rich-text'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import type { ExportResult } from '../host'
 import type { ToolActivity } from '../lib/tool-activity'
@@ -229,6 +230,8 @@ export interface CanvasState {
   addLink: (from: string, to: string, quote?: string) => string | null
   /** Toggles a highlight on a passage of a turn, or of an expansion's answer. */
   toggleHighlight: (turnId: number, range: ExpansionRange, parentExpansionId?: number) => void
+  /** Records Expand or Silence on the guidance mark starting at `start` in `scope`. */
+  setGuidanceStatus: (scope: GuidanceScope, start: number, status: GuidanceStatus) => void
   labelLink: (id: string, label: string) => void
   reverseLink: (id: string) => void
   /** What this link sends to the branch it points at; undefined makes it a plain arrow again. */

@@ -1,9 +1,10 @@
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { flattenMarkdown } from '@delta/core/rich-text'
-import type { ExpansionNode } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark } from '@delta/core/rich-text'
 import { attachmentSrc } from '../lib/image-attachments'
 import { isPlainMarkdown } from '../lib/markdown'
 import Markdown from './Markdown'
+import type { GuidanceAction } from './useGuidanceHover'
 import ToolActivityLine from './ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
 import { useEarlierExpansion, useExpansionHistory } from '../lib/expansion-history'
@@ -24,6 +25,8 @@ export interface ExpansionFrameActions {
   onAskAnother?: (id: number, at: FramePopupAt) => void
   /** Choose among the answers on this range. */
   onPickAnswer?: (id: number, at: FramePopupAt) => void
+  /** Expand or Silence a guidance mark in the answer of expansion `id`. */
+  onGuidance?: (id: number, mark: GuidanceMark, action: GuidanceAction) => void
 }
 
 interface ExpansionFrameProps extends ExpansionFrameActions {
@@ -157,6 +160,12 @@ function EarlierAnswer({
  */
 function ExpansionFrame({ node, group, ...actions }: ExpansionFrameProps): React.JSX.Element {
   const { onFold, onUnfold, onRetry, onEdit, onDismiss, onAskAnother, onPickAnswer } = actions
+  const { onGuidance } = actions
+  const nodeId = node.id
+  const handleGuidance = useCallback(
+    (mark: GuidanceMark, action: GuidanceAction) => onGuidance?.(nodeId, mark, action),
+    [onGuidance, nodeId]
+  )
   const bodyId = `expansion-body-${node.id}`
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -259,6 +268,8 @@ function ExpansionFrame({ node, group, ...actions }: ExpansionFrameProps): React
             source={node.answer}
             expansions={node.children}
             highlights={node.highlights}
+            marks={node.marks}
+            onGuidance={onGuidance ? handleGuidance : undefined}
             inline
             onFold={onFold}
             onUnfold={onUnfold}

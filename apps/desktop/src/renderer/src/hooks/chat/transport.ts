@@ -7,6 +7,7 @@
  */
 import type { Dispatch, SetStateAction } from 'react'
 import type { ConversationState } from '@delta/core/conversation'
+import type { GuidanceScope } from '@delta/core/guidance'
 import type { ExpansionChunk } from '@delta/core/rich-text'
 import { applyExpansionChunk } from '@delta/core/rich-text'
 import { withActivityLabel, withoutActivityLabel } from '@delta/ui/conversation'
@@ -32,6 +33,8 @@ export interface ChatTransportHandlers {
   requestSave: (touchContent: boolean) => void
   onReplaceConversation?: (payload: ReplaceConversationPayload) => void
   onGrown?: () => void
+  /** An answer finished whole (not stopped, not failed): the moment guidance is asked for. */
+  onAnswered?: (scope: GuidanceScope) => void
 }
 
 export function subscribeChatTransport(handlers: ChatTransportHandlers): () => void {
@@ -91,6 +94,9 @@ export function subscribeChatTransport(handlers: ChatTransportHandlers): () => v
       })
       handlers.setLoading(false)
       handlers.requestSave(true)
+      if (!data.cancelled && data.text.trim() !== '') {
+        handlers.onAnswered?.({ turnId: pending.turnId })
+      }
     })
   )
 
@@ -137,6 +143,9 @@ export function subscribeChatTransport(handlers: ChatTransportHandlers): () => v
       if (data.error !== undefined || data.done) {
         handlers.setRequests(settleRequest(requests, data.requestId).book)
         handlers.requestSave(true)
+      }
+      if (data.done && data.error === undefined && !data.cancelled && pending) {
+        handlers.onAnswered?.({ turnId: pending.turnId, expansionId })
       }
     })
   )

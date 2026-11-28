@@ -29,6 +29,7 @@ declare global {
         closeToTray: boolean
         lookupContextMode: string
         kbAutoMaintain: boolean
+        guidanceMarks: boolean
         theme: string
         materialsDir: string
       }>
@@ -38,6 +39,7 @@ declare global {
         closeToTray?: boolean
         lookupContextMode?: string
         kbAutoMaintain?: boolean
+        guidanceMarks?: boolean
         theme?: string
       }) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
       /** Opens the system folder dialog; main stores the choice. Cancel is `'Canceled.'`. */
@@ -73,6 +75,14 @@ declare global {
         canvas?: { explore: boolean }
       }) => void
       chatImageSupport: (role: string) => Promise<'yes' | 'no' | 'unknown'>
+      /** Passages of the last answer worth exploring (`[]` when off or on any failure). */
+      chatGuidance: (
+        messages: Array<{
+          role: string
+          content: string
+          images?: Array<{ mediaType: string; data: string }>
+        }>
+      ) => Promise<Array<{ quote: string; kind: 'gray-area' | 'conflict'; question: string }>>
       chatExpand: (payload: {
         messages: Array<{ role: string; content: string }>
         requestId: string

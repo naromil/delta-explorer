@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { ExpansionNode } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark } from '@delta/core/rich-text'
 import Markdown from '../src/conversation/Markdown'
+import type { MarkdownProps } from '../src/conversation/Markdown'
 import ExpansionFrame from '../src/conversation/ExpansionFrame'
 import {
   anchoredRange,
@@ -653,5 +654,69 @@ describe('highlighted Markdown', () => {
       })
     )
     expect(html).toContain('<span data-src="6" class="md-highlight">beta</span>')
+  })
+})
+
+describe('guidance marks', () => {
+  const mark = (
+    start: number,
+    end: number,
+    status: GuidanceMark['status'] = 'open'
+  ): GuidanceMark => ({
+    start,
+    end,
+    kind: 'conflict',
+    question: 'Is it so?',
+    status
+  })
+  const render = (props: Partial<MarkdownProps>): string =>
+    renderToStaticMarkup(
+      createElement(Markdown, {
+        source: 'Alpha beta gamma',
+        expansions: [],
+        onFold: noop,
+        onUnfold: noop,
+        renderExpansion: () => null,
+        ...props
+      })
+    )
+
+  it('cut the text at their edges alongside highlights, each piece keeping its offset', () => {
+    const tree = prepareMarkdownTree('Alpha beta gamma', [], [{ start: 0, end: 8 }], [mark(6, 16)])
+    const pieces: MarkdownNode[] = []
+    const visit = (node: MarkdownNode): void => {
+      if (node.type === 'sourcedText') pieces.push(node)
+      for (const child of node.children ?? []) visit(child)
+    }
+    visit(tree)
+    expect(
+      pieces.map(({ value, src, highlighted, guidance }) => [
+        value,
+        src,
+        highlighted ?? false,
+        guidance?.start ?? null
+      ])
+    ).toEqual([
+      ['Alpha ', 0, true, null],
+      ['be', 6, true, 6],
+      ['ta gamma', 8, false, 6]
+    ])
+  })
+
+  it('draw open marks as outlined spans that stay selection targets', () => {
+    const html = render({ marks: [mark(6, 10)], onGuidance: noop })
+    expect(html).toMatch(
+      /<span data-src="6" class="md-guidance" data-guidance="[^"]+:6" data-guidance-kind="conflict">beta<\/span>/
+    )
+  })
+
+  it('leave out expanded or silenced marks, and every mark without a handler', () => {
+    expect(render({ marks: [mark(6, 10, 'silenced')], onGuidance: noop })).not.toContain(
+      'md-guidance'
+    )
+    expect(render({ marks: [mark(6, 10)] })).not.toContain('md-guidance')
+    expect(render({ marks: [mark(6, 10)], onGuidance: noop, anchored: false })).not.toContain(
+      'md-guidance'
+    )
   })
 })

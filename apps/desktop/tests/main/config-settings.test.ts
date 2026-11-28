@@ -38,6 +38,7 @@ const DEFAULTS = {
   closeToTray: true,
   lookupContextMode: 'none',
   kbAutoMaintain: true,
+  guidanceMarks: true,
   theme: 'dark',
   materialsDir: ''
 }
@@ -91,6 +92,12 @@ describe('normalizeAppSettings', () => {
     expect(normalizeAppSettings({ kbAutoMaintain: 'false' }).kbAutoMaintain).toBe(true)
     expect(normalizeAppSettings({ kbAutoMaintain: null }).kbAutoMaintain).toBe(true)
   })
+
+  it('defaults guidance marks on, and preserves an explicit opt-out', () => {
+    expect(normalizeAppSettings({}).guidanceMarks).toBe(true)
+    expect(normalizeAppSettings({ guidanceMarks: false }).guidanceMarks).toBe(false)
+    expect(normalizeAppSettings({ guidanceMarks: 'no' }).guidanceMarks).toBe(true)
+  })
 })
 
 describe('mergeAppSettings', () => {
@@ -99,6 +106,7 @@ describe('mergeAppSettings', () => {
     closeToTray: false,
     lookupContextMode: 'clipboard' as const,
     kbAutoMaintain: false,
+    guidanceMarks: false,
     theme: 'dark',
     materialsDir: ''
   }

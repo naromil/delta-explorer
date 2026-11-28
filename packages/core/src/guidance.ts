@@ -1,0 +1,246 @@
+/**
+ * Guidance marks: after an answer, a second pass points the user at a few of its passages, a
+ * gray area (where the material stops) or a conflict (where it pushes against what the reader
+ * likely thinks), so they need less of their own judgement to know what to explore. A mark is
+ * a decoration on the answer, by offsets like a highlight, on a range an expansion could take:
+ * Expand opens an expansion there, Silence hides it. Both outcomes stay on the answer for the
+ * curator. Pure: the model reply is distrusted here and the renderer decides what can anchor.
+ */
+import type {
+  ExpansionNode,
+  ExpansionRange,
+  GuidanceKind,
+  GuidanceMark,
+  GuidanceStatus,
+  RichTextTurn
+} from './rich-text'
+import { flattenMarkdown, validateInsertion } from './rich-text'
+
+export const GUIDANCE_KINDS: readonly GuidanceKind[] = ['gray-area', 'conflict']
+const GUIDANCE_STATUSES: readonly GuidanceStatus[] = ['open', 'expanded', 'silenced']
+const QUESTION_LIMIT = 200
+const QUOTE_LIMIT = 400
+
+/** One passage as the model proposed it, before it is found in the answer. */
+export interface GuidanceProposal {
+  quote: string
+  kind: GuidanceKind
+  question: string
+}
+
+/** Where the marks live: a turn's content, or the answer of one expansion inside it. */
+export interface GuidanceScope {
+  turnId: number
+  expansionId?: number
+}
+
+function isKind(value: unknown): value is GuidanceKind {
+  return GUIDANCE_KINDS.includes(value as GuidanceKind)
+}
+
+function isStatus(value: unknown): value is GuidanceStatus {
+  return GUIDANCE_STATUSES.includes(value as GuidanceStatus)
+}
+
+function clip(value: unknown, limit: number): string {
+  return typeof value === 'string' ? value.replace(/\s+/g, ' ').trim().slice(0, limit) : ''
+}
+
+/** The JSON array in a model reply, fenced or not; anything unreadable is no proposals. */
+export function parseGuidanceReply(reply: string): GuidanceProposal[] {
+  const start = reply.indexOf('[')
+  const end = reply.lastIndexOf(']')
+  if (start < 0 || end <= start) return []
+  let raw: unknown
+  try {
+    raw = JSON.parse(reply.slice(start, end + 1))
+  } catch {
+    return []
+  }
+  if (!Array.isArray(raw)) return []
+  const proposals: GuidanceProposal[] = []
+  for (const item of raw) {
+    if (typeof item !== 'object' || item === null) continue
+    const value = item as Record<string, unknown>
+    const quote = clip(value.quote, QUOTE_LIMIT)
+    const question = clip(value.question, QUESTION_LIMIT)
+    if (!quote || !question || !isKind(value.kind)) continue
+    proposals.push({ quote, kind: value.kind, question })
+  }
+  return proposals
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
+/**
+ * Where a quoted passage sits in markdown `source`: exactly, or else word for word with
+ * whitespace and emphasis markers allowed between the words, since the model quotes what it
+ * reads rather than the markup.
+ */
+export function locateQuote(source: string, quote: string): ExpansionRange | null {
+  const exact = source.indexOf(quote)
+  if (exact >= 0) return { start: exact, end: exact + quote.length }
+  const words = quote
+    .replace(/[*_`~]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => word !== '')
+  if (words.length === 0) return null
+  const match = new RegExp(words.map(escapeRegExp).join('[\\s*_`~]+')).exec(source)
+  return match ? { start: match.index, end: match.index + match[0].length } : null
+}
+
+function overlaps(a: ExpansionRange, b: ExpansionRange): boolean {
+  return a.start < b.end && b.start < a.end
+}
+
+/**
+ * The proposals that can be marks on `source`, at most `limit`: found in the text, on a range
+ * an expansion could take (`anchor` may adjust it, or refuse with null), clear of every
+ * expansion and of each other.
+ */
+export function placeGuidanceMarks(
+  source: string,
+  expansions: ExpansionNode[],
+  proposals: GuidanceProposal[],
+  limit: number,
+  anchor: (range: ExpansionRange) => ExpansionRange | null = (range) => range
+): GuidanceMark[] {
+  const marks: GuidanceMark[] = []
+  for (const proposal of proposals) {
+    if (marks.length >= limit) break
+    const found = locateQuote(source, proposal.quote)
+    const range = found ? anchor(found) : null
+    if (!range || validateInsertion(source, [], range) !== null) continue
+    if (expansions.some((node) => overlaps(node, range))) continue
+    if (marks.some((mark) => overlaps(mark, range))) continue
+    marks.push({ ...range, kind: proposal.kind, question: proposal.question, status: 'open' })
+  }
+  return marks.sort((a, b) => a.start - b.start)
+}
+
+/** Stored marks that still fit `length`, sorted, without overlaps or broken fields. */
+export function soundGuidanceMarks(raw: unknown, length: number): GuidanceMark[] {
+  if (!Array.isArray(raw)) return []
+  const marks: GuidanceMark[] = []
+  const candidates = raw
+    .filter((item): item is GuidanceMark => {
+      if (typeof item !== 'object' || item === null) return false
+      const value = item as GuidanceMark
+      return (
+        Number.isInteger(value.start) &&
+        Number.isInteger(value.end) &&
+        value.start >= 0 &&
+        value.start < value.end &&
+        value.end <= length &&
+        isKind(value.kind) &&
+        isStatus(value.status) &&
+        clip(value.question, QUESTION_LIMIT) !== ''
+      )
+    })
+    .sort((a, b) => a.start - b.start)
+  for (const value of candidates) {
+    if (marks.some((mark) => overlaps(mark, value))) continue
+    const { start, end, kind, status } = value
+    marks.push({ start, end, kind, status, question: clip(value.question, QUESTION_LIMIT) })
+  }
+  return marks
+}
+
+function withMarks<T extends { marks?: GuidanceMark[] }>(item: T, marks: GuidanceMark[]): T {
+  const rest = { ...item }
+  delete rest.marks
+  return marks.length > 0 ? { ...rest, marks } : rest
+}
+
+function soundNodeMarks(nodes: ExpansionNode[]): ExpansionNode[] {
+  return nodes.map((node) => {
+    const children = soundNodeMarks(node.children)
+    return withMarks({ ...node, children }, soundGuidanceMarks(node.marks, node.answer.length))
+  })
+}
+
+/** Drops stored marks that no longer fit their text, and empty lists. */
+export function soundTurnMarks<T extends RichTextTurn>(turns: T[]): T[] {
+  return turns.map((turn) =>
+    withMarks(
+      { ...turn, expansions: soundNodeMarks(turn.expansions) },
+      soundGuidanceMarks(turn.marks, turn.content.length)
+    )
+  )
+}
+
+function updateMarksInNodes(
+  nodes: ExpansionNode[],
+  id: number,
+  update: (marks: GuidanceMark[] | undefined) => GuidanceMark[]
+): ExpansionNode[] | null {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index]
+    let next: ExpansionNode | null = null
+    if (node.id === id) next = withMarks(node, update(node.marks))
+    else {
+      const children = updateMarksInNodes(node.children, id, update)
+      if (children) next = { ...node, children }
+    }
+    if (next) return [...nodes.slice(0, index), next, ...nodes.slice(index + 1)]
+  }
+  return null
+}
+
+function updateMarksInTurns<T extends RichTextTurn>(
+  turns: T[],
+  scope: GuidanceScope,
+  update: (marks: GuidanceMark[] | undefined) => GuidanceMark[]
+): T[] {
+  const index = turns.findIndex((turn) => turn.id === scope.turnId)
+  if (index < 0) return turns
+  const turn = turns[index]
+  let next: T
+  if (scope.expansionId === undefined) next = withMarks(turn, update(turn.marks))
+  else {
+    const expansions = updateMarksInNodes(turn.expansions, scope.expansionId, update)
+    if (!expansions) return turns
+    next = { ...turn, expansions }
+  }
+  return [...turns.slice(0, index), next, ...turns.slice(index + 1)]
+}
+
+/** Replaces the marks in `scope`; an answer that is gone or already marked is left alone. */
+export function setGuidanceMarksInTurns<T extends RichTextTurn>(
+  turns: T[],
+  scope: GuidanceScope,
+  marks: GuidanceMark[]
+): T[] {
+  return updateMarksInTurns(turns, scope, (current) => current ?? marks)
+}
+
+/** Sets the status of the mark starting at `start` in `scope` (Expand or Silence). */
+export function setGuidanceStatusInTurns<T extends RichTextTurn>(
+  turns: T[],
+  scope: GuidanceScope,
+  start: number,
+  status: GuidanceStatus
+): T[] {
+  return updateMarksInTurns(turns, scope, (current) =>
+    (current ?? []).map((mark) => (mark.start === start ? { ...mark, status } : mark))
+  )
+}
+
+/** The marks still to show. */
+export function openGuidanceMarks(marks: GuidanceMark[] | undefined): GuidanceMark[] {
+  return (marks ?? []).filter((mark) => mark.status === 'open')
+}
+
+/** What the user did with the guidance on `source`, as plain passages for the curator. */
+export function guidanceOutcomes(
+  source: string,
+  marks: GuidanceMark[] | undefined
+): Array<{ passage: string; kind: GuidanceKind; status: Exclude<GuidanceStatus, 'open'> }> {
+  return soundGuidanceMarks(marks, source.length).flatMap((mark) => {
+    if (mark.status === 'open') return []
+    const passage = flattenMarkdown(source.slice(mark.start, mark.end)).replace(/\s+/g, ' ').trim()
+    return passage ? [{ passage, kind: mark.kind, status: mark.status }] : []
+  })
+}

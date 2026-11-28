@@ -34,6 +34,26 @@ export interface ExpansionNode {
   children: ExpansionNode[]
   /** Passages of `answer` the user marked as important. */
   highlights?: TextHighlight[]
+  /** Guidance on passages of `answer` (see `guidance.ts`). */
+  marks?: GuidanceMark[]
+}
+
+/** A gray area is where the material stops; a conflict is where it pushes against the reader. */
+export type GuidanceKind = 'gray-area' | 'conflict'
+/** Open marks are shown; an expanded or silenced one is kept only as a signal for the curator. */
+export type GuidanceStatus = 'open' | 'expanded' | 'silenced'
+
+/**
+ * A passage the model points the user at after an answer, by offsets into the same source an
+ * expansion anchors to. Its range is always one an expansion could take.
+ */
+export interface GuidanceMark {
+  start: number
+  end: number
+  kind: GuidanceKind
+  /** What expanding the passage asks, in the user's voice. */
+  question: string
+  status: GuidanceStatus
 }
 
 /**
@@ -78,6 +98,8 @@ export interface RichTextTurn {
   expansions: ExpansionNode[]
   /** Passages of `content` the user marked as important. */
   highlights?: TextHighlight[]
+  /** Guidance on passages of `content` (see `guidance.ts`). */
+  marks?: GuidanceMark[]
 }
 
 export interface ExpansionLocation {
@@ -391,7 +413,8 @@ export function restartExpansion<T extends RichTextTurn>(turns: T[], id: number)
     folded: false,
     children: [],
     // Their offsets point into the old answer too.
-    highlights: undefined
+    highlights: undefined,
+    marks: undefined
   })
 }
 

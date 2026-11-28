@@ -46,6 +46,8 @@ interface AppSettings {
   lookupContextMode: LookupContextMode
   /** Learn the user's preferences in the background; see `kb/maintenance.ts`. */
   kbAutoMaintain: boolean
+  /** Mark a few passages of each answer worth exploring; see `guidance.ts`. */
+  guidanceMarks: boolean
   theme: ThemeMode
   /** The learning-materials folder the assistant may read; empty when none is chosen. */
   materialsDir: string
@@ -182,6 +184,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   closeToTray: true,
   lookupContextMode: 'none',
   kbAutoMaintain: true,
+  guidanceMarks: true,
   theme: 'dark',
   materialsDir: ''
 }
@@ -208,6 +211,10 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       typeof record.kbAutoMaintain === 'boolean'
         ? record.kbAutoMaintain
         : DEFAULT_SETTINGS.kbAutoMaintain,
+    guidanceMarks:
+      typeof record.guidanceMarks === 'boolean'
+        ? record.guidanceMarks
+        : DEFAULT_SETTINGS.guidanceMarks,
     theme:
       record.theme === 'system' || record.theme === 'light' || record.theme === 'dark'
         ? record.theme

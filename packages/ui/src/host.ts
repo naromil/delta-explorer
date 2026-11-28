@@ -14,6 +14,7 @@ import type {
   ConversationTarget,
   ProviderMessage
 } from '@delta/core/conversation'
+import type { GuidanceProposal } from '@delta/core/guidance'
 
 export type ImageSupport = 'yes' | 'no' | 'unknown'
 
@@ -66,6 +67,11 @@ export interface UiHost {
   /** A model-written title from a conversation's first message; `null` keeps the cut one. */
   generateTitle?: (firstMessage: string) => Promise<string | null>
   imageSupport: (role: 'chat' | 'lookup') => Promise<ImageSupport>
+  /**
+   * Passages of the answer that ends `messages` worth exploring (gray areas and conflicts);
+   * `[]` when guidance is off or failed. A host without it shows no guidance marks.
+   */
+  guidance?: (messages: ProviderMessage[]) => Promise<GuidanceProposal[]>
   send: (request: StreamRequest) => void
   expand: (request: StreamRequest) => void
   /** Stops a stream; it still ends with its terminal event, carrying the partial text. */
