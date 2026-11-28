@@ -12,6 +12,8 @@ const KIND_LABELS: Record<GuidanceKind, string> = {
 }
 const HIDE_DELAY_MS = 220
 const LEAVE_MS = 180
+/** As long as the bar's fade-out in `markdown.css`. */
+const BAR_LEAVE_MS = 120
 const BAR_GAP = 6
 const EDGE = 8
 
@@ -32,10 +34,17 @@ function markElements(root: HTMLElement, key: string): HTMLElement[] {
   )
 }
 
+/** Keeps a press or click on the bar from reaching the card or answer it was rendered in. */
+function stopPropagation(e: React.SyntheticEvent): void {
+  e.stopPropagation()
+}
+
 /**
  * Hovering a guidance mark shows a small bar under it with Expand and Silence. The bar lives
  * in a portal at screen coordinates, so a transformed canvas plane does not move it; any
- * scroll or wheel hides it, since the mark moves away from it.
+ * scroll or wheel hides it, since the mark moves away from it. React still bubbles the
+ * portal's events through the answer and the card around it, so the answer ignores mouse
+ * movement that is not over its own text and the bar stops its presses and clicks.
  */
 export function useGuidanceHover(
   scope: string,
@@ -46,9 +55,27 @@ export function useGuidanceHover(
   onMouseLeave: () => void
   bar: React.ReactNode
 } {
-  const [hovered, setHovered] = useState<Hovered | null>(null)
+  const [hovered, setHoveredState] = useState<Hovered | null>(null)
+  /** The bar that was just hidden, kept for its fade-out. */
+  const [leaving, setLeaving] = useState<Hovered | null>(null)
+  const hoveredRef = useRef<Hovered | null>(null)
   const hideTimerRef = useRef<number | null>(null)
+  const leaveTimerRef = useRef<number | null>(null)
   const rootRef = useRef<HTMLElement | null>(null)
+
+  const setHovered = useCallback((next: Hovered | null): void => {
+    const previous = hoveredRef.current
+    hoveredRef.current = next
+    setHoveredState(next)
+    if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+    leaveTimerRef.current = null
+    if (next || !previous) {
+      setLeaving(null)
+      return
+    }
+    setLeaving(previous)
+    leaveTimerRef.current = window.setTimeout(() => setLeaving(null), BAR_LEAVE_MS)
+  }, [])
 
   const cancelHide = useCallback((): void => {
     if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current)
@@ -57,9 +84,15 @@ export function useGuidanceHover(
   const scheduleHide = useCallback((): void => {
     cancelHide()
     hideTimerRef.current = window.setTimeout(() => setHovered(null), HIDE_DELAY_MS)
-  }, [cancelHide])
+  }, [cancelHide, setHovered])
 
-  useEffect(() => cancelHide, [cancelHide])
+  useEffect(
+    () => () => {
+      cancelHide()
+      if (leaveTimerRef.current !== null) window.clearTimeout(leaveTimerRef.current)
+    },
+    [cancelHide]
+  )
 
   useEffect(() => {
     if (!hovered) return
@@ -70,14 +103,15 @@ export function useGuidanceHover(
       window.removeEventListener('wheel', hide, { capture: true })
       window.removeEventListener('scroll', hide, { capture: true })
     }
-  }, [hovered])
+  }, [hovered, setHovered])
 
   // A mark that was expanded, silenced or replaced takes its bar with it.
   const shown = hovered && marks.some((mark) => mark.start === hovered.mark.start) ? hovered : null
 
   const onMouseOver = useCallback(
     (e: React.MouseEvent<HTMLElement>): void => {
-      if (!onGuidance) return
+      // The bar's own events arrive here through the portal; they are not over the text.
+      if (!onGuidance || !e.currentTarget.contains(e.target as Node)) return
       const target = (e.target as Element).closest<HTMLElement>('[data-guidance]')
       const [owner, start] = target?.dataset.guidance?.split(/:(?=[^:]*$)/) ?? []
       if (!target || owner !== scope) {
@@ -92,15 +126,18 @@ export function useGuidanceHover(
       const pieces = markElements(e.currentTarget, guidanceKey(scope, mark.start))
       const rects = pieces.flatMap((piece) => [...piece.getClientRects()])
       if (rects.length === 0) return
-      // Under the passage's last line, from where that line starts, as a wrapped mark ends there.
-      const last = rects[rects.length - 1]
+      // Under the line of the passage the pointer is on, so a wrapped mark's bar is not a
+      // journey across other text away; that line's piece starts where the bar does.
+      const line =
+        rects.find((rect) => e.clientY >= rect.top && e.clientY <= rect.bottom) ??
+        rects[rects.length - 1]
       setHovered({
         mark,
-        left: Math.max(EDGE, Math.min(last.left, window.innerWidth - 240)),
-        top: Math.min(last.bottom + BAR_GAP, window.innerHeight - 40)
+        left: Math.max(EDGE, Math.min(line.left, window.innerWidth - 240)),
+        top: Math.min(line.bottom + BAR_GAP, window.innerHeight - 40)
       })
     },
-    [scope, marks, onGuidance, hovered, cancelHide, scheduleHide]
+    [scope, marks, onGuidance, hovered, cancelHide, scheduleHide, setHovered]
   )
 
   const act = (action: GuidanceAction): void => {
@@ -118,25 +155,37 @@ export function useGuidanceHover(
     onGuidance(mark, action)
   }
 
+  const visible = shown ?? leaving
   const bar =
-    shown && onGuidance
+    visible && onGuidance
       ? createPortal(
           <div
-            className="guidance-bar"
+            key={visible.mark.start}
+            className={`guidance-bar${shown ? '' : ' is-leaving'}`}
             role="toolbar"
-            aria-label={KIND_LABELS[shown.mark.kind]}
-            style={{ left: shown.left, top: shown.top }}
+            aria-label={KIND_LABELS[visible.mark.kind]}
+            style={{ left: visible.left, top: visible.top }}
             onMouseEnter={cancelHide}
             onMouseLeave={scheduleHide}
-            onMouseDown={(e) => e.preventDefault()}
+            onMouseOver={stopPropagation}
+            onPointerDown={stopPropagation}
+            onPointerUp={stopPropagation}
+            onMouseDown={(e) => {
+              e.preventDefault()
+              e.stopPropagation()
+            }}
+            onMouseUp={stopPropagation}
+            onClick={stopPropagation}
+            onDoubleClick={stopPropagation}
+            onContextMenu={stopPropagation}
           >
-            <span className="guidance-bar-kind" title={shown.mark.question}>
-              {KIND_LABELS[shown.mark.kind]}
+            <span className="guidance-bar-kind" title={visible.mark.question}>
+              {KIND_LABELS[visible.mark.kind]}
             </span>
             <button
               type="button"
               className="guidance-bar-button is-primary"
-              title={shown.mark.question}
+              title={visible.mark.question}
               onClick={() => act('expand')}
             >
               Expand
