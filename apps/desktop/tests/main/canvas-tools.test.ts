@@ -67,32 +67,19 @@ describe('canvas tools', () => {
     expect(spawned).toHaveLength(CANVAS_SPAWN_LIMITS.visual)
   })
 
-  it('answer two explorations and offer up to four more as suggestions', () => {
+  it('answer at most two explorations, each question once', () => {
     expect(CANVAS_SPAWN_LIMITS.explore).toBe(2)
-    expect(CANVAS_SPAWN_LIMITS.suggest).toBe(4)
+    expect(Object.keys(CANVAS_SPAWN_LIMITS)).toEqual(['explore', 'visual'])
     const spawned: CanvasSpawn[] = []
     const tools = createCanvasTools({ explore: true }, (spawn) => spawned.push(spawn))
-    const replies = Array.from({ length: CANVAS_SPAWN_LIMITS.suggest + 1 }, (_, i) =>
-      run(tools, 'canvas_suggest', { question: `Next ${i}?`, role: 'deeper', relation: 'leads to' })
-    )
-    expect(replies[0]).toMatch(/^Offered/)
-    expect(replies.at(-1)).toMatch(/Not added.*suggestions/)
-    expect(spawned).toHaveLength(CANVAS_SPAWN_LIMITS.suggest)
-    expect(spawned[0]).toEqual({
-      kind: 'suggest',
-      question: 'Next 0?',
-      relation: 'leads to',
-      role: 'deeper'
-    })
-  })
-
-  it('refuse a question already answered or offered for this answer', () => {
-    const spawned: CanvasSpawn[] = []
-    const tools = createCanvasTools({ explore: true }, (spawn) => spawned.push(spawn))
-    run(tools, 'canvas_add_explore', { question: 'What is a set?', relation: '' })
-    const again = run(tools, 'canvas_suggest', { question: 'what is a set?', relation: '' })
+    run(tools, 'canvas_add_explore', { question: 'What is a set?', role: 'deeper', relation: '' })
+    const again = run(tools, 'canvas_add_explore', { question: 'what is a set?', relation: '' })
+    const second = run(tools, 'canvas_add_explore', { question: 'Why sets?', relation: '' })
+    const third = run(tools, 'canvas_add_explore', { question: 'Who?', relation: '' })
     expect(again).toMatch(/already/)
-    expect(spawned).toHaveLength(1)
+    expect(second).toMatch(/^Added/)
+    expect(third).toMatch(/Not added.*cards/)
+    expect(spawned).toHaveLength(2)
   })
 
   it('leave out exploration for a card the model added itself', () => {
@@ -103,7 +90,7 @@ describe('canvas tools', () => {
   it('join the memory tools, with their instructions and more steps', () => {
     const merged = withCanvasTools(agent, { explore: true }, () => undefined)
     expect(Object.keys(merged?.tools ?? {})).toContain('canvas_add_explore')
-    expect(Object.keys(merged?.tools ?? {})).toContain('canvas_suggest')
+    expect(Object.keys(merged?.tools ?? {})).not.toContain('canvas_suggest')
     expect(merged?.instructions).toMatch(/^Memory rules\.\n\n.*canvas/s)
     expect(merged?.maxSteps).toBeGreaterThan(agent.maxSteps)
   })
