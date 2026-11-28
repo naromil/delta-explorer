@@ -42,6 +42,10 @@ export interface ExpansionNode {
 export type GuidanceKind = 'gray-area' | 'conflict'
 /** Open marks are shown; an expanded or silenced one is kept only as a signal for the curator. */
 export type GuidanceStatus = 'open' | 'expanded' | 'silenced'
+/** Which side of the answer's card the mark's expansion card goes on the canvas. */
+export type GuidanceSide = 'left' | 'right' | 'below'
+/** How much room that card gets; on the canvas, the card's size sets the answer's length. */
+export type GuidanceSize = 'small' | 'medium' | 'large'
 
 /**
  * A passage the model points the user at after an answer, by offsets into the same source an
@@ -54,6 +58,9 @@ export interface GuidanceMark {
   /** What expanding the passage asks, in the user's voice. */
   question: string
   status: GuidanceStatus
+  /** Where the guidance pass wants its card on the canvas; absent means right, medium. */
+  side?: GuidanceSide
+  size?: GuidanceSize
 }
 
 /**

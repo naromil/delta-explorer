@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest'
 import type { CanvasCard, CanvasMessageCard } from '../src/canvas'
 import { normalizeCanvasLayout, rectsOverlap } from '../src/canvas'
 import {
+  GUIDANCE_CARD_SIZES,
   SPAWN_SIZES,
+  guidanceCardRect,
   settleSpawns,
   soundSpawn,
   spawnRect,
@@ -212,5 +214,29 @@ describe('settling an answer and its cards', () => {
     if (!tidied.ok) return
     const blocker: CanvasCard = { kind: 'note', id: 'n', rect: tidied.cards[0].rect, text: '' }
     expect(settleSpawns(items([...cards, blocker]), 'a', new Set(['b']))).toEqual({ ok: false })
+  })
+})
+
+describe('guidanceCardRect', () => {
+  it('goes right at medium size when the guidance pass chose nothing', () => {
+    const rect = guidanceCardRect([answer], 'a', {})
+    expect(rect).toMatchObject({ y: 0, ...GUIDANCE_CARD_SIZES.medium })
+    expect(rect!.x).toBeGreaterThan(400)
+  })
+
+  it('follows the chosen side and size, clear of other cards', () => {
+    const left = guidanceCardRect([answer], 'a', { side: 'left', size: 'large' })!
+    expect(left.x + left.w).toBeLessThan(0)
+    expect(left).toMatchObject(GUIDANCE_CARD_SIZES.large)
+    const below = guidanceCardRect([answer], 'a', { side: 'below', size: 'small' })!
+    expect(below).toMatchObject({ x: 0, ...GUIDANCE_CARD_SIZES.small })
+    expect(below.y).toBeGreaterThan(300)
+    const blocker: CanvasCard = { ...answer, id: 'b', rect: { ...below } }
+    const moved = guidanceCardRect([answer, blocker], 'a', { side: 'below', size: 'small' })!
+    expect(rectsOverlap(moved, blocker.rect)).toBe(false)
+  })
+
+  it('is null without its host', () => {
+    expect(guidanceCardRect([answer], 'gone', {})).toBeNull()
   })
 })

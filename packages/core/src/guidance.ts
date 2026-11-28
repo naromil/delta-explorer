@@ -11,6 +11,8 @@ import type {
   ExpansionRange,
   GuidanceKind,
   GuidanceMark,
+  GuidanceSide,
+  GuidanceSize,
   GuidanceStatus,
   RichTextTurn
 } from './rich-text'
@@ -18,6 +20,8 @@ import { flattenMarkdown, validateInsertion } from './rich-text'
 
 export const GUIDANCE_KINDS: readonly GuidanceKind[] = ['gray-area', 'conflict']
 const GUIDANCE_STATUSES: readonly GuidanceStatus[] = ['open', 'expanded', 'silenced']
+export const GUIDANCE_SIDES: readonly GuidanceSide[] = ['left', 'right', 'below']
+export const GUIDANCE_SIZES: readonly GuidanceSize[] = ['small', 'medium', 'large']
 const QUESTION_LIMIT = 200
 const QUOTE_LIMIT = 400
 
@@ -26,6 +30,8 @@ export interface GuidanceProposal {
   quote: string
   kind: GuidanceKind
   question: string
+  side?: GuidanceSide
+  size?: GuidanceSize
 }
 
 /** Where the marks live: a turn's content, or the answer of one expansion inside it. */
@@ -40,6 +46,16 @@ function isKind(value: unknown): value is GuidanceKind {
 
 function isStatus(value: unknown): value is GuidanceStatus {
   return GUIDANCE_STATUSES.includes(value as GuidanceStatus)
+}
+
+/** The side and size a mark's card asks for, when they are known values; others are dropped. */
+function placementOf(value: {
+  side?: unknown
+  size?: unknown
+}): Pick<GuidanceMark, 'side' | 'size'> {
+  const side = GUIDANCE_SIDES.find((item) => item === value.side)
+  const size = GUIDANCE_SIZES.find((item) => item === value.size)
+  return { ...(side ? { side } : {}), ...(size ? { size } : {}) }
 }
 
 function clip(value: unknown, limit: number): string {
@@ -65,7 +81,7 @@ export function parseGuidanceReply(reply: string): GuidanceProposal[] {
     const quote = clip(value.quote, QUOTE_LIMIT)
     const question = clip(value.question, QUESTION_LIMIT)
     if (!quote || !question || !isKind(value.kind)) continue
-    proposals.push({ quote, kind: value.kind, question })
+    proposals.push({ quote, kind: value.kind, question, ...placementOf(value) })
   }
   return proposals
 }
@@ -115,7 +131,13 @@ export function placeGuidanceMarks(
     if (!range || validateInsertion(source, [], range) !== null) continue
     if (expansions.some((node) => overlaps(node, range))) continue
     if (marks.some((mark) => overlaps(mark, range))) continue
-    marks.push({ ...range, kind: proposal.kind, question: proposal.question, status: 'open' })
+    marks.push({
+      ...range,
+      kind: proposal.kind,
+      question: proposal.question,
+      status: 'open',
+      ...placementOf(proposal)
+    })
   }
   return marks.sort((a, b) => a.start - b.start)
 }
@@ -143,7 +165,14 @@ export function soundGuidanceMarks(raw: unknown, length: number): GuidanceMark[]
   for (const value of candidates) {
     if (marks.some((mark) => overlaps(mark, value))) continue
     const { start, end, kind, status } = value
-    marks.push({ start, end, kind, status, question: clip(value.question, QUESTION_LIMIT) })
+    marks.push({
+      start,
+      end,
+      kind,
+      status,
+      question: clip(value.question, QUESTION_LIMIT),
+      ...placementOf(value)
+    })
   }
   return marks
 }

@@ -156,7 +156,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   An answer gets at most 2 explorations, and main refuses a question it has already taken for that
   answer. There are no follow-up buttons under an answer: guidance belongs in the text itself (the
   essay "Guided Learning and Exploration"), so a canvas saved with the old `suggestions` loses them at
-  load (`soundCard`).
+  load (`soundCard`). Expand on a guidance mark places its expansion card the same way, through
+  `guidanceCardRect` with the side and size the guidance pass chose, instead of asking for a rectangle.
   No tools means no cards: a tool-less model, an expand, or the extension's host (which ignores the
   flag) answer as before. Claude Code reaches the tools over MCP like the memory tools.
 - **A rectangle decides the answer's length.** `estimateWords(rect, captionChars, charWidth)` mirrors

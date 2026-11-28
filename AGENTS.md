@@ -602,8 +602,13 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   again). `GuidanceMark`s live on `Turn.marks` / `ExpansionNode.marks` like highlights (repaired by
   `soundTurnMarks`, dropped with a regenerated expansion's answer). `Markdown` draws open marks as
   `.md-guidance` (dashed warning outline) only when given `onGuidance`; `useGuidanceHover` shows the
-  Expand / Silence bar in a portal. Expand opens an ordinary expansion with the mark's question (on the
-  canvas, through the usual placing step) and marks it `expanded`; Silence marks it `silenced`; both
+  Expand / Silence bar in a portal (React bubbles portal events through the answer and its card, so
+  the answer ignores mouse movement outside its own text and the bar stops its presses and clicks).
+  Expand opens an ordinary expansion with the mark's question and marks it `expanded`. On the canvas
+  there is no drawing step: the guidance pass also names each mark's `side` (left, right, below) and
+  `size` (small, medium, large), and `guidanceCardRect` (`shared/canvas-spawn.ts`) places the card
+  there, clear of other cards (right and medium by default), so the size sets the answer's length as
+  a drawn one would. Silence marks it `silenced`; both
   save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
   answered" for the curator. Settings → General → Guidance marks turns the pass off.
 - **Highlights mark what the user found important.** `Turn.highlights` and `ExpansionNode.highlights`

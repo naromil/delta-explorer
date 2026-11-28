@@ -57,6 +57,19 @@ describe('the guidance reply', () => {
     expect(parseGuidanceReply('[not json')).toEqual([])
     expect(parseGuidanceReply('{"quote": "a"}')).toEqual([])
   })
+
+  it('keeps the side and size a card asks for, and drops unknown ones', () => {
+    const reply = JSON.stringify([
+      { quote: 'a', kind: 'gray-area', question: 'q', side: 'left', size: 'large' },
+      { quote: 'b', kind: 'conflict', question: 'q', side: 'above', size: 'huge' }
+    ])
+    const [first, second] = parseGuidanceReply(reply)
+    expect(first).toMatchObject({ side: 'left', size: 'large' })
+    expect(second).not.toHaveProperty('side')
+    expect(second).not.toHaveProperty('size')
+    const [placed] = placeGuidanceMarks('a and b', [], [first], 2)
+    expect(placed).toMatchObject({ side: 'left', size: 'large', status: 'open' })
+  })
 })
 
 describe('placing marks', () => {
@@ -121,6 +134,12 @@ describe('stored marks', () => {
     ]
     expect(soundGuidanceMarks(raw, 100)).toEqual([mark(0, 5, { status: 'silenced' }), mark(10, 20)])
     expect(soundGuidanceMarks('junk', 10)).toEqual([])
+    expect(
+      soundGuidanceMarks(
+        [mark(0, 5, { side: 'below', size: 'small' }), mark(6, 9, { side: 'up' as never })],
+        10
+      )
+    ).toEqual([mark(0, 5, { side: 'below', size: 'small' }), mark(6, 9)])
   })
 
   it('are cleaned on turns and nested expansions, and empty lists dropped', () => {

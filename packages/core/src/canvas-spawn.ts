@@ -3,13 +3,15 @@
  * asks a follow-up in its own space, a visual card shows a graph, chart or diagram the model
  * wrote. Both continue the answering card (`parentId`), with the relation on their line.
  * Main validates the tool input; this distrusts it again and places the cards, each on the
- * side its role belongs to, and tidies them once the answer and its cards have settled.
+ * side its role belongs to, and tidies them once the answer and its cards have settled. The
+ * expansion card of a guidance mark is placed the same way, on the side the mark names.
  */
 import type { CanvasArrangeResult } from './canvas-arrange'
 import type { CanvasCard, CanvasRect } from './canvas'
 import { cardRects, rectClearOf, rectsOverlap } from './canvas'
 import { tidySelection } from './canvas-tidy'
 import type { TidyItems } from './canvas-tidy'
+import type { GuidanceMark, GuidanceSide, GuidanceSize } from './rich-text'
 
 /**
  * What an exploration card is for, which decides its side: background the answer builds on
@@ -73,6 +75,37 @@ export function soundSpawn(raw: unknown): CanvasSpawn | null {
 }
 
 /**
+ * A `size` rectangle beside `parent` on `side`: right or left starting level with its top,
+ * below starting level with its left edge, moved down past whatever is already there.
+ */
+function rectBeside(
+  cards: CanvasCard[],
+  parent: CanvasCard,
+  size: { w: number; h: number },
+  side: GuidanceSide
+): CanvasRect {
+  const { x, y, w, h } = parent.rect
+  const start =
+    side === 'left'
+      ? { x: x - SPAWN_REACH - size.w, y }
+      : side === 'right'
+        ? { x: x + w + SPAWN_REACH, y }
+        : { x, y: y + h + SPAWN_REACH }
+  return rectClearOf(
+    { ...start, ...size },
+    cards.map((card) => card.rect),
+    SPAWN_GAP
+  )
+}
+
+const ROLE_SIDES: Record<SpawnRole, GuidanceSide> = {
+  background: 'left',
+  deeper: 'right',
+  example: 'below',
+  visual: 'below'
+}
+
+/**
  * Where a card added to `parentId` goes, by its role: deeper cards in a column on the parent's
  * right, background in a column on its left, both starting level with its top; examples and
  * visuals below it, starting level with its left edge. Each moves down past whatever is
@@ -86,20 +119,28 @@ export function spawnRect(
   role: SpawnRole = kind === 'visual' ? 'visual' : 'deeper'
 ): CanvasRect | null {
   const parent = cards.find((card) => card.id === parentId)
-  if (!parent) return null
-  const size = SPAWN_SIZES[kind]
-  const { x, y, w, h } = parent.rect
-  const start =
-    role === 'background'
-      ? { x: x - SPAWN_REACH - size.w, y }
-      : role === 'deeper'
-        ? { x: x + w + SPAWN_REACH, y }
-        : { x, y: y + h + SPAWN_REACH }
-  return rectClearOf(
-    { ...start, ...size },
-    cards.map((card) => card.rect),
-    SPAWN_GAP
-  )
+  return parent ? rectBeside(cards, parent, SPAWN_SIZES[kind], ROLE_SIDES[role]) : null
+}
+
+/** The expansion card sizes a guidance mark may ask for; the card's size sets the answer's length. */
+export const GUIDANCE_CARD_SIZES: Record<GuidanceSize, { w: number; h: number }> = {
+  small: { w: 260, h: 140 },
+  medium: { w: 340, h: 220 },
+  large: { w: 440, h: 320 }
+}
+
+/**
+ * Where the expansion card of a guidance mark in `hostId` goes: on the side and at the size
+ * the guidance pass chose, right and medium when it chose nothing, clear of every card.
+ */
+export function guidanceCardRect(
+  cards: CanvasCard[],
+  hostId: string,
+  mark: Pick<GuidanceMark, 'side' | 'size'>
+): CanvasRect | null {
+  const host = cards.find((card) => card.id === hostId)
+  if (!host) return null
+  return rectBeside(cards, host, GUIDANCE_CARD_SIZES[mark.size ?? 'medium'], mark.side ?? 'right')
 }
 
 /**
