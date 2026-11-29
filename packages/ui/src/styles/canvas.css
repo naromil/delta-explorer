@@ -325,25 +325,25 @@
  * go first, each still reachable another way: copy (menu, Ctrl+C), regenerate, edit (E) and
  * Ask…, then back (B) and the page link. Stop, Retry, collapse and delete always stay.
  */
-@container canvas-card (max-width: 380px) {
+@container canvas-card (max-width: 420px) {
   .canvas-card-actions [data-drop='4'] {
     display: none;
   }
 }
 
-@container canvas-card (max-width: 320px) {
+@container canvas-card (max-width: 360px) {
   .canvas-card-actions [data-drop='3'] {
     display: none;
   }
 }
 
-@container canvas-card (max-width: 260px) {
+@container canvas-card (max-width: 300px) {
   .canvas-card-actions [data-drop='2'] {
     display: none;
   }
 }
 
-@container canvas-card (max-width: 200px) {
+@container canvas-card (max-width: 220px) {
   .canvas-card-actions [data-drop='1'] {
     display: none;
   }
