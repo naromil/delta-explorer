@@ -17,6 +17,7 @@ import type {
   RichTextTurn
 } from './rich-text'
 import { flattenMarkdown, validateInsertion } from './rich-text'
+import { GUIDANCE_QUOTE_WORDS_ACCEPTED } from './prompts'
 
 export const GUIDANCE_KINDS: readonly GuidanceKind[] = ['gray-area', 'conflict']
 const GUIDANCE_STATUSES: readonly GuidanceStatus[] = ['open', 'expanded', 'silenced']
@@ -81,9 +82,20 @@ export function parseGuidanceReply(reply: string): GuidanceProposal[] {
     const quote = clip(value.quote, QUOTE_LIMIT)
     const question = clip(value.question, QUESTION_LIMIT)
     if (!quote || !question || !isKind(value.kind)) continue
+    // A long passage is a box round whole sentences, not a pointer (T52): dropped, not cut,
+    // since a cut-off phrase may no longer say what the question is about.
+    if (quoteWordCount(quote) > GUIDANCE_QUOTE_WORDS_ACCEPTED) continue
     proposals.push({ quote, kind: value.kind, question, ...placementOf(value) })
   }
   return proposals
+}
+
+/** Words in a quoted passage as the reader sees it, markup left out. */
+export function quoteWordCount(quote: string): number {
+  return quote
+    .replace(/[*_`~#>]/g, ' ')
+    .split(/\s+/)
+    .filter((word) => /[\p{L}\p{N}]/u.test(word)).length
 }
 
 function escapeRegExp(text: string): string {

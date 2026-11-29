@@ -157,6 +157,14 @@ export function buildExpandMemoryPrompt(autoLoaded: AutoLoadedMemory[]): string 
 export const GUIDANCE_MARK_LIMIT = 2
 
 /**
+ * How many words a marked passage may have: a short phrase the outline can sit on, never a
+ * sentence or several (the user, T52). Replies with longer quotes are dropped, with a little
+ * room beyond the number the prompt asks for (`GUIDANCE_QUOTE_WORDS_ACCEPTED`).
+ */
+export const GUIDANCE_QUOTE_WORDS = 8
+export const GUIDANCE_QUOTE_WORDS_ACCEPTED = 12
+
+/**
  * The second pass after an answer: it points at a few passages worth the user's attention
  * instead of suggesting next steps, and leaves out what the notes say the user already knows.
  */
@@ -166,7 +174,7 @@ export function buildGuidanceInstruction(limit: number, autoLoaded: AutoLoadedMe
     'Two kinds of passage count. A "gray-area" is a boundary of the material: where the answer stops, simplifies or touches something it does not explain, which the user might find worth following. A "conflict" is where the material pushes against what this user, or a typical reader at their level, likely believes or expects, so that exploring it could change their mind or their way of seeing it.',
     'Point toward the material and its authors, not toward your own views: do not invent a disagreement, and never treat a generic opinion as the conflict. Respect the source; you are only the medium.',
     `Choose at most ${limit}, only ones of real interest to this user given what you know about them, and none at all when nothing qualifies: zero is a good answer. Leave out anything the notes say they already know or have shown no interest in.`,
-    'For each, copy the passage exactly as it appears in your previous message, a phrase or a sentence at most, within one paragraph, list item or table cell, and write the question the user would ask when exploring it, in their voice and in a few words.',
+    `For each, copy the passage exactly as it appears in your previous message: a short phrase of at most ${GUIDANCE_QUOTE_WORDS} words, the words that carry the idea, never a whole sentence and never more than one, within one paragraph, list item or table cell. Write the question the user would ask when exploring it, in their voice and in a few words.`,
     'On a canvas, exploring a passage opens a new card beside the answer, and the card\'s size sets how long its answer is. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
     'Reply with only a JSON array, no other text, in this form: [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"}]. Reply [] when nothing qualifies.',
     ...(autoLoaded.length > 0

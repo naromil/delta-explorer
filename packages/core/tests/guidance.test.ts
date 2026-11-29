@@ -5,6 +5,7 @@ import {
   openGuidanceMarks,
   parseGuidanceReply,
   placeGuidanceMarks,
+  quoteWordCount,
   setGuidanceMarksInTurns,
   setGuidanceStatusInTurns,
   soundGuidanceMarks,
@@ -12,7 +13,7 @@ import {
 } from '../src/guidance'
 import type { ExpansionNode, GuidanceMark, RichTextTurn } from '../src/rich-text'
 import { restartExpansion } from '../src/rich-text'
-import { GUIDANCE_MARK_LIMIT, buildGuidanceInstruction } from '../src/prompts'
+import { GUIDANCE_MARK_LIMIT, GUIDANCE_QUOTE_WORDS, buildGuidanceInstruction } from '../src/prompts'
 
 const answer =
   'Enzymes lower **activation energy**. The two fit like a lock and its key.\n\nAbove 37 °C the active site loses its shape for good.'
@@ -69,6 +70,34 @@ describe('the guidance reply', () => {
     expect(second).not.toHaveProperty('size')
     const [placed] = placeGuidanceMarks('a and b', [], [first], 2)
     expect(placed).toMatchObject({ side: 'left', size: 'large', status: 'open' })
+  })
+
+  it('drops a quote longer than a short phrase, counting words without markup (T52)', () => {
+    const long =
+      'A shift by (2, 0) sends the origin (0, 0) to (2, 0). Matrices can’t do that, since A·0 = 0.'
+    const reply = JSON.stringify([
+      { quote: long, kind: 'conflict', question: 'Why not?' },
+      { quote: '**Composition:** *Why* this rule?', kind: 'gray-area', question: 'Why?' },
+      {
+        quote: 'one two three four five six seven eight nine ten eleven twelve',
+        kind: 'gray-area',
+        question: 'q'
+      },
+      {
+        quote: 'one two three four five six seven eight nine ten eleven twelve thirteen',
+        kind: 'gray-area',
+        question: 'q'
+      }
+    ])
+    expect(quoteWordCount('**Composition:** *Why* this rule?')).toBe(4)
+    expect(quoteWordCount('(AB)x = A(Bx)')).toBe(2)
+    expect(parseGuidanceReply(reply).map((item) => item.question)).toEqual(['Why?', 'q'])
+  })
+
+  it('asks for a short phrase, never a sentence', () => {
+    const instruction = buildGuidanceInstruction(GUIDANCE_MARK_LIMIT, [])
+    expect(instruction).toContain(`at most ${GUIDANCE_QUOTE_WORDS} words`)
+    expect(instruction).toContain('never a whole sentence')
   })
 })
 
