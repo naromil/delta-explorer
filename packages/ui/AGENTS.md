@@ -139,7 +139,9 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   at rest because every card inherits it. A `glideTo` eases by CSS instead, so the surface transitions
   its dots (`is-animating`) with the same timing as the world, or they would jump ahead of the cards.
 - **A canvas answer can add cards beside itself.** A canvas card's `chat-send` carries
-  `canvas: { explore }`, and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
+  `canvas: { explore }` (on a host with `canvasTools`, its newest user message also says where a
+  card on each side would land right now, `withSpawnDistances`, as the guidance pass's request does
+  for its side choice, T57), and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
   to the memory tools (`withCanvasTools`, more steps, limits in `CANVAS_SPAWN_LIMITS`), with
   `buildCanvasToolInstructions`: the answer stays text, and visuals go in cards. The tools only
   report: each call sends `chat-card` to the asking window, and `useCanvas` builds the card. A visual

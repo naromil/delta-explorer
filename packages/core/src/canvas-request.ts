@@ -22,6 +22,7 @@ import {
   withCanvasSources
 } from './canvas'
 import { requestContext } from './canvas-context'
+import { spawnDistances } from './canvas-spawn'
 import { sourceExcerpts } from './canvas-selection'
 import type { ProviderMessage, Turn } from './conversation'
 import { serializeForChat } from './conversation'
@@ -30,6 +31,7 @@ import {
   buildExpandAncestorQuestion,
   buildExpandPromptedInstruction,
   buildExpandUserInstruction,
+  buildCanvasSpawnNote,
   buildPageCanvasContextMessage,
   getSystemPrompt
 } from './prompts'
@@ -40,6 +42,25 @@ const ROLE = 'chat'
 
 function captionLength(text: string): number {
   return flattenMarkdown(text).length
+}
+
+/**
+ * Adds where a card beside `cardId` would land on each side to the newest user message, at
+ * request time only like the fit note, for the canvas tools and the guidance pass (T57).
+ */
+export function withSpawnDistances(
+  messages: ProviderMessage[],
+  cards: CanvasCard[],
+  cardId: string
+): ProviderMessage[] {
+  const card = cards.find((item) => item.id === cardId)
+  const distances = spawnDistances(cards, cardId)
+  const index = messages.findLastIndex((message) => message.role === 'user')
+  if (!card || !distances || index < 0) return messages
+  const note = buildCanvasSpawnNote(card.rect, distances)
+  return messages.map((message, i) =>
+    i === index ? { ...message, content: `${message.content}\n\n${note}` } : message
+  )
 }
 
 /** The messages for a message card's answer; `charWidth` is the body font's average width. */

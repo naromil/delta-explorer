@@ -27,7 +27,11 @@ import { applyCanvasPatch, diffCanvas } from '@delta/core/canvas-history'
 import type { CanvasContextLink } from '@delta/core/canvas-context'
 import type { ConversationMeta, ProviderMessage, Turn } from '@delta/core/conversation'
 import { CONVERSATION_TITLE_MAX_LENGTH, buildConversationTitle } from '@delta/core/conversation'
-import { expansionCardRequest, messageCardRequest } from '@delta/core/canvas-request'
+import {
+  expansionCardRequest,
+  messageCardRequest,
+  withSpawnDistances
+} from '@delta/core/canvas-request'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
 import { settleSpawns, soundSpawn, spawnRect, spawnRole } from '@delta/core/canvas-spawn'
 import type { GuidanceScope } from '@delta/core/guidance'
@@ -359,9 +363,16 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         return
       }
       const { turns, layout } = docRef.current
-      startSend(card, messageCardRequest(layout.cards, layout.links, turns, card, bodyCharWidth()))
+      const messages = messageCardRequest(layout.cards, layout.links, turns, card, bodyCharWidth())
+      // Exploration cards go beside it, so the model hears how far each side would place one.
+      startSend(
+        card,
+        host.canvasTools && !card.spawned
+          ? withSpawnDistances(messages, layout.cards, card.id)
+          : messages
+      )
     },
-    [asksElsewhere, startSend]
+    [asksElsewhere, host, startSend]
   )
 
   /** An expansion's request, to the asker or the host. */
@@ -500,7 +511,15 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
           bodyCharWidth()
         )
       }
-      return asked ? [...asked, { role: 'assistant', content: source }] : null
+      if (!asked) return null
+      // The guidance pass picks each mark's side; it hears how far each side would place it.
+      const owner = layout.cards.find((item) =>
+        scope.expansionId === undefined
+          ? item.kind === 'message' && item.turnId === scope.turnId
+          : item.kind === 'expansion' && item.expansionId === scope.expansionId
+      )
+      const placed = owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
+      return [...placed, { role: 'assistant', content: source }]
     },
     []
   )

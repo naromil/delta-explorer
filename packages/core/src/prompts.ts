@@ -175,7 +175,7 @@ export function buildGuidanceInstruction(limit: number, autoLoaded: AutoLoadedMe
     'Point toward the material and its authors, not toward your own views: do not invent a disagreement, and never treat a generic opinion as the conflict. Respect the source; you are only the medium.',
     `Choose at most ${limit}, only ones of real interest to this user given what you know about them, and none at all when nothing qualifies: zero is a good answer. Leave out anything the notes say they already know or have shown no interest in.`,
     `For each, copy the passage exactly as it appears in your previous message: a short phrase of at most ${GUIDANCE_QUOTE_WORDS} words, the words that carry the idea, never a whole sentence and never more than one, within one paragraph, list item or table cell. Write the question the user would ask when exploring it, in their voice and in a few words.`,
-    'On a canvas, exploring a passage opens a new card beside the answer, and the card\'s size sets how long its answer is. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
+    'On a canvas, exploring a passage opens a new card beside the answer, and the card\'s size sets how long its answer is. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case; when the request says where a card on each side would land, prefer one that lands close. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
     'Reply with only a JSON array, no other text, in this form: [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"}]. Reply [] when nothing qualifies.',
     ...(autoLoaded.length > 0
       ? [
@@ -254,6 +254,36 @@ export function buildCanvasFitNote(words: number): string {
     'Write close to that length: use the space, and do not run past it.',
     'This replaces any other instruction about length. Do not mention the rectangle.'
   ].join(' ')
+}
+
+/**
+ * Where a card beside this one would land now, per side, so the model can pick a side whose
+ * card stays near (T57). `drop` is how far the card was pushed down past cards already there.
+ */
+export function buildCanvasSpawnNote(
+  card: { w: number; h: number },
+  distances: ReadonlyArray<{ side: 'left' | 'right' | 'below'; gap: number; drop: number }>
+): string {
+  const roles = { right: 'deeper', left: 'background', below: 'example or visual' } as const
+  const lines = distances.map(({ side, gap, drop }) => {
+    if (side === 'below') {
+      return `- below (${roles[side]}): ${gap} px under this card${drop > 0 ? ', pushed down past cards already there' : ''}`
+    }
+    const height =
+      drop > 0
+        ? ` (about ${Math.max(1, Math.round(drop / Math.max(card.h, 1)))}× this card's height)`
+        : ''
+    const where =
+      drop > 0
+        ? `its top ${drop} px lower than this card's top${height}, past cards already there`
+        : "level with this card's top"
+    return `- ${side} (${roles[side]}): ${gap} px to the ${side}, ${where}`
+  })
+  return [
+    `If a card is added beside this one (this card is ${Math.round(card.w)} × ${Math.round(card.h)} px), it would land here right now:`,
+    ...lines,
+    'Prefer a side whose card lands close, so it stays next to what it is about, unless the role clearly belongs elsewhere. Do not mention this.'
+  ].join('\n')
 }
 
 export interface CanvasSourceExcerpt {

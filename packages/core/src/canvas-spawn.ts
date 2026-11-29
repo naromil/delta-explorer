@@ -122,6 +122,37 @@ export function spawnRect(
   return parent ? rectBeside(cards, parent, SPAWN_SIZES[kind], ROLE_SIDES[role]) : null
 }
 
+/**
+ * Where a card added beside `parentId` would land right now on each side, so the model can
+ * choose a side whose card stays near (T57): `gap` is how far out from the parent's edge, `drop`
+ * how far it was pushed down past cards already there (from level with the parent's top for
+ * left and right, from the first spot under it for below). Null when the parent is gone.
+ */
+export interface SpawnDistance {
+  side: GuidanceSide
+  gap: number
+  drop: number
+}
+
+export function spawnDistances(
+  cards: CanvasCard[],
+  parentId: string,
+  size: { w: number; h: number } = SPAWN_SIZES.explore
+): SpawnDistance[] | null {
+  const parent = cards.find((card) => card.id === parentId)
+  if (!parent) return null
+  const { x, y, w, h } = parent.rect
+  return (['right', 'left', 'below'] as const).map((side) => {
+    const rect = rectBeside(cards, parent, size, side)
+    if (side === 'below') {
+      const gap = Math.round(rect.y - (y + h))
+      return { side, gap, drop: Math.max(0, gap - SPAWN_REACH) }
+    }
+    const gap = Math.round(side === 'right' ? rect.x - (x + w) : x - (rect.x + rect.w))
+    return { side, gap, drop: Math.max(0, Math.round(rect.y - y)) }
+  })
+}
+
 /** The expansion card sizes a guidance mark may ask for; the card's size sets the answer's length. */
 export const GUIDANCE_CARD_SIZES: Record<GuidanceSize, { w: number; h: number }> = {
   small: { w: 260, h: 140 },
