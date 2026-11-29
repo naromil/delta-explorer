@@ -109,17 +109,22 @@ export function dependentsPhrase(count: number): string {
   return count === 1 ? 'the card that depends on it' : `the ${count} cards that depend on it`
 }
 
-/** Taking other cards along is asked about twice, as they may be far off screen. */
-export function confirmCascade(question: string, dependents: number, undoable: boolean): boolean {
+/**
+ * What the canvas asks before an action takes other cards along: one question, saying how many
+ * go and whether Ctrl+Z brings them back, since they may be far off screen.
+ */
+export function cascadeConfirmation(
+  question: string,
+  dependents: number,
+  undoable: boolean
+): { message: string; detail: string } {
   const others = dependents === 1 ? '1 other card' : `${dependents} other cards`
-  return (
-    window.confirm(question) &&
-    window.confirm(
-      undoable
-        ? `Are you sure? ${others} will be deleted too. Ctrl+Z brings them back while this canvas stays open.`
-        : `Are you sure? ${others} will be permanently deleted. This cannot be undone.`
-    )
-  )
+  return {
+    message: question,
+    detail: undoable
+      ? `${others} will be deleted too. Ctrl+Z brings them back while this canvas stays open.`
+      : `${others} will be permanently deleted. This cannot be undone.`
+  }
 }
 
 export function deletedNotice(count: number): string {

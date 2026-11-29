@@ -26,7 +26,7 @@ export interface CanvasCardActions {
   /** Retry on a failed card, Regenerate on a finished one: both use its current size. */
   onRegenerate: (id: string) => void
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
-  onEdit: (id: string, question: string) => boolean
+  onEdit: (id: string, question: string) => boolean | Promise<boolean>
   onAskAnother: (expansionId: number, at: { x: number; y: number }) => void
   onDelete: (id: string) => void
   /** The keyboard's way to the `+`; a pointer goes through `onContinueStart`. */
@@ -494,7 +494,9 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               }
               onCancel={finishEditing}
               onSubmit={(question) => {
-                if (onEdit(card.id, question)) finishEditing()
+                void Promise.resolve(onEdit(card.id, question)).then((edited) => {
+                  if (edited) finishEditing()
+                })
               }}
             />
           ) : (

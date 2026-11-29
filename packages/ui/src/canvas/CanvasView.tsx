@@ -109,10 +109,12 @@ import CanvasNoteView, { CanvasNoteDraft } from './CanvasNoteView'
 import CanvasOutline from './CanvasOutline'
 import CanvasSelectionBar from './CanvasSelectionBar'
 import CanvasShortcuts from './CanvasShortcuts'
+import CanvasConfirm from './CanvasConfirm'
+import type { ConfirmRequest } from './CanvasConfirm'
 import type { CanvasTool } from './CanvasToolRail'
 import CanvasToolRail from './CanvasToolRail'
 import {
-  confirmCascade,
+  cascadeConfirmation,
   cornerName,
   deletedNotice,
   dependentsPhrase,
@@ -233,6 +235,9 @@ function CanvasBoard({
   const [listMenu, setListMenu] = useState<ContextMenuState | null>(null)
   const [exportState, setExportState] = useState<CanvasExportState>('idle')
   const [helpOpen, setHelpOpen] = useState(false)
+  /** The one confirmation on screen, answered by `finishConfirm`. */
+  const [confirming, setConfirming] = useState<ConfirmRequest | null>(null)
+  const confirmingRef = useRef<ConfirmRequest | null>(null)
   const [surfaceBox, setSurfaceBox] = useState({ width: 0, height: 0 })
   const draftKeyRef = useRef(0)
   /** The card Enter replies to when no card has focus: the last one touched or asked. */
@@ -1061,6 +1066,24 @@ function CanvasBoard({
   const { askAnotherExpansion } = selection
 
   /** Deletes, asking only about cards it would take along that were not chosen. */
+  /** Asks in the canvas's own dialog; resolves false when cancelled or replaced by another. */
+  const askConfirm = useCallback(
+    (text: { message: string; detail: string }, confirmLabel: string): Promise<boolean> =>
+      new Promise((resolve) => {
+        confirmingRef.current?.resolve(false)
+        const request = { ...text, confirmLabel, resolve }
+        confirmingRef.current = request
+        setConfirming(request)
+      }),
+    []
+  )
+  const finishConfirm = useCallback((confirmed: boolean): void => {
+    const request = confirmingRef.current
+    confirmingRef.current = null
+    setConfirming(null)
+    request?.resolve(confirmed)
+  }, [])
+
   const deleteItems = useCallback(
     (ids: ReadonlySet<string>): void => {
       if (ids.size === 0) return
@@ -1073,19 +1096,27 @@ function CanvasBoard({
           }
         }
       }
-      const confirmed =
-        takenAlong.size === 0 ||
-        confirmCascade(
+      const remove = (): void => {
+        removeItems(ids)
+        select([])
+        showNotice(deletedNotice(ids.size + takenAlong.size), true)
+      }
+      if (takenAlong.size === 0) {
+        remove()
+        return
+      }
+      void askConfirm(
+        cascadeConfirmation(
           `Delete this and ${dependentsPhrase(takenAlong.size)}?`,
           takenAlong.size,
           true
-        )
-      if (!confirmed) return
-      removeItems(ids)
-      select([])
-      showNotice(deletedNotice(ids.size + takenAlong.size), true)
+        ),
+        'Delete'
+      ).then((confirmed) => {
+        if (confirmed) remove()
+      })
     },
-    [removeItems, select, showNotice]
+    [askConfirm, removeItems, select, showNotice]
   )
 
   const handleDelete = useCallback(
@@ -1095,29 +1126,37 @@ function CanvasBoard({
     [deleteItems]
   )
 
-  const confirmReplacing = useCallback((id: string): boolean => {
-    const dependents = cascadeCardIds(cardsRef.current, id).size - 1
-    if (dependents === 0) return true
-    return confirmCascade(
-      `This replaces the answer and removes ${dependentsPhrase(dependents)}. Continue?`,
-      dependents,
-      false
-    )
-  }, [])
+  const confirmReplacing = useCallback(
+    (id: string): Promise<boolean> => {
+      const dependents = cascadeCardIds(cardsRef.current, id).size - 1
+      if (dependents === 0) return Promise.resolve(true)
+      return askConfirm(
+        cascadeConfirmation(
+          `This replaces the answer and removes ${dependentsPhrase(dependents)}. Continue?`,
+          dependents,
+          false
+        ),
+        'Replace'
+      )
+    },
+    [askConfirm]
+  )
 
   const handleRegenerate = useCallback(
     (id: string): void => {
-      if (!confirmReplacing(id)) return
-      // The rectangle decides the answer's length, so it needs its real height back.
-      setCollapsed(new Set([id]), false)
-      regenerateCard(id)
+      void confirmReplacing(id).then((confirmed) => {
+        if (!confirmed) return
+        // The rectangle decides the answer's length, so it needs its real height back.
+        setCollapsed(new Set([id]), false)
+        regenerateCard(id)
+      })
     },
     [confirmReplacing, regenerateCard, setCollapsed]
   )
 
   const handleEdit = useCallback(
-    (id: string, question: string): boolean => {
-      if (!confirmReplacing(id)) return false
+    async (id: string, question: string): Promise<boolean> => {
+      if (!(await confirmReplacing(id))) return false
       editCard(id, question)
       return true
     },
@@ -1910,9 +1949,12 @@ function CanvasBoard({
         openConversation: host.openConversation,
         openSearch: onOpenSearch,
         deleteCanvas: () => {
-          if (window.confirm(`Delete “${canvas.title}”? This cannot be undone.`)) {
-            canvas.deleteCanvas()
-          }
+          void askConfirm(
+            { message: `Delete “${canvas.title}”?`, detail: 'This cannot be undone.' },
+            'Delete'
+          ).then((confirmed) => {
+            if (confirmed) canvas.deleteCanvas()
+          })
         }
       })
     })
@@ -2606,6 +2648,8 @@ function CanvasBoard({
         />
 
         {helpOpen ? <CanvasShortcuts onClose={() => setHelpOpen(false)} /> : null}
+
+        {confirming ? <CanvasConfirm request={confirming} onDone={finishConfirm} /> : null}
 
         <div className="canvas-bottom">
           <CanvasHint

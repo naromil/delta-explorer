@@ -92,8 +92,9 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   edits. `applyCanvasPatch` puts back only what that action changed. Moving, resizing, colour, notes,
   frames, connections, duplicate and delete are undoable; asking, expanding, height fitting and
   bringing a card forward are not recorded. Regenerate and edit are not either, and their confirmation still says so. The stacks are
-  per open canvas and in memory only. The double confirmation for taking other cards along stays, with
-  wording that says Ctrl+Z works; deleting only what was explicitly selected asks nothing.
+  per open canvas and in memory only. Taking other cards along asks once, in the canvas's own dialog
+  (`CanvasConfirm`, never the browser's `confirm`), with wording that says Ctrl+Z works; deleting
+  only what was explicitly selected asks nothing.
 - **Asking about a selection is material, not history.** `card.sources` names the cards, and
   `withCanvasSources` puts their text (`SOURCE_TEXT_LIMIT` each) in the newest user message at request
   time only, like `withCanvasFit`, so stored turns never carry it. A single top-level answer continues
@@ -200,7 +201,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   cannot shrink because what hangs below cannot follow.
 - **Regenerate and Retry are one action sized by the card's current rectangle** (`regenerateCard`).
   Like chat it drops what came after: every card in `cascadeCardIds`. Anything that takes other cards
-  along, delete included, confirms twice (`confirmCascade`); a card nothing depends on deletes at once.
+  along, delete included, confirms once (`askConfirm` + `cascadeConfirmation`, shown by
+  `CanvasConfirm`); a card nothing depends on deletes at once.
 - **Sides are sessions.** Drawing with a side against a card (`continuationParent`, snapped by
   `snapEdges`) continues it; anywhere else starts a new session. A click without travel draws the
   default size away from a card whose edge it lies on (`clickRectAt`), right and down otherwise. A rectangle touching several cards

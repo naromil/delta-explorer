@@ -2025,6 +2025,92 @@
   vector-effect: non-scaling-stroke;
 }
 
+/* ---- Confirmation ---- */
+
+/* Over the whole canvas, so nothing behind it takes a press while it waits. */
+.canvas-confirm-backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 100010;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.22);
+  animation: canvas-confirm-fade 160ms var(--canvas-ease-out) both;
+}
+
+.canvas-confirm {
+  width: 360px;
+  max-width: calc(100% - 32px);
+  padding: 14px 16px 12px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-3);
+  font-size: 13px;
+  line-height: 19px;
+  animation: canvas-hint-in 200ms var(--canvas-ease-out) both;
+}
+
+.canvas-confirm-message {
+  margin: 0 0 4px;
+  color: var(--text-1);
+  font-weight: 600;
+}
+
+.canvas-confirm-detail {
+  margin: 0 0 14px;
+}
+
+.canvas-confirm-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.canvas-confirm-button {
+  padding: 5px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-1);
+  font: inherit;
+  cursor: pointer;
+}
+
+.canvas-confirm-button:hover {
+  background: var(--surface-3);
+}
+
+.canvas-confirm-button.is-danger {
+  border-color: transparent;
+  background: var(--canvas-red);
+  color: var(--surface-1);
+}
+
+.canvas-confirm-button.is-danger:hover {
+  filter: brightness(1.08);
+}
+
+.canvas-confirm-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@keyframes canvas-confirm-fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-confirm-backdrop,
+  .canvas-confirm {
+    animation: none;
+  }
+}
+
 /* ---- Keyboard map ---- */
 
 .canvas-shortcuts {
