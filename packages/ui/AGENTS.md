@@ -166,10 +166,11 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   and gaps use up more of a wide card, and `bodyCharWidth` (`ui/lib/char-width.ts`) measures the font. `withCanvasFit` appends the size to the newest
   user message at request time only, so turns never store it, and the note overrides the system
   prompt's default length and expand's four-sentence limit.
-- **A drag moves what was chosen; touching cards are joined when resizing or with Shift.** A plain drag
-  or nudge moves only the selection. Shift+drag moves everything
-  joined by a shared side (`movingCardIds`), and align, tidy and duplicate still treat joined cards as one
-  block. Since Shift also adds to a selection, a Shift press only toggles once it is let go without
+- **A drag moves what was chosen; touching cards are joined when resizing.** A plain drag
+  or nudge moves only the selection. Shift+drag moves the card with all its descendants
+  (`cascadeCardIds`: continuations and expansions, wherever they stand), but not a card that only
+  touches it (T54); align, tidy and duplicate still treat cards joined by a shared side
+  (`movingCardIds`) as one block. Since Shift also adds to a selection, a Shift press only toggles once it is let go without
   travelling (`shiftPress`). Resizing (`resizeCard`) carries the cards beyond the moved edge both
   ways, plus anything joined only through them (`edgeFollowers`); a card also joined by another route
   keeps its place. Joined cards never land on each other: a resize pushes one it reaches, and shrinking

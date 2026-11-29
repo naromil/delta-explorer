@@ -13,6 +13,7 @@ import type {
 import {
   containsPoint,
   containsRect,
+  cascadeCardIds,
   movingCardIds,
   pulledOutCardIds,
   cardStackRanks,
@@ -56,15 +57,18 @@ function framesInside(frames: CanvasFrame[], outer: CanvasFrame): CanvasFrame[] 
 
 /**
  * What moves when a selection is dragged. A frame takes what stands inside it, frames
- * included. Each card brings what is joined to it, or with `pulledOut` only its attached
- * descendants, leaving its parent, its neighbours and any child reached by a link.
+ * included. Each card brings what is joined to it (`joined`, the block align and duplicate
+ * treat as one), every descendant wherever it stands (`descendants`, a Shift+drag: its
+ * continuations and expansions, not a neighbour that merely touches it), or with `pulled` only
+ * its attached descendants, leaving its parent, its neighbours and any child reached by a link.
  */
-export type CanvasCarrying = 'detached' | 'joined' | 'pulled'
+export type CanvasCarrying = 'detached' | 'joined' | 'descendants' | 'pulled'
 
 const CARRYING: Readonly<Record<CanvasCarrying, (cards: CanvasCard[], id: string) => Set<string>>> =
   {
     detached: (_cards, id) => new Set([id]),
     joined: movingCardIds,
+    descendants: cascadeCardIds,
     pulled: pulledOutCardIds
   }
 
