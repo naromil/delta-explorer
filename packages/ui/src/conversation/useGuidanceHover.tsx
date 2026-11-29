@@ -16,6 +16,9 @@ const LEAVE_MS = 180
 const BAR_LEAVE_MS = 120
 const BAR_GAP = 6
 const EDGE = 8
+/** Room the bar needs at the window's right and bottom edges (its max width, about its height). */
+const BAR_WIDTH = 320
+const BAR_HEIGHT = 84
 
 interface Hovered {
   mark: GuidanceMark
@@ -53,6 +56,7 @@ export function useGuidanceHover(
 ): {
   onMouseOver: (e: React.MouseEvent<HTMLElement>) => void
   onMouseLeave: () => void
+  onClick: (e: React.MouseEvent<HTMLElement>) => void
   bar: React.ReactNode
 } {
   const [hovered, setHoveredState] = useState<Hovered | null>(null)
@@ -152,16 +156,15 @@ export function useGuidanceHover(
         rects[rects.length - 1]
       setHovered({
         mark,
-        left: Math.max(EDGE, Math.min(line.left, window.innerWidth - 240)),
-        top: Math.min(line.bottom + BAR_GAP, window.innerHeight - 40)
+        left: Math.max(EDGE, Math.min(line.left, window.innerWidth - BAR_WIDTH - EDGE)),
+        top: Math.min(line.bottom + BAR_GAP, window.innerHeight - BAR_HEIGHT - EDGE)
       })
     },
     [scope, marks, onGuidance, hovered, cancelHide, scheduleHide, setHovered]
   )
 
-  const act = (action: GuidanceAction): void => {
-    if (!shown || !onGuidance) return
-    const { mark } = shown
+  const actOn = (mark: GuidanceMark, action: GuidanceAction): void => {
+    if (!onGuidance) return
     setHovered(null)
     const root = rootRef.current
     if (action === 'silence' && root) {
@@ -173,6 +176,28 @@ export function useGuidanceHover(
     }
     onGuidance(mark, action)
   }
+  const act = (action: GuidanceAction): void => {
+    if (shown) actOn(shown.mark, action)
+  }
+
+  /**
+   * Ctrl (Cmd) + click on a mark silences it at once. The click stops here, so on a canvas it
+   * does not also add the card to the selection, which Ctrl + click on a body does elsewhere.
+   */
+  const onClick = (e: React.MouseEvent<HTMLElement>): void => {
+    if (!onGuidance || !(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey) return
+    if (!e.currentTarget.contains(e.target as Node)) return
+    const target = (e.target as Element).closest<HTMLElement>('[data-guidance]')
+    const [owner, start] = target?.dataset.guidance?.split(/:(?=[^:]*$)/) ?? []
+    if (!target || owner !== scope) return
+    const mark = marks.find((item) => item.start === Number(start))
+    if (!mark) return
+    e.preventDefault()
+    e.stopPropagation()
+    rootRef.current = e.currentTarget
+    cancelHide()
+    actOn(mark, 'silence')
+  }
 
   const visible = shown ?? leaving
   const bar =
@@ -181,6 +206,7 @@ export function useGuidanceHover(
           <div
             key={visible.mark.start}
             className={`guidance-bar${shown ? '' : ' is-leaving'}`}
+            data-kind={visible.mark.kind}
             role="toolbar"
             aria-label={KIND_LABELS[visible.mark.kind]}
             style={{ left: visible.left, top: visible.top }}
@@ -198,29 +224,30 @@ export function useGuidanceHover(
             onDoubleClick={stopPropagation}
             onContextMenu={stopPropagation}
           >
-            <span className="guidance-bar-kind" title={visible.mark.question}>
-              {KIND_LABELS[visible.mark.kind]}
-            </span>
-            <button
-              type="button"
-              className="guidance-bar-button is-primary"
-              title={visible.mark.question}
-              onClick={() => act('expand')}
-            >
-              Expand
-            </button>
-            <button
-              type="button"
-              className="guidance-bar-button"
-              title="Hide this mark"
-              onClick={() => act('silence')}
-            >
-              Silence
-            </button>
+            <p className="guidance-bar-question">{visible.mark.question}</p>
+            <div className="guidance-bar-actions">
+              <span className="guidance-bar-kind">{KIND_LABELS[visible.mark.kind]}</span>
+              <button
+                type="button"
+                className="guidance-bar-button"
+                title="Open an expansion that asks this"
+                onClick={() => act('expand')}
+              >
+                Expand
+              </button>
+              <button
+                type="button"
+                className="guidance-bar-button is-primary"
+                title="Hide this mark (or Ctrl+click it)"
+                onClick={() => act('silence')}
+              >
+                Silence
+              </button>
+            </div>
           </div>,
           document.body
         )
       : null
 
-  return { onMouseOver, onMouseLeave: scheduleHide, bar }
+  return { onMouseOver, onMouseLeave: scheduleHide, onClick, bar }
 }

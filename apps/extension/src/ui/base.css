@@ -47,6 +47,8 @@
   --highlight-bg: rgba(217, 179, 108, 0.3);
   --guidance-line: rgba(217, 179, 108, 0.85);
   --guidance-hover-bg: rgba(217, 179, 108, 0.1);
+  --guidance-conflict-line: rgba(74, 158, 106, 0.95);
+  --guidance-conflict-hover-bg: rgba(74, 158, 106, 0.12);
   --canvas-green: #8fbf8c;
   --canvas-teal: #7fc0bb;
   --canvas-blue: #88aedb;
@@ -91,6 +93,8 @@
     --highlight-bg: rgba(230, 180, 60, 0.32);
     --guidance-line: rgba(176, 120, 20, 0.85);
     --guidance-hover-bg: rgba(230, 180, 60, 0.12);
+    --guidance-conflict-line: rgba(28, 102, 58, 0.9);
+    --guidance-conflict-hover-bg: rgba(28, 102, 58, 0.1);
     --canvas-green: #4d8350;
     --canvas-teal: #3a817c;
     --canvas-blue: #40709f;
@@ -135,6 +139,8 @@
   --highlight-bg: rgba(230, 180, 60, 0.32);
   --guidance-line: rgba(176, 120, 20, 0.85);
   --guidance-hover-bg: rgba(230, 180, 60, 0.12);
+  --guidance-conflict-line: rgba(28, 102, 58, 0.9);
+  --guidance-conflict-hover-bg: rgba(28, 102, 58, 0.1);
   --canvas-green: #4d8350;
   --canvas-teal: #3a817c;
   --canvas-blue: #40709f;
