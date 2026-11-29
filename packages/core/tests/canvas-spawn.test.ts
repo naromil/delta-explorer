@@ -13,6 +13,7 @@ import {
   untouchedSpawns
 } from '../src/canvas-spawn'
 import { withSpawnDistances } from '../src/canvas-request'
+import { buildCanvasToolInstructions } from '../src/prompts'
 import type { TidyItems } from '../src/canvas-tidy'
 import type { Turn } from '../src/conversation'
 
@@ -273,5 +274,14 @@ describe('spawnDistances (T57)', () => {
       "- right (deeper): 120 px to the right, level with this card's top"
     )
     expect(messages[2].content).toContain('- below (example or visual): 120 px under this card')
+  })
+})
+
+describe('canvas tool instructions (T47)', () => {
+  it('let a small visual sit inside the answer, and big ones go in their own card', () => {
+    const text = buildCanvasToolInstructions(true)
+    expect(text).not.toContain('never draw a diagram block')
+    expect(text).toContain('may go right in your answer as a visual block')
+    expect(text).toContain('canvas_add_visual instead when it is large')
   })
 })

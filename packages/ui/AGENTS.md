@@ -143,7 +143,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   card on each side would land right now, `withSpawnDistances`, as the guidance pass's request does
   for its side choice, T57), and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
   to the memory tools (`withCanvasTools`, more steps, limits in `CANVAS_SPAWN_LIMITS`), with
-  `buildCanvasToolInstructions`: the answer stays text, and visuals go in cards. The tools only
+  `buildCanvasToolInstructions`: a small visual may sit inside the answer as a visual block (at
+  most one, counted as about 60 words of its length; T47), and larger ones go in cards. The tools only
   report: each call sends `chat-card` to the asking window, and `useCanvas` builds the card. A visual
   card is a finished message card (the title as its question, the model's markdown as its answer); an
   exploration waits until its answer completes (dropped if stopped or failed), then is asked as a
