@@ -692,8 +692,9 @@ export function pulledOutCardIds(cards: CanvasCard[], id: string): Set<string> {
 }
 
 /**
- * What a Shift+drag moves: everything touching the card, so adjacent rectangles move as
- * one. Only touching counts, so a card pulled out of its session stays out while its
+ * The block a card belongs to: everything touching it, so adjacent rectangles move as one
+ * when align, tidy or duplicate take it (a Shift+drag takes its descendants instead,
+ * `cascadeCardIds`, since T54). Only touching counts, so a card pulled out of its session stays out while its
  * history still follows `parentId`, and a distant expansion stays and its link follows.
  */
 export function movingCardIds(cards: CanvasCard[], id: string): Set<string> {
