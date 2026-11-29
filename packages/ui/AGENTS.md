@@ -176,8 +176,9 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   keeps its place. Joined cards never land on each other: a resize pushes one it reaches, and shrinking
   stops where a follower can come back no further. Anything not joined stays where it is, so the card
   may end up over it. Every resize, by the handle, by key or by fitting (`from: 'free'`), moves on
-  each axis the side with nothing joined to it, so what is joined stays put, and the right or bottom
-  when both sides are joined or both free (`resizesFromNear` mirrors the rectangles and resizes the far
+  each axis the side with nothing joined to it, so what is joined stays put; when both sides are
+  joined, the side joined to the card's parent stays and the other moves (T56); and the right or
+  bottom when both are free, or both joined with no parent on either (`resizesFromNear` mirrors the rectangles and resizes the far
   edge). The handle sits on that corner (`resizeCorner`, `data-corner`), as a draft's sits on the
   corner away from its parent. Collapsing still keeps the title in place.
 - **Cards may overlap wherever the user puts them; nothing automatic covers one.** Drawing, dragging,

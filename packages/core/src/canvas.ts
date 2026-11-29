@@ -929,23 +929,49 @@ export function resizeFollowerIds(
 
 /**
  * Which edges a resize moves: always the right and bottom (`far`), as a corner drag does,
- * or on each axis the side with nothing joined to it (`free`), the right or bottom when
- * both sides are joined or both free, so what is joined to the card stays where it is.
+ * or on each axis the side with nothing joined to it (`free`), so what is joined to the card
+ * stays where it is. When both sides are joined, the side joined to the card's parent stays
+ * and the other moves (T56); the right or bottom when neither or both hold the parent, or
+ * when both sides are free.
  */
 export type ResizeFrom = 'far' | 'free'
 
-/** Whether a `free` resize moves the left or top edge: nothing joins there, something does beyond. */
-function resizesFromNear(rects: CardRects, id: string, dimension: CardDimension): boolean {
+/** The card a card continues or expands: what a `free` resize keeps it against. */
+function parentCardId(cards: CanvasCard[], id: string): string | undefined {
+  const card = cardById(cards, id)
+  if (card?.kind === 'message') return card.parentId
+  if (card?.kind === 'expansion') return card.hostId
+  return undefined
+}
+
+/**
+ * Whether a `free` resize moves the left or top edge: nothing joins there and something does
+ * beyond, or both are joined and only the far side holds the parent.
+ */
+function resizesFromNear(
+  rects: CardRects,
+  id: string,
+  dimension: CardDimension,
+  parentId?: string
+): boolean {
   const rect = rects.get(id) as CanvasRect
   const [near, far]: CanvasSide[] = dimension === 'w' ? ['left', 'right'] : ['top', 'bottom']
   let nearJoined = false
   let farJoined = false
+  let nearParent = false
+  let farParent = false
   for (const [otherId, other] of rects) {
     if (otherId === id) continue
     const side = sharedSide(rect, other)
-    if (side === near) nearJoined = true
-    else if (side === far) farJoined = true
+    if (side === near) {
+      nearJoined = true
+      if (otherId === parentId) nearParent = true
+    } else if (side === far) {
+      farJoined = true
+      if (otherId === parentId) farParent = true
+    }
   }
+  if (nearJoined && farJoined) return farParent && !nearParent
   return farJoined && !nearJoined
 }
 
@@ -970,9 +996,10 @@ function resizeAlongFrom(
   dimension: CardDimension,
   length: number,
   reach: ResizeReach,
-  from: ResizeFrom
+  from: ResizeFrom,
+  parentId?: string
 ): boolean {
-  if (from === 'far' || !resizesFromNear(rects, id, dimension)) {
+  if (from === 'far' || !resizesFromNear(rects, id, dimension, parentId)) {
     return resizeAlong(rects, id, dimension, length, reach)
   }
   const before = mirroredRects(rects, dimension)
@@ -993,9 +1020,10 @@ function resizeAlongFrom(
 export function resizeCorner(cards: CanvasCard[], id: string): { x: 1 | -1; y: 1 | -1 } {
   const rects = rectsById(cards)
   if (!rects.has(id)) return { x: 1, y: 1 }
+  const parentId = parentCardId(cards, id)
   return {
-    x: resizesFromNear(rects, id, 'w') ? -1 : 1,
-    y: resizesFromNear(rects, id, 'h') ? -1 : 1
+    x: resizesFromNear(rects, id, 'w', parentId) ? -1 : 1,
+    y: resizesFromNear(rects, id, 'h', parentId) ? -1 : 1
   }
 }
 
@@ -1009,9 +1037,10 @@ function resizeMoves(
   const card = cardById(cards, id)
   if (!card) return null
   const rects = rectsById(cards)
+  const parentId = parentCardId(cards, id)
   const settled =
-    resizeAlongFrom(rects, id, 'w', size.w, reach, from) &&
-    resizeAlongFrom(rects, id, 'h', size.h, reach, from)
+    resizeAlongFrom(rects, id, 'w', size.w, reach, from, parentId) &&
+    resizeAlongFrom(rects, id, 'h', size.h, reach, from, parentId)
   return settled ? updatesFromRects(cards, rects, id) : null
 }
 
