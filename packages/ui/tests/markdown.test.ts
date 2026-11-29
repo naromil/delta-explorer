@@ -706,8 +706,40 @@ describe('guidance marks', () => {
   it('draw open marks as outlined spans that stay selection targets', () => {
     const html = render({ marks: [mark(6, 10)], onGuidance: noop })
     expect(html).toMatch(
-      /<span data-src="6" class="md-guidance" data-guidance="[^"]+:6" data-guidance-kind="conflict">beta<\/span>/
+      /<span data-src="6" class="md-guidance md-guidance-first md-guidance-last" data-guidance="[^"]+:6" data-guidance-kind="conflict">beta<\/span>/
     )
+  })
+
+  it('close their outline only at the first and last piece when they cross emphasis or code', () => {
+    const source = 'See **Composition:** *Why* `rule` here.'
+    const html = renderToStaticMarkup(
+      createElement(Markdown, {
+        source,
+        expansions: [],
+        onFold: noop,
+        onUnfold: noop,
+        renderExpansion: () => null,
+        marks: [mark(4, source.indexOf(' here'))],
+        onGuidance: noop
+      })
+    )
+    const pieces = [...html.matchAll(/<(span|code)[^>]*class="(md-guidance[^"]*)"[^>]*>([^<]*)</g)]
+    expect(pieces.map((match) => [match[3], match[2]])).toEqual([
+      ['Composition:', 'md-guidance md-guidance-first'],
+      [' ', 'md-guidance'],
+      ['Why', 'md-guidance'],
+      [' ', 'md-guidance'],
+      ['rule', 'md-guidance md-guidance-last']
+    ])
+  })
+
+  it('leave out an open mark that an expansion on the same words already follows', () => {
+    const covered = render({
+      marks: [mark(6, 10)],
+      onGuidance: noop,
+      expansions: [expansion({ id: 1, start: 6, end: 16 })]
+    })
+    expect(covered).not.toContain('md-guidance')
   })
 
   it('leave out expanded or silenced marks, and every mark without a handler', () => {

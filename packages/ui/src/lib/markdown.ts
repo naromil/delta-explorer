@@ -30,8 +30,11 @@ export interface MarkdownNode {
   src?: number
   /** A sourced text fragment inside a highlight. */
   highlighted?: boolean
-  /** A sourced text fragment inside an open guidance mark: the mark's start and kind. */
-  guidance?: { start: number; kind: GuidanceKind }
+  /**
+   * A sourced text fragment (or inline code) inside an open guidance mark: the mark's start and
+   * kind, and whether it is the mark's first or last piece, where its outline closes.
+   */
+  guidance?: { start: number; kind: GuidanceKind; first?: boolean; last?: boolean }
   lang?: string | null
   position?: MarkdownPosition
   children?: MarkdownNode[]
@@ -394,9 +397,38 @@ function markSourceText(node: MarkdownNode, source: string, decorations: Decorat
   if (!node.children) return
   node.children = node.children.flatMap((child) => {
     if (child.type === 'text') return splitAtDecorations(child, source, decorations)
+    if (child.type === 'inlineCode') {
+      const from = offsetAt(child.position, 'start')
+      const to = offsetAt(child.position, 'end')
+      const mark =
+        from === null || to === null
+          ? undefined
+          : decorations.marks.find((item) => item.start <= from && to <= item.end)
+      return [mark ? { ...child, guidance: { start: mark.start, kind: mark.kind } } : child]
+    }
     markSourceText(child, source, decorations)
     return [child]
   })
+}
+
+/**
+ * Flags each mark's first and last piece. A mark crossing emphasis or code is several pieces,
+ * and only its ends close its outline, so it reads as one passage rather than a row of boxes.
+ */
+function markGuidanceEdges(tree: MarkdownNode): void {
+  const pieces = new Map<number, MarkdownNode[]>()
+  walk(tree, (node) => {
+    if (!node.guidance) return
+    const list = pieces.get(node.guidance.start) ?? []
+    list.push(node)
+    pieces.set(node.guidance.start, list)
+  })
+  for (const list of pieces.values()) {
+    const first = list[0].guidance
+    const last = list[list.length - 1].guidance
+    if (first) first.first = true
+    if (last) last.last = true
+  }
 }
 
 /** Several expansions on one range share one place in the text: the active one. */
@@ -425,5 +457,6 @@ export function prepareMarkdownTree(
   const tree = parseMarkdown(source)
   for (const expansion of visibleExpansions(expansions)) spliceInChildren(tree, expansion)
   markSourceText(tree, source, { highlights, marks })
+  markGuidanceEdges(tree)
   return tree
 }

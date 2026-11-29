@@ -241,8 +241,27 @@ function mathElement(tex: string, display: boolean, atom: Record<string, number>
   }
 }
 
+function guidanceClasses(node: MarkdownNode): string[] {
+  const guidance = node.guidance
+  if (!guidance) return []
+  return [
+    'md-guidance',
+    ...(guidance.first ? ['md-guidance-first'] : []),
+    ...(guidance.last ? ['md-guidance-last'] : [])
+  ]
+}
+
 function sourcedClasses(node: MarkdownNode): string[] {
-  return [...(node.highlighted ? ['md-highlight'] : []), ...(node.guidance ? ['md-guidance'] : [])]
+  return [...(node.highlighted ? ['md-highlight'] : []), ...guidanceClasses(node)]
+}
+
+function guidanceProperties(node: MarkdownNode, guidanceScope: string): Record<string, string> {
+  return node.guidance
+    ? {
+        'data-guidance': guidanceKey(guidanceScope, node.guidance.start),
+        'data-guidance-kind': node.guidance.kind
+      }
+    : {}
 }
 
 function createHandlers(source: string, anchored: boolean, guidanceScope: string): Handlers {
@@ -255,12 +274,7 @@ function createHandlers(source: string, anchored: boolean, guidanceScope: string
         properties: {
           ...(anchored ? { 'data-src': node.src ?? 0 } : {}),
           ...(className.length > 0 ? { className } : {}),
-          ...(node.guidance
-            ? {
-                'data-guidance': guidanceKey(guidanceScope, node.guidance.start),
-                'data-guidance-kind': node.guidance.kind
-              }
-            : {})
+          ...guidanceProperties(node, guidanceScope)
         },
         children: [{ type: 'text', value: node.value ?? '' }]
       }
@@ -314,7 +328,12 @@ function createHandlers(source: string, anchored: boolean, guidanceScope: string
       return {
         type: 'element',
         tagName: 'code',
-        properties: anchored && typeof offset === 'number' ? { 'data-src': offset + ticks } : {},
+        properties: {
+          ...(anchored && typeof offset === 'number' ? { 'data-src': offset + ticks } : {}),
+          ...(node.guidance
+            ? { className: guidanceClasses(node), ...guidanceProperties(node, guidanceScope) }
+            : {})
+        },
         children: [{ type: 'text', value: node.value ?? '' }]
       }
     }
@@ -383,8 +402,14 @@ function Markdown({
 }: MarkdownProps): React.JSX.Element {
   const guidanceScope = useId()
   const shownMarks = useMemo(
-    () => (anchored && onGuidance ? openGuidanceMarks(marks) : NO_MARKS),
-    [anchored, onGuidance, marks]
+    () =>
+      anchored && onGuidance
+        ? // An expansion the user opened on the same words already follows the mark.
+          openGuidanceMarks(marks).filter(
+            (mark) => !expansions.some((node) => node.start < mark.end && mark.start < node.end)
+          )
+        : NO_MARKS,
+    [anchored, onGuidance, marks, expansions]
   )
   const guidance = useGuidanceHover(guidanceScope, shownMarks, onGuidance)
   const context = useMemo<ExpansionRenderContext>(

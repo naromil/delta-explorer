@@ -97,16 +97,35 @@ export function useGuidanceHover(
   useEffect(() => {
     if (!hovered) return
     const hide = (): void => setHovered(null)
+    // Only a scroll that carries the mark: another card's answer streaming and sticking to its
+    // newest line scrolls too, and must not take the bar away from under the pointer.
+    const hideOnScroll = (e: Event): void => {
+      const root = rootRef.current
+      const scrolled = e.target
+      if (!root || !(scrolled instanceof Node) || scrolled.contains(root)) hide()
+    }
     window.addEventListener('wheel', hide, { capture: true, passive: true })
-    window.addEventListener('scroll', hide, { capture: true, passive: true })
+    window.addEventListener('scroll', hideOnScroll, { capture: true, passive: true })
     return () => {
       window.removeEventListener('wheel', hide, { capture: true })
-      window.removeEventListener('scroll', hide, { capture: true })
+      window.removeEventListener('scroll', hideOnScroll, { capture: true })
     }
   }, [hovered, setHovered])
 
   // A mark that was expanded, silenced or replaced takes its bar with it.
   const shown = hovered && marks.some((mark) => mark.start === hovered.mark.start) ? hovered : null
+  const shownStart = shown?.mark.start
+
+  // Every piece of the hovered mark lights up, not only the one under the pointer.
+  useEffect(() => {
+    const root = rootRef.current
+    if (shownStart === undefined || !root) return
+    const pieces = markElements(root, guidanceKey(scope, shownStart))
+    for (const piece of pieces) piece.classList.add('is-hovered')
+    return () => {
+      for (const piece of pieces) piece.classList.remove('is-hovered')
+    }
+  }, [scope, shownStart])
 
   const onMouseOver = useCallback(
     (e: React.MouseEvent<HTMLElement>): void => {

@@ -1311,33 +1311,52 @@
 
 /*
  * A guidance mark: a passage the model points at after an answer, a gray area or a conflict.
- * A dashed outline in a warning colour, drawn as an outline so the text does not move, and
- * faded in once, since marks arrive after the answer has finished.
+ * A dashed line in a warning colour, faded in once, since marks arrive after the answer has
+ * finished. A mark crossing emphasis or code is several pieces: each draws the lines above and
+ * below it, and only the first and last close the ends, so the mark reads as one passage and a
+ * wrapped line stays open at the wrap. The ends' negative margins keep the text where it was.
  */
 .md-guidance {
-  border-radius: 3px;
-  outline: 1.5px dashed var(--guidance-line);
-  outline-offset: 1px;
-  box-decoration-break: clone;
-  -webkit-box-decoration-break: clone;
+  --guidance-width: 1.5px;
+  padding-block: 1px;
+  border-block: var(--guidance-width) dashed var(--guidance-line);
+  box-decoration-break: slice;
+  -webkit-box-decoration-break: slice;
   cursor: help;
   animation: guidance-in 480ms var(--ease-out) both;
   transition:
-    outline-color var(--dur-1) var(--ease-out),
+    border-color var(--dur-1) var(--ease-out),
     background var(--dur-1) var(--ease-out);
 }
 
-.md-guidance:hover {
+.md-guidance-first {
+  margin-inline-start: calc(-1 * var(--guidance-width) - 1px);
+  padding-inline-start: 1px;
+  border-inline-start: var(--guidance-width) dashed var(--guidance-line);
+  border-start-start-radius: 3px;
+  border-end-start-radius: 3px;
+}
+
+.md-guidance-last {
+  margin-inline-end: calc(-1 * var(--guidance-width) - 1px);
+  padding-inline-end: 1px;
+  border-inline-end: var(--guidance-width) dashed var(--guidance-line);
+  border-start-end-radius: 3px;
+  border-end-end-radius: 3px;
+}
+
+/* The whole mark lights up, whichever of its pieces is under the pointer (`useGuidanceHover`). */
+.md-guidance.is-hovered {
   background: var(--guidance-hover-bg);
 }
 
 .md-guidance.is-leaving {
-  outline-color: transparent;
+  border-color: transparent;
 }
 
 @keyframes guidance-in {
   from {
-    outline-color: transparent;
+    border-color: transparent;
   }
 }
 
