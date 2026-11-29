@@ -112,6 +112,8 @@ export interface DrawOutcome {
 
 export const SNAP_SCREEN_PX = 10
 export const VIEWPORT_TRANSITION_MS = 360
+/** How fast a drag on the map chases the pointer, against the wheel's pace of 1. */
+export const MINIMAP_DRAG_PACE = 0.3
 export const PULSE_MS = 900
 export const NOTICE_MS = 4000
 /** Below this width the centred selection bar would reach the zoom controls (`canvas.css`). */

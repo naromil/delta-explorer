@@ -16,9 +16,15 @@ export interface ViewportMotionHost {
 export interface ViewportMotion {
   /**
    * Changes where the view is heading. `immediate` also applies the change to what is
-   * on screen, for input that already arrives in small steps (a trackpad, a drag).
+   * on screen, for input that already arrives in small steps (a trackpad, a drag). `pace`
+   * below 1 chases the target more slowly, which smooths input that shakes (a drag on the
+   * map, where one pixel of the pointer is many on the plane).
    */
-  steer: (change: (viewport: CanvasViewport) => CanvasViewport, immediate?: boolean) => void
+  steer: (
+    change: (viewport: CanvasViewport) => CanvasViewport,
+    immediate?: boolean,
+    pace?: number
+  ) => void
   /** Stops where the view is now and commits it, before anything reads React's viewport. */
   settle: () => void
   /** Stops without committing, for a board that is going away. */
@@ -35,6 +41,7 @@ export function createViewportMotion(host: ViewportMotionHost): ViewportMotion {
   let frameId: number | null = null
   let settleTimer: number | null = null
   let lastFrame: number | null = null
+  let chasePace = 1
 
   const clearPending = (): void => {
     if (frameId !== null) cancelAnimationFrame(frameId)
@@ -56,7 +63,7 @@ export function createViewportMotion(host: ViewportMotionHost): ViewportMotion {
     if (target === null) return
     const elapsed = lastFrame === null ? 16 : time - lastFrame
     lastFrame = time
-    const next = chaseViewport(host.read(), target, elapsed)
+    const next = chaseViewport(host.read(), target, elapsed * chasePace)
     host.paint(next)
     if (next === target) {
       frameId = null
@@ -68,8 +75,9 @@ export function createViewportMotion(host: ViewportMotionHost): ViewportMotion {
   }
 
   return {
-    steer: (change, immediate = false) => {
+    steer: (change, immediate = false, pace = 1) => {
       if (target === null) host.setMoving(true)
+      chasePace = pace
       if (settleTimer !== null) window.clearTimeout(settleTimer)
       settleTimer = null
       const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches

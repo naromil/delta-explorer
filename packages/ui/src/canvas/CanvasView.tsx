@@ -158,6 +158,7 @@ import {
   draftLinkKey,
   DRAG_START_PX,
   EXPORT_SAVED_MS,
+  MINIMAP_DRAG_PACE,
   EXTEND_HINT,
   FAILED_PARENT,
   FRAME_PADDING,
@@ -1572,7 +1573,9 @@ function CanvasBoard({
       const next = { x: width / 2 - point.x * zoom, y: height / 2 - point.y * zoom, zoom }
       unfollow()
       if (dragging) {
-        motionRef.current?.steer(() => next, true)
+        // Eased, and slower than the wheel: one pixel on the map is many on the plane, so a
+        // shaky hand would shake the view (T53). The view trails the pointer a little instead.
+        motionRef.current?.steer(() => next, false, MINIMAP_DRAG_PACE)
       } else {
         rememberView()
         glideTo(next)

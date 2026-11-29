@@ -26,6 +26,9 @@ interface CanvasMinimapProps {
 
 const PADDING_FRACTION = 0.08
 
+/** How far a press on the map travels before it drags the view rather than clicking. */
+const DRAG_PX = 3
+
 /** The whole canvas at a glance: click or drag to go somewhere. */
 const CanvasMinimap = forwardRef<CanvasMinimapHandle, CanvasMinimapProps>(function CanvasMinimap(
   { cards, frames, selectedIds, size, viewportRef, onNavigate },
@@ -34,6 +37,8 @@ const CanvasMinimap = forwardRef<CanvasMinimapHandle, CanvasMinimapProps>(functi
   const svgRef = useRef<SVGSVGElement>(null)
   const viewRef = useRef<SVGRectElement>(null)
   const heldRef = useRef(false)
+  /** Where a press on the map began, and whether it has become a drag. */
+  const pressRef = useRef<{ x: number; y: number; dragging: boolean } | null>(null)
   const content = boundsOf([...cards.map((card) => card.rect), ...frames.map((f) => f.rect)])
 
   const paint = useCallback(
@@ -82,19 +87,31 @@ const CanvasMinimap = forwardRef<CanvasMinimapHandle, CanvasMinimapProps>(functi
         if (e.button !== 0) return
         e.currentTarget.setPointerCapture(e.pointerId)
         heldRef.current = true
-        const point = worldPoint(e)
-        if (point) onNavigate(point, false)
+        pressRef.current = { x: e.clientX, y: e.clientY, dragging: false }
       }}
       onPointerMove={(e) => {
-        if (!heldRef.current) return
+        const press = pressRef.current
+        if (!heldRef.current || !press) return
+        // A shaky click is still a click: it only drags once it has really travelled.
+        if (!press.dragging && Math.hypot(e.clientX - press.x, e.clientY - press.y) < DRAG_PX) {
+          return
+        }
+        press.dragging = true
         const point = worldPoint(e)
         if (point) onNavigate(point, true)
       }}
-      onPointerUp={() => {
+      onPointerUp={(e) => {
+        const press = pressRef.current
+        pressRef.current = null
         heldRef.current = false
+        if (press && !press.dragging) {
+          const point = worldPoint(e)
+          if (point) onNavigate(point, false)
+        }
         paint(viewportRef.current)
       }}
       onPointerCancel={() => {
+        pressRef.current = null
         heldRef.current = false
       }}
     >
