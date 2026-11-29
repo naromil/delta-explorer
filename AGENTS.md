@@ -216,7 +216,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | KB pacing policy    | `kb/schedule.ts`              | Pure timing/batch decisions (debounce, backlog, retry backoff, startup delay)                                                                                                                                                         |
 | KB store            | `kb/store.ts`                 | `state.json` I/O (atomic): pacing and last error                                                                                                                                                                                      |
 | Lookup orchestrator | `lookup/lookup.ts`            | Hotkey entry point (capture + OCR + create popup)                                                                                                                                                                                     |
-| Lookup popup window | `lookup/window.ts`            | BrowserWindow + grow animation + ref-counted ocr-image handler                                                                                                                                                                        |
+| Lookup popup window | `lookup/window.ts`            | BrowserWindow + grow animation + `lookup-ocr-image` handler (registered once); owns `lookupSessions`                                                                                                                                  |
 | Capture + OCR       | `lookup/capture.ts`           | Screen capture + tesseract.js worker (bundled `eng` traineddata, never downloaded)                                                                                                                                                    |
 | Handlers            | `lookup/handlers.ts`          | Paste-text and paste-image handlers only (Ask/Expand moved to streaming IPC)                                                                                                                                                          |
 | Session state       | `lookup/state.ts`             | LookupSession interface + helpers (sendToSession, notifySessionState, isSessionAlive)                                                                                                                                                 |
@@ -343,12 +343,12 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   main window, with `?role=lookup` query param (see `Root.tsx`). Position is clamped to the
   cursor display's work area; compositor may centre on Wayland (acceptable). On first ask, grows
   to 840×640 via `animateGrowSession` + `lookup-trigger-grow` IPC.
-- **There can be multiple lookup sessions.** The global `lookupSessions` array in `state.ts`
+- **There can be multiple lookup sessions.** The global `lookupSessions` array in `lookup/window.ts`
   owns `LookupSession` objects, each holding its window ref, OCR context text, OCR token,
   `grown`, `contextReady`, and `hasText`. Use `isSessionAlive` / `sendToSession` /
   `notifySessionState` rather than touching window refs directly.
-- **Lookup blur behaviour:** a window closes on blur only when the user has never focused it,
-  is not grown, and the Ask field is empty (`!session.hasText`). Once grown, the window stays
+- **Lookup blur behaviour:** a window closes on blur only once the user has focused it at least
+  once, is not grown, and the Ask field is empty (`!session.hasText`). Once grown, the window stays
   open on blur so the user can keep consulting it while triggering new lookups.
 - **Look-Up Context Source `none` is the default.** `handleHotkeyPressed` creates the popup
   without capturing anything and publishes an empty ready state (`applyOcrResult`), so the Ask
