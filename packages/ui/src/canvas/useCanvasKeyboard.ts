@@ -230,6 +230,9 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
     const onKeyUp = (e: KeyboardEvent): void => {
       if (e.key === ' ') actionsRef.current.holdSpace(false)
     }
+    // A Space let go in another window never sends its keyup here, so the canvas would stay
+    // in pan mode, every click panning, until Space was pressed again.
+    const onBlur = (): void => actionsRef.current.holdSpace(false)
     const onPaste = (e: ClipboardEvent): void => {
       if (isTyping(e.target)) return
       const text = e.clipboardData?.getData('text/plain') ?? ''
@@ -240,10 +243,12 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
     window.addEventListener('keydown', onKeyDown)
     window.addEventListener('keyup', onKeyUp)
     window.addEventListener('paste', onPaste)
+    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('paste', onPaste)
+      window.removeEventListener('blur', onBlur)
     }
   }, [])
 }
