@@ -7,10 +7,13 @@ import {
   guidanceCardRect,
   settleSpawns,
   soundSpawn,
+  spawnDistances,
   spawnRect,
   spawnRole,
   untouchedSpawns
 } from '../src/canvas-spawn'
+import { withSpawnDistances } from '../src/canvas-request'
+import { buildCanvasToolInstructions } from '../src/prompts'
 import type { TidyItems } from '../src/canvas-tidy'
 import type { Turn } from '../src/conversation'
 
@@ -238,5 +241,47 @@ describe('guidanceCardRect', () => {
 
   it('is null without its host', () => {
     expect(guidanceCardRect([answer], 'gone', {})).toBeNull()
+  })
+})
+
+describe('spawnDistances (T57)', () => {
+  it('says how far out and how far down a card on each side would land', () => {
+    const free = spawnDistances([answer], 'a')!
+    expect(free.map((item) => item.side)).toEqual(['right', 'left', 'below'])
+    expect(free.every((item) => item.gap === 120 && item.drop === 0)).toBe(true)
+    // A card already on the right pushes a new one down past it.
+    const right = spawnRect([answer], 'a', 'explore')!
+    const taken: CanvasCard = { ...answer, id: 'r', rect: right }
+    const crowded = spawnDistances([answer, taken], 'a')!
+    expect(crowded[0].drop).toBeGreaterThanOrEqual(right.h)
+    expect(crowded[1].drop).toBe(0)
+    expect(spawnDistances([answer], 'gone')).toBeNull()
+  })
+
+  it('goes in the newest user message only, and names each side', () => {
+    const messages = withSpawnDistances(
+      [
+        { role: 'user', content: 'first' },
+        { role: 'assistant', content: 'reply' },
+        { role: 'user', content: 'second' }
+      ],
+      [answer],
+      'a'
+    )
+    expect(messages[0].content).toBe('first')
+    expect(messages[2].content).toContain('second\n\nIf a card is added beside this one')
+    expect(messages[2].content).toContain(
+      "- right (deeper): 120 px to the right, level with this card's top"
+    )
+    expect(messages[2].content).toContain('- below (example or visual): 120 px under this card')
+  })
+})
+
+describe('canvas tool instructions (T47)', () => {
+  it('let a small visual sit inside the answer, and big ones go in their own card', () => {
+    const text = buildCanvasToolInstructions(true)
+    expect(text).not.toContain('never draw a diagram block')
+    expect(text).toContain('may go right in your answer as a visual block')
+    expect(text).toContain('canvas_add_visual instead when it is large')
   })
 })

@@ -142,6 +142,8 @@
 
 .canvas-card-surface {
   position: relative;
+  /* The title bar's buttons thin out on a narrow card (`data-drop`, below). */
+  container: canvas-card / inline-size;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -316,6 +318,35 @@
 .canvas-icon-btn:hover {
   color: var(--text-1);
   background: var(--surface-3);
+}
+
+/*
+ * A narrow card shows fewer buttons, so they leave its title readable (T55). The least needed
+ * go first, each still reachable another way: copy (menu, Ctrl+C), regenerate, edit (E) and
+ * Ask…, then back (B) and the page link. Stop, Retry, collapse and delete always stay.
+ */
+@container canvas-card (max-width: 420px) {
+  .canvas-card-actions [data-drop='4'] {
+    display: none;
+  }
+}
+
+@container canvas-card (max-width: 360px) {
+  .canvas-card-actions [data-drop='3'] {
+    display: none;
+  }
+}
+
+@container canvas-card (max-width: 300px) {
+  .canvas-card-actions [data-drop='2'] {
+    display: none;
+  }
+}
+
+@container canvas-card (max-width: 220px) {
+  .canvas-card-actions [data-drop='1'] {
+    display: none;
+  }
 }
 
 .canvas-icon-btn svg {

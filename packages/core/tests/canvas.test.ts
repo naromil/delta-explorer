@@ -954,6 +954,28 @@ describe('keeping adjacent cards joined', () => {
       expect(movedTo(updates, 'left')).toBeUndefined()
     })
 
+    it('keeps the side joined to its parent when both sides are joined (T56)', () => {
+      const row = [
+        message('other', 1, rect(0, 0, 300, 200)),
+        message('a', 3, rect(300, 0, 300, 200), 'parent'),
+        message('parent', 5, rect(600, 0, 300, 200))
+      ]
+      const updates = resizeCard(row, 'a', { w: 360, h: 200 }, 'free')
+      expect(movedTo(updates, 'a')).toEqual(rect(240, 0, 360, 200))
+      expect(movedTo(updates, 'other')).toEqual(rect(-60, 0, 300, 200))
+      expect(movedTo(updates, 'parent')).toBeUndefined()
+      expect(resizeCorner(row, 'a')).toEqual({ x: -1, y: 1 })
+      // An expansion keeps its host's side the same way.
+      const column = [
+        message('host', 1, rect(0, 400, 300, 200)),
+        expansion('term', 1, 1, 'host', rect(0, 200, 300, 200)),
+        message('above', 3, rect(0, 0, 300, 200))
+      ]
+      expect(movedTo(resizeCard(column, 'term', { w: 300, h: 260 }, 'free'), 'term')).toEqual(
+        rect(0, 140, 300, 260)
+      )
+    })
+
     it('carries what is joined beyond the moved side, mirrored', () => {
       const chain = [
         message('far-left', 1, rect(-300, 0, 300, 200)),

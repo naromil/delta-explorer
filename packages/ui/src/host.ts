@@ -72,6 +72,11 @@ export interface UiHost {
    * `[]` when guidance is off or failed. A host without it shows no guidance marks.
    */
   guidance?: (messages: ProviderMessage[]) => Promise<GuidanceProposal[]>
+  /**
+   * The host gives a canvas answer the canvas tools (`canvas: { explore }`), so a request says
+   * where a card beside it would land (`withSpawnDistances`). A host without them hears nothing.
+   */
+  canvasTools?: boolean
   send: (request: StreamRequest) => void
   expand: (request: StreamRequest) => void
   /** Stops a stream; it still ends with its terminal event, carrying the partial text. */

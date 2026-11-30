@@ -177,7 +177,7 @@ export function buildGuidanceInstruction(limit: number, autoLoaded: AutoLoadedMe
     'Point toward the material and its authors, not toward your own views: do not invent a disagreement, and never treat a generic opinion as the conflict. Respect the source; you are only the medium.',
     `Choose at most ${limit}, only ones of real interest to this user given what you know about them, and none at all when nothing qualifies: zero is a good answer. Leave out anything the notes say they already know or have shown no interest in.`,
     `For each, copy the passage exactly as it appears in your previous message: a short phrase of at most ${GUIDANCE_QUOTE_WORDS} words, the words that carry the idea, never a whole sentence and never more than one, within one paragraph, list item or table cell. Write the question the user would ask when exploring it, in their voice and in a few words.`,
-    'On a canvas, exploring a passage opens a new card beside the answer, and the card\'s size sets how long its answer is. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
+    'On a canvas, exploring a passage opens a new card beside the answer, and the card\'s size sets how long its answer is. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case; when the request says where a card on each side would land, prefer one that lands close. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
     'Reply with only a JSON array, no other text, in this form: [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"}]. Reply [] when nothing qualifies.',
     ...(autoLoaded.length > 0
       ? [
@@ -256,6 +256,36 @@ export function buildCanvasFitNote(words: number): string {
     'Write close to that length: use the space, and do not run past it.',
     'This replaces any other instruction about length. Do not mention the rectangle.'
   ].join(' ')
+}
+
+/**
+ * Where a card beside this one would land now, per side, so the model can pick a side whose
+ * card stays near (T57). `drop` is how far the card was pushed down past cards already there.
+ */
+export function buildCanvasSpawnNote(
+  card: { w: number; h: number },
+  distances: ReadonlyArray<{ side: 'left' | 'right' | 'below'; gap: number; drop: number }>
+): string {
+  const roles = { right: 'deeper', left: 'background', below: 'example or visual' } as const
+  const lines = distances.map(({ side, gap, drop }) => {
+    if (side === 'below') {
+      return `- below (${roles[side]}): ${gap} px under this card${drop > 0 ? ', pushed down past cards already there' : ''}`
+    }
+    const height =
+      drop > 0
+        ? ` (about ${Math.max(1, Math.round(drop / Math.max(card.h, 1)))}× this card's height)`
+        : ''
+    const where =
+      drop > 0
+        ? `its top ${drop} px lower than this card's top${height}, past cards already there`
+        : "level with this card's top"
+    return `- ${side} (${roles[side]}): ${gap} px to the ${side}, ${where}`
+  })
+  return [
+    `If a card is added beside this one (this card is ${Math.round(card.w)} × ${Math.round(card.h)} px), it would land here right now:`,
+    ...lines,
+    'Prefer a side whose card lands close, so it stays next to what it is about, unless the role clearly belongs elsewhere. Do not mention this.'
+  ].join('\n')
 }
 
 export interface CanvasSourceExcerpt {
@@ -394,8 +424,10 @@ export const CANVAS_TOOL_FIELDS = {
  */
 export function buildCanvasToolInstructions(explore: boolean): string {
   return [
-    'Your answer appears in a card on an infinite canvas, and you can add cards beside it with the canvas tools. Your own answer is text: never draw a diagram block in it; put every visual in a card instead.',
-    `Use canvas_add_visual when seeing it helps the user learn: a graph when a function or rate is involved (with a slider when the effect of a quantity is the point), a chart for quantities, a trace for a procedure or a table of values, a network for how several things relate, a diagram for a process, cycle, timeline, structure, comparison or classification. At most ${CANVAS_SPAWN_LIMITS.visual} per answer; usually zero or one.`,
+    'Your answer appears in a card on an infinite canvas, and you can add cards beside it with the canvas tools.',
+    'A small visual that belongs inside the explanation, read between two of your sentences (a quick graph, a short trace, a small diagram), may go right in your answer as a visual block. It takes the room of about 60 words of the length you were given, so write that much less around it. At most one per answer, and only when it says more than a sentence would.',
+    'Put a visual in its own card with canvas_add_visual instead when it is large, needs room to explore (sliders, several steps), or stands on its own beside the answer.',
+    `Use a visual, in either place, when seeing it helps the user learn: a graph when a function or rate is involved (with a slider when the effect of a quantity is the point), a chart for quantities, a trace for a procedure or a table of values, a network for how several things relate, a diagram for a process, cycle, timeline, structure, comparison or classification. At most ${CANVAS_SPAWN_LIMITS.visual} visual cards per answer; usually zero or one visual in all.`,
     ...(explore
       ? [
           `Use canvas_add_explore when something deserves more than your space allows, or a concept the user likely does not know would stop them understanding: name it briefly in your answer and give it its own card instead of cramming it in. At most ${CANVAS_SPAWN_LIMITS.explore} per answer; add none when the answer is complete as it is. Give each a role: background, deeper or example; the canvas places it by its role and tidies your cards once they are all answered.`

@@ -139,9 +139,12 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   at rest because every card inherits it. A `glideTo` eases by CSS instead, so the surface transitions
   its dots (`is-animating`) with the same timing as the world, or they would jump ahead of the cards.
 - **A canvas answer can add cards beside itself.** A canvas card's `chat-send` carries
-  `canvas: { explore }`, and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
+  `canvas: { explore }` (on a host with `canvasTools`, its newest user message also says where a
+  card on each side would land right now, `withSpawnDistances`, as the guidance pass's request does
+  for its side choice, T57), and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
   to the memory tools (`withCanvasTools`, more steps, limits in `CANVAS_SPAWN_LIMITS`), with
-  `buildCanvasToolInstructions`: the answer stays text, and visuals go in cards. The tools only
+  `buildCanvasToolInstructions`: a small visual may sit inside the answer as a visual block (at
+  most one, counted as about 60 words of its length; T47), and larger ones go in cards. The tools only
   report: each call sends `chat-card` to the asking window, and `useCanvas` builds the card. A visual
   card is a finished message card (the title as its question, the model's markdown as its answer); an
   exploration waits until its answer completes (dropped if stopped or failed), then is asked as a
@@ -166,17 +169,19 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   and gaps use up more of a wide card, and `bodyCharWidth` (`ui/lib/char-width.ts`) measures the font. `withCanvasFit` appends the size to the newest
   user message at request time only, so turns never store it, and the note overrides the system
   prompt's default length and expand's four-sentence limit.
-- **A drag moves what was chosen; touching cards are joined when resizing or with Shift.** A plain drag
-  or nudge moves only the selection. Shift+drag moves everything
-  joined by a shared side (`movingCardIds`), and align, tidy and duplicate still treat joined cards as one
-  block. Since Shift also adds to a selection, a Shift press only toggles once it is let go without
+- **A drag moves what was chosen; touching cards are joined when resizing.** A plain drag
+  or nudge moves only the selection. Shift+drag moves the card with all its descendants
+  (`cascadeCardIds`: continuations and expansions, wherever they stand), but not a card that only
+  touches it (T54); align, tidy and duplicate still treat cards joined by a shared side
+  (`movingCardIds`) as one block. Since Shift also adds to a selection, a Shift press only toggles once it is let go without
   travelling (`shiftPress`). Resizing (`resizeCard`) carries the cards beyond the moved edge both
   ways, plus anything joined only through them (`edgeFollowers`); a card also joined by another route
   keeps its place. Joined cards never land on each other: a resize pushes one it reaches, and shrinking
   stops where a follower can come back no further. Anything not joined stays where it is, so the card
   may end up over it. Every resize, by the handle, by key or by fitting (`from: 'free'`), moves on
-  each axis the side with nothing joined to it, so what is joined stays put, and the right or bottom
-  when both sides are joined or both free (`resizesFromNear` mirrors the rectangles and resizes the far
+  each axis the side with nothing joined to it, so what is joined stays put; when both sides are
+  joined, the side joined to the card's parent stays and the other moves (T56); and the right or
+  bottom when both are free, or both joined with no parent on either (`resizesFromNear` mirrors the rectangles and resizes the far
   edge). The handle sits on that corner (`resizeCorner`, `data-corner`), as a draft's sits on the
   corner away from its parent. Collapsing still keeps the title in place.
 - **Cards may overlap wherever the user puts them; nothing automatic covers one.** Drawing, dragging,

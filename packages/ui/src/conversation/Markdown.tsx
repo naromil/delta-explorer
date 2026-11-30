@@ -429,7 +429,11 @@ function Markdown({
   )
   const hover =
     shownMarks.length > 0
-      ? { onMouseOver: guidance.onMouseOver, onMouseLeave: guidance.onMouseLeave }
+      ? {
+          onMouseOver: guidance.onMouseOver,
+          onMouseLeave: guidance.onMouseLeave,
+          onClick: guidance.onClick
+        }
       : {}
 
   return (

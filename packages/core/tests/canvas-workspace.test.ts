@@ -178,6 +178,22 @@ describe('what a selection carries when dragged', () => {
     expect([...moving.cards].sort()).toEqual(['child', 'grandchild', 'pulled', 'touching'].sort())
   })
 
+  it('with Shift brings every descendant, near or far, but not a card that only touches it (T54)', () => {
+    const cards = [
+      message('parent', 1, rect(0, 0)),
+      message('chosen', 3, rect(100, 0), 'parent'),
+      message('child', 5, rect(200, 0), 'chosen'),
+      message('farChild', 7, rect(900, 900), 'chosen'),
+      message('grandchild', 9, rect(1000, 900), 'farChild'),
+      expansion('term', 'chosen', rect(100, 100), 11),
+      message('neighbour', 13, rect(100, -100))
+    ]
+    const moving = movingForSelection({ cards, frames: [] }, new Set(['chosen']), 'descendants')
+    expect([...moving.cards].sort()).toEqual(
+      ['chosen', 'child', 'farChild', 'grandchild', 'term'].sort()
+    )
+  })
+
   it('leaves a child joined to its parent only through a third card', () => {
     const cards = [
       message('pulled', 1, rect(0, 0)),

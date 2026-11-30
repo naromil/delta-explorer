@@ -1350,6 +1350,12 @@
   background: var(--guidance-hover-bg);
 }
 
+/* A conflict has its own colour, a dark green, so the two kinds read apart at a glance (T49). */
+.md-guidance[data-guidance-kind='conflict'] {
+  --guidance-line: var(--guidance-conflict-line, rgba(70, 150, 100, 0.95));
+  --guidance-hover-bg: var(--guidance-conflict-hover-bg, rgba(70, 150, 100, 0.12));
+}
+
 .md-guidance.is-leaving {
   border-color: transparent;
 }
@@ -1360,12 +1366,14 @@
   }
 }
 
+/* Under a hovered mark: the question Expand would ask, then the kind and the two actions. */
 .guidance-bar {
   position: fixed;
   z-index: var(--z-menu);
-  display: inline-flex;
-  align-items: center;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
+  max-width: 320px;
   padding: 3px;
   background: var(--surface-3);
   border: 1px solid var(--border-strong);
@@ -1397,9 +1405,39 @@
   }
 }
 
+.guidance-bar-question {
+  margin: 0;
+  padding: 4px 7px 2px;
+  color: var(--text-1);
+  overflow-wrap: anywhere;
+}
+
+.guidance-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
 .guidance-bar-kind {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-inline-end: auto;
   padding: 3px 6px 3px 7px;
   color: var(--text-3);
+}
+
+/* The kind's colour, as on the mark itself. */
+.guidance-bar-kind::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--guidance-line);
+}
+
+.guidance-bar[data-kind='conflict'] .guidance-bar-kind::before {
+  background: var(--guidance-conflict-line, rgba(70, 150, 100, 0.95));
 }
 
 .guidance-bar-button {

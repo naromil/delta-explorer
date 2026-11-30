@@ -11,6 +11,10 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
     keys: ['Ctrl/Cmd', 'Shift', 'E'],
     action: 'Expand on… — ask a question about the selection'
   },
+  {
+    keys: ['Ctrl/Cmd', 'Click'],
+    action: 'Silence a guidance mark (a dashed outline in an answer)'
+  },
   { keys: ['↑'], action: 'Edit your last message (in an empty chat composer)' },
   { keys: ['Esc'], action: 'Stop a response while it is generating' }
 ]

@@ -596,15 +596,20 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
   the auto-loaded notes (so it leaves out what the user knows or silenced) for at most
   `GUIDANCE_MARK_LIMIT` (2, meant to grow) passages, each a _gray area_ (where the material stops) or
-  a _conflict_ (where it pushes against what the reader likely thinks), quoted, with the question an
+  a _conflict_ (where it pushes against what the reader likely thinks), quoted (a short phrase: `GUIDANCE_QUOTE_WORDS`, longer replies dropped), with the question an
   expansion would ask. `placeGuidanceMarks` finds each quote and keeps it only on a range an expansion
   could take (`guidanceAnchor`: `anchoredRange`), clear of expansions and other marks, and only if the
   answer is still the same text; an answer is marked once (`marks` set, even empty, is never asked
   again). `GuidanceMark`s live on `Turn.marks` / `ExpansionNode.marks` like highlights (repaired by
   `soundTurnMarks`, dropped with a regenerated expansion's answer). `Markdown` draws open marks as
-  `.md-guidance` (dashed warning outline) only when given `onGuidance`; `useGuidanceHover` shows the
-  Expand / Silence bar in a portal (React bubbles portal events through the answer and its card, so
-  the answer ignores mouse movement outside its own text and the bar stops its presses and clicks).
+  `.md-guidance` only when given `onGuidance`, and not under an expansion on the same words: a dashed
+  line (amber for a gray area, dark green for a conflict) over the mark's pieces, closed only at its
+  first and last piece (`md-guidance-first` / `-last`, set by `prepareMarkdownTree`), so a mark across
+  emphasis reads as one passage. `useGuidanceHover` lights every piece of the hovered mark and shows a
+  bar in a portal with the mark's question, Expand, and Silence as the default; Ctrl/Cmd + click on a
+  mark silences it at once (and stops, so the canvas does not select the card). React bubbles portal
+  events through the answer and its card, so the answer ignores mouse movement outside its own text
+  and the bar stops its presses and clicks.
   Expand opens an ordinary expansion with the mark's question and marks it `expanded`. On the canvas
   there is no drawing step: the guidance pass also names each mark's `side` (left, right, below) and
   `size` (small, medium, large), and `guidanceCardRect` (`shared/canvas-spawn.ts`) places the card

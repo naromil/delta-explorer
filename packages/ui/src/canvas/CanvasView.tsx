@@ -986,7 +986,7 @@ function CanvasBoard({
       const items = { cards: cardsRef.current, frames: framesRef.current }
       const additive = e.ctrlKey || e.metaKey
       const shiftPress = e.shiftKey && !additive
-      const carrying = e.altKey ? 'pulled' : e.shiftKey ? 'joined' : 'detached'
+      const carrying = e.altKey ? 'pulled' : e.shiftKey ? 'descendants' : 'detached'
       let chosen = selectedRef.current
       if (additive) {
         const next = new Set(chosen)

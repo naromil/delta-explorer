@@ -350,6 +350,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               <button
                 type="button"
                 className="canvas-icon-btn"
+                data-drop="1"
                 aria-label={
                   card.kind === 'expansion' ? 'Back to the term (B)' : 'Previous card (B)'
                 }
@@ -379,6 +380,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             {pageUrl ? (
               <a
                 className="canvas-icon-btn"
+                data-drop="1"
                 href={pageUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -396,6 +398,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               <button
                 type="button"
                 className="canvas-icon-btn"
+                data-drop="4"
                 aria-label={copied ? 'Copied' : copyLabel}
                 title={copied ? 'Copied' : copyLabel}
                 onClick={() => void handleCopy()}
@@ -416,6 +419,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               <button
                 type="button"
                 className="canvas-icon-btn"
+                data-drop="2"
                 aria-label="Edit and resend (E)"
                 title="Edit and resend (E)"
                 onClick={() => setEditing(true)}
@@ -430,6 +434,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               <button
                 type="button"
                 className="canvas-icon-btn"
+                data-drop="2"
                 title="Ask something else about this; this answer stays"
                 onClick={(e) => {
                   const box = e.currentTarget.getBoundingClientRect()
@@ -443,6 +448,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               <button
                 type="button"
                 className="canvas-icon-btn"
+                data-drop="3"
                 aria-label="Regenerate at this size"
                 title="Regenerate at this size"
                 onClick={() => onRegenerate(card.id)}
