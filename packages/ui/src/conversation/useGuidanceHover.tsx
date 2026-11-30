@@ -57,8 +57,11 @@ export function useGuidanceHover(
   onMouseOver: (e: React.MouseEvent<HTMLElement>) => void
   onMouseLeave: () => void
   onClick: (e: React.MouseEvent<HTMLElement>) => void
+  /** Starts of marks fading out after Silence; `Markdown` renders them `is-leaving`. */
+  leavingStarts: number[]
   bar: React.ReactNode
 } {
+  const [leavingStarts, setLeavingStarts] = useState<number[]>([])
   const [hovered, setHoveredState] = useState<Hovered | null>(null)
   /** The bar that was just hidden, kept for its fade-out. */
   const [leaving, setLeaving] = useState<Hovered | null>(null)
@@ -166,12 +169,14 @@ export function useGuidanceHover(
   const actOn = (mark: GuidanceMark, action: GuidanceAction): void => {
     if (!onGuidance) return
     setHovered(null)
-    const root = rootRef.current
-    if (action === 'silence' && root) {
-      for (const piece of markElements(root, guidanceKey(scope, mark.start))) {
-        piece.classList.add('is-leaving')
-      }
-      window.setTimeout(() => onGuidance(mark, action), LEAVE_MS)
+    // Through React, not `classList`: once the mark is gone, React reuses its spans for the
+    // next mark, and a class it did not set would hide that mark's outline too.
+    if (action === 'silence') {
+      setLeavingStarts((starts) => [...starts, mark.start])
+      window.setTimeout(() => {
+        setLeavingStarts((starts) => starts.filter((start) => start !== mark.start))
+        onGuidance(mark, action)
+      }, LEAVE_MS)
       return
     }
     onGuidance(mark, action)
@@ -249,5 +254,5 @@ export function useGuidanceHover(
         )
       : null
 
-  return { onMouseOver, onMouseLeave: scheduleHide, onClick, bar }
+  return { onMouseOver, onMouseLeave: scheduleHide, onClick, leavingStarts, bar }
 }

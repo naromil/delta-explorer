@@ -241,18 +241,19 @@ function mathElement(tex: string, display: boolean, atom: Record<string, number>
   }
 }
 
-function guidanceClasses(node: MarkdownNode): string[] {
+function guidanceClasses(node: MarkdownNode, leaving: number[]): string[] {
   const guidance = node.guidance
   if (!guidance) return []
   return [
     'md-guidance',
     ...(guidance.first ? ['md-guidance-first'] : []),
-    ...(guidance.last ? ['md-guidance-last'] : [])
+    ...(guidance.last ? ['md-guidance-last'] : []),
+    ...(leaving.includes(guidance.start) ? ['is-leaving'] : [])
   ]
 }
 
-function sourcedClasses(node: MarkdownNode): string[] {
-  return [...(node.highlighted ? ['md-highlight'] : []), ...guidanceClasses(node)]
+function sourcedClasses(node: MarkdownNode, leaving: number[]): string[] {
+  return [...(node.highlighted ? ['md-highlight'] : []), ...guidanceClasses(node, leaving)]
 }
 
 function guidanceProperties(node: MarkdownNode, guidanceScope: string): Record<string, string> {
@@ -264,10 +265,15 @@ function guidanceProperties(node: MarkdownNode, guidanceScope: string): Record<s
     : {}
 }
 
-function createHandlers(source: string, anchored: boolean, guidanceScope: string): Handlers {
+function createHandlers(
+  source: string,
+  anchored: boolean,
+  guidanceScope: string,
+  leaving: number[]
+): Handlers {
   return {
     [SOURCED_TEXT]: (_state, node: MarkdownNode) => {
-      const className = sourcedClasses(node)
+      const className = sourcedClasses(node, leaving)
       return {
         type: 'element',
         tagName: 'span',
@@ -331,7 +337,10 @@ function createHandlers(source: string, anchored: boolean, guidanceScope: string
         properties: {
           ...(anchored && typeof offset === 'number' ? { 'data-src': offset + ticks } : {}),
           ...(node.guidance
-            ? { className: guidanceClasses(node), ...guidanceProperties(node, guidanceScope) }
+            ? {
+                className: guidanceClasses(node, leaving),
+                ...guidanceProperties(node, guidanceScope)
+              }
             : {})
         },
         children: [{ type: 'text', value: node.value ?? '' }]
@@ -346,12 +355,13 @@ function renderMarkdown(
   highlights: TextHighlight[] | undefined,
   marks: GuidanceMark[],
   guidanceScope: string,
+  leaving: number[],
   inline: boolean,
   anchored: boolean
 ): React.ReactNode {
   const tree = prepareMarkdownTree(source, expansions, highlights, marks)
   const hast = toHast(tree as unknown as MdastRoot, {
-    handlers: createHandlers(source, anchored, guidanceScope)
+    handlers: createHandlers(source, anchored, guidanceScope, leaving)
   }) as HastRoot
   const components = inline ? INLINE_COMPONENTS : BLOCK_COMPONENTS
   return toJsxRuntime(hast, {
@@ -424,8 +434,26 @@ function Markdown({
 
   const body = useMemo(
     () =>
-      renderMarkdown(source, expansions, highlights, shownMarks, guidanceScope, inline, anchored),
-    [source, expansions, highlights, shownMarks, guidanceScope, inline, anchored]
+      renderMarkdown(
+        source,
+        expansions,
+        highlights,
+        shownMarks,
+        guidanceScope,
+        guidance.leavingStarts,
+        inline,
+        anchored
+      ),
+    [
+      source,
+      expansions,
+      highlights,
+      shownMarks,
+      guidanceScope,
+      guidance.leavingStarts,
+      inline,
+      anchored
+    ]
   )
   const hover =
     shownMarks.length > 0
