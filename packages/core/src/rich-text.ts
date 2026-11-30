@@ -735,7 +735,10 @@ function replaceChildren(
       return { ...node, children }
     }
     const nested = replaceChildren(node.children, id, children)
-    return nested === node.children ? node : { ...node, children: nested }
+    if (nested === node.children) return node
+    // Found further down: without this the deeper match was dropped on the way back up.
+    matched = true
+    return { ...node, children: nested }
   })
   return matched ? next : nodes
 }

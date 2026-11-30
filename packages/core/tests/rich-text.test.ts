@@ -217,6 +217,23 @@ describe('insertExpansionInTurns', () => {
     })
   })
 
+  it('inserts into the answer of an expansion nested two levels down', () => {
+    let turns = [turn({ id: 1, content: 'alpha beta', expansions: [] })]
+    const first = insertExpansionInTurns(turns, 1, { start: 0, end: 5 }, 1)
+    if (!first.ok) throw new Error('expected insertion')
+    turns = updateExpansion(first.turns, 1, { answer: 'beta gamma', status: 'done' })
+    const second = insertExpansionInTurns(turns, 1, { start: 5, end: 10, parentExpansionId: 1 }, 2)
+    if (!second.ok) throw new Error('expected insertion')
+    turns = updateExpansion(second.turns, 2, { answer: 'delta epsilon', status: 'done' })
+
+    const third = insertExpansionInTurns(turns, 1, { start: 6, end: 13, parentExpansionId: 2 }, 3)
+    if (!third.ok) throw new Error('expected insertion')
+    const middle = third.turns[0].expansions[0].children[0]
+    expect(middle.children).toHaveLength(1)
+    expect(middle.children[0]).toMatchObject({ id: 3, originalText: 'epsilon' })
+    expect(findExpansionInTurns(third.turns, 3)?.parent?.id).toBe(2)
+  })
+
   it('reports a missing turn or parent', () => {
     const turns = [turn({ id: 1, content: 'alpha' })]
     expect(insertExpansionInTurns(turns, 99, { start: 0, end: 5 }, 2)).toEqual({
