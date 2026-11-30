@@ -1,3 +1,5 @@
+import { FULL_WIDTH_SENTENCE_END, readerWordCount } from './words'
+
 /* ---- System Prompts ---- */
 
 /** One assistant, whichever window the user reaches it from. */
@@ -442,8 +444,8 @@ const TERM_MAX_LENGTH = 60
 export function isTermSelection(selection: string): boolean {
   const text = selection.trim()
   if (text.length > TERM_MAX_LENGTH || text.includes('\n') || text.includes('```')) return false
-  if (/[.!?;:](\s|$)/.test(text)) return false
-  return text.split(/\s+/).length <= TERM_MAX_WORDS
+  if (/[.!?;:](\s|$)/.test(text) || FULL_WIDTH_SENTENCE_END.test(text)) return false
+  return readerWordCount(text) <= TERM_MAX_WORDS
 }
 
 export function buildExpandUserInstruction(selection: string): string {

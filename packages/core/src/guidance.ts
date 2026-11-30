@@ -18,6 +18,7 @@ import type {
 } from './rich-text'
 import { flattenMarkdown, validateInsertion } from './rich-text'
 import { GUIDANCE_QUOTE_WORDS_ACCEPTED } from './prompts'
+import { readerWordCount } from './words'
 
 export const GUIDANCE_KINDS: readonly GuidanceKind[] = ['gray-area', 'conflict']
 const GUIDANCE_STATUSES: readonly GuidanceStatus[] = ['open', 'expanded', 'silenced']
@@ -90,12 +91,9 @@ export function parseGuidanceReply(reply: string): GuidanceProposal[] {
   return proposals
 }
 
-/** Words in a quoted passage as the reader sees it, markup left out. */
+/** Words in a quoted passage as the reader sees it, markup left out (CJK: see `words.ts`). */
 export function quoteWordCount(quote: string): number {
-  return quote
-    .replace(/[*_`~#>]/g, ' ')
-    .split(/\s+/)
-    .filter((word) => /[\p{L}\p{N}]/u.test(word)).length
+  return readerWordCount(quote.replace(/[*_`~#>]/g, ' '))
 }
 
 function escapeRegExp(text: string): string {
