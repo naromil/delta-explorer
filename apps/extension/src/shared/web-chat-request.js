@@ -8,12 +8,10 @@
 
 import {
   DEFAULT_MESSAGE_SIZE,
-  estimateWords,
   rectClearOf,
   rectsOverlap,
   turnOwnerCard,
   withCanvasContext,
-  withCanvasFit,
   withCanvasSources
 } from './canvas.js';
 import { requestContext } from '@delta/core/canvas-context';
@@ -61,13 +59,13 @@ function replyRef(webChat, card, exchange) {
 }
 
 /** The single message of a request, with the canvas notes the user's own model would get too. */
-function withCanvasNotes(content, sources, context, words) {
-  const messages = withCanvasFit(withCanvasContext(withCanvasSources([{ role: 'user', content }], sources), context), words);
+function withCanvasNotes(content, sources, context) {
+  const messages = withCanvasContext(withCanvasSources([{ role: 'user', content }], sources), context);
   return messages[0].content;
 }
 
-/** The question a message card asks the web chat; `charWidth` is the body font's average width. */
-export function webChatMessagePrompt(cards, links, turns, webChat, card, charWidth) {
+/** The question a message card asks the web chat. */
+export function webChatMessagePrompt(cards, links, turns, webChat, card) {
   const question = turnText(turns, card.userTurnId);
   const parent = card.parentId === undefined ? undefined : cards.find((item) => item.id === card.parentId);
   const exchange = parent ? exchangeOf(cards, turns, parent) : null;
@@ -82,15 +80,14 @@ export function webChatMessagePrompt(cards, links, turns, webChat, card, charWid
   }
   const sources = sourceExcerpts(cards, turns, card.sources || []);
   const context = requestContext(cards, links, turns, card.id, card.sources || []);
-  const words = estimateWords(card.rect, flattenMarkdown(question).length, charWidth);
-  return withCanvasNotes(content, sources, context, words);
+  return withCanvasNotes(content, sources, context);
 }
 
 /**
- * The question an expansion of `target` in `turn` asks the web chat, sized for `rect`; null
+ * The question an expansion of `target` in `turn` asks the web chat; null
  * when the card holding the turn is gone or the range no longer fits its text.
  */
-export function webChatExpansionPrompt(cards, links, turns, webChat, turn, target, prompt, rect, caption, charWidth) {
+export function webChatExpansionPrompt(cards, links, turns, webChat, turn, target, prompt) {
   const owner = turnOwnerCard(cards, turn.id);
   if (!owner) return null;
   const input = expansionMessageInput(turn, target.parentExpansionId, target);
@@ -102,7 +99,7 @@ export function webChatExpansionPrompt(cards, links, turns, webChat, turn, targe
   if (!exchange) return null;
   const content = buildWebChatExpand(replyRef(webChat, host, exchange), input.selection, prompt, isTermSelection(input.selection));
   const context = requestContext(cards, links, turns, owner.id);
-  return withCanvasNotes(content, [], context, estimateWords(rect, flattenMarkdown(caption || '').length, charWidth));
+  return withCanvasNotes(content, [], context);
 }
 
 /** The newest card still holding one of the chat's exchanges. */

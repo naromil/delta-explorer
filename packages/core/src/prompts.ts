@@ -177,7 +177,7 @@ export function buildGuidanceInstruction(limit: number, autoLoaded: AutoLoadedMe
     'Point toward the material and its authors, not toward your own views: do not invent a disagreement, and never treat a generic opinion as the conflict. Respect the source; you are only the medium.',
     `Choose at most ${limit}, only ones of real interest to this user given what you know about them, and none at all when nothing qualifies: zero is a good answer. Leave out anything the notes say they already know or have shown no interest in.`,
     `For each, copy the passage exactly as it appears in your previous message: a short phrase of at most ${GUIDANCE_QUOTE_WORDS} words, the words that carry the idea, never a whole sentence and never more than one, within one paragraph, list item or table cell. Write the question the user would ask when exploring it, in their voice and in a few words.`,
-    'On a canvas, exploring a passage opens a new card beside the answer, and the card\'s size sets how long its answer is. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case; when the request says where a card on each side would land, prefer one that lands close. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
+    'On a canvas, exploring a passage opens a new card beside the answer, and the size is the room it opens with; it grows when its answer needs more. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case; when the request says where a card on each side would land, prefer one that lands close. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
     'Reply with only a JSON array, no other text, in this form: [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"}]. Reply [] when nothing qualifies.',
     ...(autoLoaded.length > 0
       ? [
@@ -248,15 +248,6 @@ export function buildPageContextMessage(context: string, page?: PageSource): str
 }
 
 /* ---- Canvas ---- */
-
-/** A canvas answer fills a rectangle the user drew, so its size replaces every other length rule. */
-export function buildCanvasFitNote(words: number): string {
-  return [
-    `Your answer appears inside a fixed rectangle that holds about ${words} words (about ${words * 3} characters in Chinese, Japanese or Korean).`,
-    'Write close to that length: use the space, and do not run past it.',
-    'This replaces any other instruction about length. Do not mention the rectangle.'
-  ].join(' ')
-}
 
 /**
  * Where a card beside this one would land now, per side, so the model can pick a side whose
@@ -425,12 +416,12 @@ export const CANVAS_TOOL_FIELDS = {
 export function buildCanvasToolInstructions(explore: boolean): string {
   return [
     'Your answer appears in a card on an infinite canvas, and you can add cards beside it with the canvas tools.',
-    'A small visual that belongs inside the explanation, read between two of your sentences (a quick graph, a short trace, a small diagram), may go right in your answer as a visual block. It takes the room of about 60 words of the length you were given, so write that much less around it. At most one per answer, and only when it says more than a sentence would.',
+    'A small visual that belongs inside the explanation, read between two of your sentences (a quick graph, a short trace, a small diagram), may go right in your answer as a visual block. At most one per answer, and only when it says more than a sentence would.',
     'Put a visual in its own card with canvas_add_visual instead when it is large, needs room to explore (sliders, several steps), or stands on its own beside the answer.',
     `Use a visual, in either place, when seeing it helps the user learn: a graph when a function or rate is involved (with a slider when the effect of a quantity is the point), a chart for quantities, a trace for a procedure or a table of values, a network for how several things relate, a diagram for a process, cycle, timeline, structure, comparison or classification. At most ${CANVAS_SPAWN_LIMITS.visual} visual cards per answer; usually zero or one visual in all.`,
     ...(explore
       ? [
-          `Use canvas_add_explore when something deserves more than your space allows, or a concept the user likely does not know would stop them understanding: name it briefly in your answer and give it its own card instead of cramming it in. At most ${CANVAS_SPAWN_LIMITS.explore} per answer; add none when the answer is complete as it is. Give each a role: background, deeper or example; the canvas places it by its role and tidies your cards once they are all answered.`
+          `Use canvas_add_explore when something deserves its own space, or a concept the user likely does not know would stop them understanding: name it briefly in your answer and give it its own card instead of cramming it in. At most ${CANVAS_SPAWN_LIMITS.explore} per answer; add none when the answer is complete as it is. Give each a role: background, deeper or example; the canvas places it by its role and tidies your cards once they are all answered.`
         ]
       : []),
     'Call the tools before or while writing your answer, and refer to the cards naturally ("see the graph beside this") rather than describing the tool.',
@@ -452,14 +443,12 @@ export function buildPageCanvasContextMessage(context: string, page?: PageSource
 /* ---- Expand Instructions ---- */
 
 const EXPAND_SHARED_CONSTRAINTS = [
-  'Do NOT repeat the word itself or re-state the sentence it appears in.',
-  'Keep it concise (less than 4 sentences), but provide enough detail to explain clearly.'
+  'Do NOT repeat the word itself or re-state the sentence it appears in.'
 ]
 
 const EXPAND_DEFINE_CONSTRAINTS = [
   'Do NOT use phrases like "refers to" or "is" that introduce the word.',
   'Output just the definition — a bare phrase or noun phrase.',
-  'Keep it concise (less than 4 sentences), but provide enough detail to explain clearly.',
   'Example good output for "HKUMed": Li Ka Shing Faculty of Medicine at the University of Hong Kong',
   'Example bad output: "HKUMed" refers to the Li Ka Shing Faculty of Medicine...'
 ]

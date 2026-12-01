@@ -1,8 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CanvasLinkContext, CanvasRect, CanvasSide } from '@delta/core/canvas'
-import { draftGrowth, estimateWords } from '@delta/core/canvas'
+import type { CanvasAxes, CanvasLinkContext, CanvasRect, CanvasSide } from '@delta/core/canvas'
+import { draftGrowth } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
-import { bodyCharWidth } from '../lib/char-width'
 import { cornerName } from './board-helpers'
 
 export interface CanvasDraftSession {
@@ -24,6 +23,8 @@ interface CanvasDraftProps {
   rect: CanvasRect
   /** The parent it is kept against, which decides the corner that resizes it. */
   side: CanvasSide | undefined
+  /** Dimensions the answer may still choose; none once the user has sized it. */
+  unfixed: CanvasAxes | undefined
   /** It, or the card it is kept against, is following the pointer, so it must not ease after it. */
   held: boolean
   /** Cards this rectangle could continue, newest first; empty means a new session. */
@@ -110,6 +111,7 @@ function ContextChip({
 function CanvasDraft({
   rect,
   side,
+  unfixed,
   held,
   sessions,
   parentId,
@@ -203,9 +205,15 @@ function CanvasDraft({
               </select>
             </label>
           )}
-          <span title="How long the answer will be. Drag the corner or press Alt+arrows to change it.">
-            ≈ {estimateWords(rect, trimmed.length, bodyCharWidth())} words
-          </span>
+          {unfixed?.w || unfixed?.h ? (
+            <span title="The card grows to show the whole answer. Drag the corner or press Alt+arrows to choose its size yourself.">
+              Grows to fit
+            </span>
+          ) : (
+            <span title="You chose this size, so a longer answer scrolls inside it.">
+              Fixed size
+            </span>
+          )}
         </div>
         <textarea
           ref={inputRef}

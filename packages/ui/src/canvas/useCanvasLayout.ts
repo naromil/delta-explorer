@@ -12,7 +12,13 @@ import type {
   CanvasRect,
   CanvasViewport
 } from '@delta/core/canvas'
-import { QUOTE_TEXT_LIMIT, raisedStack, setCardCollapsed, withoutField } from '@delta/core/canvas'
+import {
+  QUOTE_TEXT_LIMIT,
+  raisedStack,
+  setCardCollapsed,
+  withUserMoves,
+  withoutField
+} from '@delta/core/canvas'
 import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
 import { duplicateSelection } from '@delta/core/canvas-arrange'
 import { allocateTurnId } from './canvas-state'
@@ -97,7 +103,12 @@ export function useCanvasLayout({
     (label: string, cards: CanvasCardUpdate[], frames: CanvasFrameUpdate[] = []): void => {
       const rects = new Map(frames.map((frame) => [frame.id, frame.rect]))
       recorded(label, () => {
-        updateCards(cards)
+        // A size the user changes is theirs, so the answer no longer chooses it.
+        updateDoc((prev) => ({
+          ...prev,
+          layout: { ...prev.layout, cards: withUserMoves(prev.layout.cards, cards) }
+        }))
+        requestSave(false)
         if (rects.size === 0) return
         updateDoc((prev) => ({
           ...prev,
@@ -112,7 +123,7 @@ export function useCanvasLayout({
       })
       raiseCards(cards.map((card) => card.id))
     },
-    [raiseCards, recorded, updateCards, updateDoc]
+    [raiseCards, recorded, requestSave, updateDoc]
   )
 
   /** A change to the layout alone: never a change of content, so recents keep their order. */

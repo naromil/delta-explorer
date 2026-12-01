@@ -14,7 +14,7 @@ import {
   COLLAPSED_CARD_HEIGHT,
   connectorGeometry,
   continuationCandidates,
-  fitCardHeight,
+  fitCardToAnswer,
   normalizeCanvasLayout,
   openCardSize,
   rectsOverlap,
@@ -258,7 +258,7 @@ describe('notes', () => {
   })
 
   it('keep the size they were given when an answer finishes', () => {
-    expect(fitCardHeight([note('n', rect(0, 0))], 'n', 900)).toEqual([])
+    expect(fitCardToAnswer([note('n', rect(0, 0))], 'n', () => 900)).toEqual([])
   })
 })
 
@@ -339,8 +339,12 @@ describe('collapsing', () => {
   })
 
   it('does not fit the height of a collapsed card to an answer it cannot show', () => {
-    const closed = setCardCollapsed([message('a', 1, rect(0, 0, 100, 300))], 'a', true)
-    expect(fitCardHeight(closed, 'a', 900)).toEqual([])
+    const card = {
+      ...message('a', 1, rect(0, 0, 100, 300)),
+      unfixed: { w: true, h: true }
+    } as const
+    const closed = setCardCollapsed([card], 'a', true)
+    expect(fitCardToAnswer(closed, 'a', () => 900)).toEqual([])
   })
 })
 

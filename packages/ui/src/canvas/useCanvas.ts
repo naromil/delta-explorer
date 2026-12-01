@@ -8,6 +8,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
+  CanvasAxes,
   CanvasCard,
   CanvasLink,
   CanvasMessageCard,
@@ -17,9 +18,11 @@ import type {
 import {
   DEFAULT_PAGE_SIZE,
   cascadeCardIds,
-  fitCardHeight,
+  BOTH_AXES,
+  fitCardToAnswer,
   normalizeCanvasLayout,
-  withoutField
+  withoutField,
+  withSizeFixed
 } from '@delta/core/canvas'
 import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
 import type { CanvasPatch, CanvasPatchDirection } from '@delta/core/canvas-history'
@@ -59,7 +62,6 @@ import { isAnchoredRange } from '../lib/markdown'
 import { guidanceAnchor, guidanceTarget } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
-import { bodyCharWidth } from '../lib/char-width'
 import { useUiHost } from '../host'
 import type { ExportResult, StreamListener } from '../host'
 import type { ActivityLabels, ToolActivity } from '../lib/tool-activity'
@@ -363,7 +365,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         return
       }
       const { turns, layout } = docRef.current
-      const messages = messageCardRequest(layout.cards, layout.links, turns, card, bodyCharWidth())
+      const messages = messageCardRequest(layout.cards, layout.links, turns, card)
       // Exploration cards go beside it, so the model hears how far each side would place one.
       startSend(
         card,
@@ -391,25 +393,9 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
   )
 
   const expansionMessages = useCallback(
-    (
-      turn: Turn,
-      target: ExpansionTarget,
-      prompt: string | undefined,
-      rect: CanvasRect,
-      caption: string
-    ): ProviderMessage[] | null => {
+    (turn: Turn, target: ExpansionTarget, prompt: string | undefined): ProviderMessage[] | null => {
       const { turns, layout } = docRef.current
-      return expansionCardRequest(
-        layout.cards,
-        layout.links,
-        turns,
-        turn,
-        target,
-        prompt,
-        rect,
-        caption,
-        bodyCharWidth()
-      )
+      return expansionCardRequest(layout.cards, layout.links, turns, turn, target, prompt)
     },
     []
   )
@@ -437,9 +423,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       )
       if (!insertion.ok) return { ok: false, reason: insertion.reason }
       const elsewhere = asksElsewhere()
-      const messages = elsewhere
-        ? null
-        : expansionMessages(turn, target, prompt, placement.rect, input.selection)
+      const messages = elsewhere ? null : expansionMessages(turn, target, prompt)
       if (!elsewhere && !messages) return { ok: false, reason: 'turn-not-found' }
 
       expansionCounterRef.current += 1
@@ -456,7 +440,10 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
               rect: placement.rect,
               turnId,
               expansionId,
-              hostId: placement.hostId
+              hostId: placement.hostId,
+              ...(placement.unfixed?.w || placement.unfixed?.h
+                ? { unfixed: { ...placement.unfixed } }
+                : {})
             }
           ]
         }
@@ -466,9 +453,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         cardId,
         turnId,
         target,
-        prompt,
-        rect: placement.rect,
-        caption: input.selection
+        prompt
       })
       requestSave(true)
       return { ok: true }
@@ -490,7 +475,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         if (card?.kind !== 'message') return null
         // Asked again as it was first asked: with its answer still blank.
         const before = turns.map((item) => (item.id === turn.id ? { ...item, content: '' } : item))
-        asked = messageCardRequest(layout.cards, layout.links, before, card, bodyCharWidth())
+        asked = messageCardRequest(layout.cards, layout.links, before, card)
       } else {
         const location = findExpansionInTurns(turns, scope.expansionId)
         const card = layout.cards.find(
@@ -499,17 +484,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         if (!location || !card) return null
         const { node, parent } = location
         const target = { start: node.start, end: node.end, parentExpansionId: parent?.id }
-        asked = expansionCardRequest(
-          layout.cards,
-          layout.links,
-          turns,
-          turn,
-          target,
-          node.prompt,
-          card.rect,
-          node.originalText,
-          bodyCharWidth()
-        )
+        asked = expansionCardRequest(layout.cards, layout.links, turns, turn, target, node.prompt)
       }
       if (!asked) return null
       // The guidance pass picks each mark's side; it hears how far each side would place it.
@@ -615,7 +590,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       parentId: string | undefined,
       sources: readonly string[] = [],
       context: readonly CanvasContextLink[] = [],
-      spawned: CanvasSpawnedForm = {}
+      spawned: CanvasSpawnedForm = {},
+      unfixed: CanvasAxes = BOTH_AXES
     ): string => {
       const userTurnId = allocateTurnId()
       const turnId = allocateTurnId()
@@ -628,7 +604,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         ...(parentId !== undefined ? { parentId } : {}),
         ...(sources.length > 0 ? { sources: [...sources] } : {}),
         ...(spawned.spawned ? { spawned: true as const } : {}),
-        ...(spawned.relation ? { relation: spawned.relation } : {})
+        ...(spawned.relation ? { relation: spawned.relation } : {}),
+        ...(unfixed.w || unfixed.h ? { unfixed: { ...unfixed } } : {})
       }
       if (metaRef.current.title === UNTITLED) nameCanvas(question)
       updateDoc((prev) => ({
@@ -817,13 +794,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         const elsewhere = asksElsewhere()
         const messages = elsewhere
           ? null
-          : expansionMessages(
-              location.turn,
-              target,
-              location.node.prompt,
-              card.rect,
-              location.node.originalText
-            )
+          : expansionMessages(location.turn, target, location.node.prompt)
         if (!elsewhere && !messages) return
         removeCards(dependents)
         cancelRequests((request) => requestBelongsTo(request, card))
@@ -833,9 +804,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
           cardId: card.id,
           turnId: location.turn.id,
           target,
-          prompt: location.node.prompt,
-          rect: card.rect,
-          caption: location.node.originalText
+          prompt: location.node.prompt
         })
       }
       requestSave(true)
@@ -946,18 +915,29 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
     setFitCardIds((prev) => new Set(prev).add(id))
   }, [])
 
+  /** Sizes a finished answer's card to show it whole; its size is fixed from then on. */
   const fitCard = useCallback(
-    (id: string, contentHeight: number | null): void => {
+    (id: string, measure: ((width: number) => number | null) | null): void => {
       setFitCardIds((prev) => {
         const next = new Set(prev)
         next.delete(id)
         return next
       })
-      if (contentHeight === null) return
-      const updates = fitCardHeight(docRef.current.layout.cards, id, contentHeight)
+      const card = docRef.current.layout.cards.find((item) => item.id === id)
+      if (measure === null || !card || card.kind === 'note' || card.collapsedFrom !== undefined) {
+        return
+      }
+      const updates = fitCardToAnswer(docRef.current.layout.cards, id, measure)
       if (updates.length > 0) updateCards(updates)
+      updateDoc((prev) => ({
+        ...prev,
+        layout: {
+          ...prev.layout,
+          cards: prev.layout.cards.map((card) => (card.id === id ? withSizeFixed(card) : card))
+        }
+      }))
     },
-    [updateCards]
+    [updateCards, updateDoc]
   )
 
   const exportCanvas = useCallback(async (): Promise<ExportResult> => {
@@ -1156,7 +1136,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         turnId,
         parentId: parent.id,
         spawned: true,
-        ...(spawn.relation ? { relation: spawn.relation } : {})
+        ...(spawn.relation ? { relation: spawn.relation } : {}),
+        unfixed: { ...BOTH_AXES }
       }
       agentPlacedRef.current.add(card.id)
       updateDoc((prev) => ({

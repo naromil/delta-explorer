@@ -2,25 +2,12 @@
  * What a canvas card sends to the model.
  *
  * A message sends its session (the `parentId` chain, a page's text first when the session
- * starts on one), the cards it was asked about, what is linked into its branch, and the
- * length its rectangle holds. None of that is stored in a turn. An expansion is a follow-up
+ * starts on one), the cards it was asked about and what is linked into its branch. None of that
+ * is stored in a turn, and the model chooses the length: the card grows to fit the answer. An expansion is a follow-up
  * branching from the card that holds its term; on a page, the page itself is the context.
  */
-import type {
-  CanvasCard,
-  CanvasLink,
-  CanvasMessageCard,
-  CanvasPageCard,
-  CanvasRect
-} from './canvas'
-import {
-  estimateWords,
-  turnOwnerCard,
-  turnsThroughCard,
-  withCanvasContext,
-  withCanvasFit,
-  withCanvasSources
-} from './canvas'
+import type { CanvasCard, CanvasLink, CanvasMessageCard, CanvasPageCard } from './canvas'
+import { turnOwnerCard, turnsThroughCard, withCanvasContext, withCanvasSources } from './canvas'
 import { requestContext } from './canvas-context'
 import { spawnDistances } from './canvas-spawn'
 import { sourceExcerpts } from './canvas-selection'
@@ -36,17 +23,13 @@ import {
   getSystemPrompt
 } from './prompts'
 import type { ExpansionTarget } from './rich-text'
-import { expansionMessageInput, expansionPath, flattenMarkdown } from './rich-text'
+import { expansionMessageInput, expansionPath } from './rich-text'
 
 const ROLE = 'chat'
 
-function captionLength(text: string): number {
-  return flattenMarkdown(text).length
-}
-
 /**
  * Adds where a card beside `cardId` would land on each side to the newest user message, at
- * request time only like the fit note, for the canvas tools and the guidance pass (T57).
+ * request time only like the canvas notes, for the canvas tools and the guidance pass (T57).
  */
 export function withSpawnDistances(
   messages: ProviderMessage[],
@@ -63,25 +46,21 @@ export function withSpawnDistances(
   )
 }
 
-/** The messages for a message card's answer; `charWidth` is the body font's average width. */
+/** The messages for a message card's answer. */
 export function messageCardRequest(
   cards: CanvasCard[],
   links: CanvasLink[],
   turns: Turn[],
-  card: CanvasMessageCard,
-  charWidth: number
+  card: CanvasMessageCard
 ): ProviderMessage[] {
-  const question = turns.find((turn) => turn.id === card.userTurnId)
   // The answer being written is blank, which serialization leaves out.
   const path = turnsThroughCard(cards, turns, card.id)
   const sources = sourceExcerpts(cards, turns, card.sources ?? [])
   const context = requestContext(cards, links, turns, card.id, card.sources ?? [])
-  const messages = withCanvasContext(
+  return withCanvasContext(
     withCanvasSources(serializeForChat({ turns: path }, ROLE), sources),
     context
   )
-  const words = estimateWords(card.rect, captionLength(question?.content ?? ''), charWidth)
-  return withCanvasFit(messages, words)
 }
 
 /** An expansion on a page: the page, the chain of expansions it is nested in, then the question. */
@@ -126,8 +105,8 @@ function pageExpandMessages(
 }
 
 /**
- * The messages for an expansion of `target` in `turn`, sized for `rect`; null when the card
- * holding the turn is gone or the range no longer fits its text.
+ * The messages for an expansion of `target` in `turn`; null when the card holding the turn is
+ * gone or the range no longer fits its text.
  */
 export function expansionCardRequest(
   cards: CanvasCard[],
@@ -135,10 +114,7 @@ export function expansionCardRequest(
   turns: Turn[],
   turn: Turn,
   target: ExpansionTarget,
-  prompt: string | undefined,
-  rect: CanvasRect,
-  caption: string,
-  charWidth: number
+  prompt: string | undefined
 ): ProviderMessage[] | null {
   const owner = turnOwnerCard(cards, turn.id)
   if (!owner) return null
@@ -155,8 +131,5 @@ export function expansionCardRequest(
         )
   if (!messages) return null
   const context = requestContext(cards, links, turns, owner.id)
-  return withCanvasFit(
-    withCanvasContext(messages, context),
-    estimateWords(rect, captionLength(caption), charWidth)
-  )
+  return withCanvasContext(messages, context)
 }

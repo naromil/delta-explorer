@@ -29,14 +29,13 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 
 | Task                                   | File(s)                                                                                                                              |
 | -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Canvas geometry, sessions, word fit    | `shared/canvas.ts` (+ `estimateWords` constants mirror `ui/styles/canvas.css`)                                                       |
+| Canvas geometry, sessions              | `shared/canvas.ts`                                                                                                                   |
 | Canvas gestures, tools, expansion flow | `ui/canvas/CanvasView.tsx`                                                                                                           |
-| Canvas card height and pushing         | `shared/canvas.ts` (`resizeCard`, `resizeCardKeepingClear`, `fitCardHeight`), measured in `CanvasView.tsx`                           |
+| Canvas card size and pushing           | `shared/canvas.ts` (`resizeCard`, `resizeCardKeepingClear`, `fitCardToAnswer`), measured by `cardHeightAt` in `CanvasView.tsx`       |
 | Canvas stacking (which card is on top) | `shared/canvas.ts` (`cardStackRanks`, `raisedStack`), `raiseCards` in `ui/canvas/useCanvasLayout.ts`, z-index scale in `canvas.css`  |
 | Canvas card buttons                    | `ui/canvas/CanvasCardView.tsx`, `ui/canvas/useCanvas.ts` (`regenerateCard`, `editCard`)                                              |
 | Canvas streaming and saving            | `ui/canvas/useCanvas.ts`                                                                                                             |
 | Cards the model adds (canvas tools)    | `main/canvas-tools.ts`, `shared/canvas-spawn.ts`, `card` in `useCanvas.ts`'s listener, `buildCanvasToolInstructions`                 |
-| Canvas sizing instruction              | `shared/prompts.ts` (`buildCanvasFitNote`)                                                                                           |
 | Canvas composer, follow, links         | `ui/canvas/CanvasView.tsx` (+ `nearestCardInDirection` in `canvas.ts`)                                                               |
 | Canvas session links and seams         | `shared/canvas.ts` (`canvasContinuations`) + `ui/canvas/CanvasLinks.tsx`                                                             |
 | Canvas keys                            | `ui/canvas/useCanvasKeyboard.ts` + `CanvasShortcuts.tsx` (the list); a focused card's own keys in `handleCardKeyDown`                |
@@ -97,7 +96,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   only what was explicitly selected asks nothing.
 - **Asking about a selection is material, not history.** `card.sources` names the cards, and
   `withCanvasSources` puts their text (`SOURCE_TEXT_LIMIT` each) in the newest user message at request
-  time only, like `withCanvasFit`, so stored turns never carry it. A single top-level answer continues
+  time only, so stored turns never carry it. A single top-level answer continues
   instead, as its history is better context. `askedAboutRelations` draws the dashed lines for this, except
   from the card it continues, which already has its mark from `canvasContinuations`.
 - **A link can send context, and that context belongs to the branch.** `CanvasLink.context` is
@@ -121,7 +120,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 - **A draft resizes from the corner away from its parent** (`draftGrowth`, `resizeDraftRect`), by
   drag or Alt+arrows, and may grow over other cards. Standing cards resize with Alt+Shift+arrows
   (`resizeSelection`, right/down grow, left/up shrink, from their free sides); both key steps are
-  `resizeKeyStep`, two spaces between the dots as they show at the current zoom. `estimateWords` follows, so this is how the answer's length is chosen.
+  `resizeKeyStep`, two spaces between the dots as they show at the current zoom. Resizing fixes the dimension it changed (`withDraftRect`), so the answer keeps it.
 - **Far out, a card is its title.** Below `FAR_ZOOM` the surface gets `data-far` at rest, and
   `.canvas-card-lod` covers the card with its title scaled against the zoom. The header and body are
   `visibility: hidden`, never `display: none`, because a card finishing out there still measures its
@@ -130,7 +129,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 - **Collapsing goes through `resizeCard`** (`setCardCollapsed`), so what is joined below follows.
   `collapsedFrom` is the height to return to, and anything sizing from a card (`openCardSize`) must use
   that, not `rect.h`. Regenerate
-  reopens first, as the rectangle decides the length.
+  reopens first. A collapsed card is not fitted and keeps its unfixed dimensions.
 - **The plane moves outside React.** Wheel zoom, wheel pan, drag pan and arrow keys go through
   `createViewportMotion`: frames ease with `chaseViewport` and are painted directly, with the layer
   promoted (`data-moving`), and `setViewport` runs once the view rests. So `viewportRef` is the live
@@ -164,11 +163,13 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   `guidanceCardRect` with the side and size the guidance pass chose, instead of asking for a rectangle.
   No tools means no cards: a tool-less model, an expand, or the extension's host (which ignores the
   flag) answer as before. Claude Code reaches the tools over MCP like the memory tools.
-- **A rectangle decides the answer's length.** `estimateWords(rect, captionChars, charWidth)` mirrors
-  the card typography in `canvas.css`; change them together. It counts paragraphs, whose last lines
-  and gaps use up more of a wide card, and `bodyCharWidth` (`ui/lib/char-width.ts`) measures the font. `withCanvasFit` appends the size to the newest
-  user message at request time only, so turns never store it, and the note overrides the system
-  prompt's default length and expand's four-sentence limit.
+- **The model chooses the answer's length; the card follows** (the essay "Word Limit and Model
+  Response"). No request says how long to write. A card put down at a default size (a click, `+`, Enter,
+  a spawned or guidance card) is `unfixed` on both dimensions (`CanvasAxes`); one the user dragged out is
+  fixed, and a resize by handle or key fixes the dimension it changed (`withUserMoves`, `withDraftRect`).
+  A fixed card joined above or below with the same width pins the width, beside it with the same height
+  the height (`unfixedAxes`). Cards from before have no field, so they are fixed. The draft says which
+  ("Grows to fit" / "Fixed size").
 - **A drag moves what was chosen; touching cards are joined when resizing.** A plain drag
   or nudge moves only the selection. Shift+drag moves the card with all its descendants
   (`cascadeCardIds`: continuations and expansions, wherever they stand), but not a card that only
@@ -197,13 +198,17 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   selection or a move calls `raiseCards`, which does nothing unless something actually covers the card,
   so a plain click saves nothing. Hit tests use `cardAtPoint`, which reads the stack. Anything meant to
   sit above every card uses a z-index from 100000 (see `canvas.css`); a seam under a third card is left out.
-- **A finished answer then fits its card's height, never its width.** `useCanvas` marks a card when
+- **A finished answer then sizes its card's open dimensions, once.** `useCanvas` marks a card when
   its answer completes normally (not stopped, not failed), and `CanvasBoard` measures it on screen
-  (`measureCardHeight` reads the scroll height of a body squeezed to nothing, so margins and tall
-  formulas that escape the text's box are counted) and applies `fitCardHeight`, so an answer that finished in another view fits on return. It resizes
-  as `resizeCard` does. A body still scrolls when the card
-  cannot change: a card that
-  cannot shrink because what hangs below cannot follow.
+  (`cardHeightAt(surface, id)(width)` sets the card to a trial width and reads the scroll height of a
+  body squeezed to nothing, so margins and tall formulas that escape the text's box are counted, then
+  puts it back before paint). `fittedCardSize` never narrows a card: with both dimensions open it
+  widens by 40 px, up to a readable line (`FIT_MAX_WIDTH`), while the answer would leave it taller
+  than wide, then fits the height; with only the width open it widens until the answer fits the
+  height; with only the height open it fits the height. `fitCardToAnswer` resizes as `resizeCard`
+  does, through `resizeCardKeepingClear`, and the card is then fixed (`withSizeFixed`), so a
+  regenerated answer scrolls in the size the first one chose. An answer that finished in another view
+  fits on return; a stopped or failed one leaves the card unfixed for the next try.
 - **Regenerate and Retry are one action sized by the card's current rectangle** (`regenerateCard`).
   Like chat it drops what came after: every card in `cascadeCardIds`. Anything that takes other cards
   along, delete included, confirms once (`askConfirm` + `cascadeConfirmation`, shown by

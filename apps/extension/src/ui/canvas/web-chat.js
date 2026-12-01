@@ -7,7 +7,6 @@
  * reply there. */
 
 import { allocateTurnId } from '@delta/ui/canvas';
-import { bodyCharWidth } from '@delta/ui/lib/char-width';
 import { importWebChatExchanges, webChatExpansionPrompt, webChatMessagePrompt } from '../../shared/web-chat-request.js';
 
 const PORT_NAME = 'delta-web-chat';
@@ -160,13 +159,13 @@ export function createWebChatAsker(transport, setWebChat) {
         if (request.kind === 'send') {
           const card = layout.cards.find((item) => item.id === request.cardId);
           if (!card) return null;
-          return webChatMessagePrompt(layout.cards, layout.links, turns, layout.webChat, card, bodyCharWidth());
+          return webChatMessagePrompt(layout.cards, layout.links, turns, layout.webChat, card);
         }
         const turn = turns.find((item) => item.id === request.turnId);
         if (!turn) return null;
         return webChatExpansionPrompt(
           layout.cards, layout.links, turns, layout.webChat, turn,
-          request.target, request.prompt, request.rect, request.caption, bodyCharWidth()
+          request.target, request.prompt
         );
       };
       return transport.ask(build, {

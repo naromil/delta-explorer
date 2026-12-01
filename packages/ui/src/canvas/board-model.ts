@@ -2,7 +2,14 @@
  * The board's working types and fixed numbers: gestures under way, the composer draft, a term
  * waiting for its rectangle, notices, and the limits and wording the board uses.
  */
-import type { CanvasPoint, CanvasRect, CanvasSide, CanvasViewport } from '@delta/core/canvas'
+import type {
+  CanvasAxes,
+  CanvasPoint,
+  CanvasRect,
+  CanvasSide,
+  CanvasViewport
+} from '@delta/core/canvas'
+import { unfixedAfterResize, withoutField } from '@delta/core/canvas'
 import type { CanvasContextLink } from '@delta/core/canvas-context'
 import type { ExpansionTarget } from '@delta/core/rich-text'
 import type { CanvasTool } from './CanvasToolRail'
@@ -85,6 +92,8 @@ export interface Draft {
   sourceIds?: string[]
   /** What it links into its branch; these become context links when it is sent. */
   context?: CanvasContextLink[]
+  /** Dimensions its answer may choose: all of a default size, none of one the user drew. */
+  unfixed?: CanvasAxes
 }
 
 /** A chosen expansion waiting for the rectangle that decides its size. */
@@ -108,6 +117,8 @@ export interface DrawOutcome {
   guidesY: number[]
   /** Why this rectangle cannot be used; null when it can. */
   refusal: string | null
+  /** The user dragged out its size, rather than clicking for the default one. */
+  sized: boolean
 }
 
 export const SNAP_SCREEN_PX = 10
@@ -178,3 +189,10 @@ export const ARROW_SIDES: Readonly<Record<string, CanvasSide>> = {
 
 /** Keeps a run of wheel events on what it started moving as things pass under the pointer. */
 export const WHEEL_LATCH_MS = 160
+
+/** The draft at its new size; a dimension the user changed is theirs from then on. */
+export function withDraftRect(draft: Draft, before: CanvasRect, rect: CanvasRect): Draft {
+  const unfixed = unfixedAfterResize(draft.unfixed, before, rect)
+  const resized = { ...draft, rect }
+  return unfixed ? { ...resized, unfixed } : withoutField(resized, 'unfixed')
+}

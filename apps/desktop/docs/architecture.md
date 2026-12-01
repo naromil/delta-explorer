@@ -484,7 +484,11 @@ user's own text, holding no turn). The layout also holds frames and connections.
   (arrows, Enter, B for back, `?` for the full list). Links can be clicked to travel along them.
 - **Expanding** selects a term as usual, then asks for a rectangle. The answer is a card like any other,
   linked from the term, wherever it is drawn or dropped.
-- **Finished answers** set the card's height, never its width (`fitCardHeight`), from the card's free
+- **Finished answers** size a card only on the dimensions nobody fixed (`fitCardToAnswer`, the essay
+  "Word Limit and Model Response"): the model writes as long as it likes, a card put down at the default
+  size widens up to a readable line while the answer would leave it taller than wide and then fits its
+  height, a dimension the user sized or a fixed card of the same length pins stays, and the card is fixed
+  from then on. It resizes from the card's free
   side: the bottom, with continuations below following, unless only something below is joined, when the
   top moves instead and that card stays put. Anything else it newly reaches is pushed away, so an answer
   never hides a neighbour.
@@ -502,7 +506,7 @@ user's own text, holding no turn). The layout also holds frames and connections.
   beside a new session. It is material, not history; a single answer simply continues instead.
 - **Context links** send material from elsewhere on the plane with a branch's requests: one card, a whole
   branch, or a note (`canvas-context.ts`). They are read at request time and reach every later card on that
-  branch. They are drawn dashed. Dragging a card, note or `+` onto the composer adds one while the question is written, and its corner sets the answer's length. Dragging a `+` to open space places the next message there and sizes it.
+  branch. They are drawn dashed. Dragging a card, note or `+` onto the composer adds one while the question is written, and its corner sets the card's size, which the answer then keeps. Dragging a `+` to open space places the next message there and sizes it.
 - **Undo** is a stack of patches, not snapshots (`canvas-history.ts`), so taking back a move cannot
   rewind an answer that is still streaming. Asking is not an undoable action. A patch whose turn has
   moved on (it was regenerated) is refused and dropped.

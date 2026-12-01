@@ -64,27 +64,51 @@ export function releaseFocus(pressed: Element): void {
   if (active instanceof HTMLElement && !active.contains(pressed)) active.blur()
 }
 
+function pick(style: CSSStyleDeclaration): { flex: string; height: string; overflowY: string } {
+  return { flex: style.flex, height: style.height, overflowY: style.overflowY }
+}
+
 /**
- * The height at which a card's body will not scroll, at its current width, in world pixels.
- * Squeezed to nothing, a body's scroll height is what the browser itself will compare against
- * its room: margins escaping the text and formulas taller than their line count, which no box
- * around the text includes. It is rounded, so the extra pixel covers the fraction it loses.
+ * Measures the height at which a card's body will not scroll, at a given width, in world
+ * pixels; null when the card shows no answer to measure. Squeezed to nothing, a body's scroll
+ * height is what the browser itself will compare against its room: margins escaping the text
+ * and formulas taller than their line count, which no box around the text includes. It is
+ * rounded, so the extra pixel covers the fraction it loses. The card is put back as it was
+ * before anything paints, so its size still eases to the one chosen.
  */
-export function measureCardHeight(surface: HTMLElement, id: string): number | null {
-  const card = surface.querySelector<HTMLElement>(`[data-canvas-card="${id}"] .canvas-card-surface`)
+export function cardHeightAt(
+  surface: HTMLElement,
+  id: string
+): ((width: number) => number | null) | null {
+  const item = surface.querySelector<HTMLElement>(`[data-canvas-card="${id}"]`)
+  const card = item?.querySelector<HTMLElement>('.canvas-card-surface')
   const body = card?.querySelector<HTMLElement>('.canvas-card-body')
-  if (!card || !body || !body.querySelector('.message-content')) return null
-  const chrome = card.offsetHeight - body.offsetHeight
-  const { flex, height, overflowY } = body.style
-  body.style.flex = 'none'
-  body.style.height = '0'
-  body.style.overflowY = 'hidden'
-  const horizontalScrollbar = body.offsetHeight - body.clientHeight
-  const needed = chrome + horizontalScrollbar + body.scrollHeight + 1
-  body.style.flex = flex
-  body.style.height = height
-  body.style.overflowY = overflowY
-  return needed
+  if (!item || !card || !body || !body.querySelector('.message-content')) return null
+  return (width) => {
+    const saved = {
+      width: item.style.width,
+      transition: item.style.transition,
+      ...pick(body.style)
+    }
+    // A card eases its size, which would leave the trial width unapplied when it is read.
+    item.style.transition = 'none'
+    item.style.width = `${width}px`
+    // The caption may wrap differently at this width.
+    const chrome = card.offsetHeight - body.offsetHeight
+    body.style.flex = 'none'
+    body.style.height = '0'
+    body.style.overflowY = 'hidden'
+    const horizontalScrollbar = body.offsetHeight - body.clientHeight
+    const needed = chrome + horizontalScrollbar + body.scrollHeight + 1
+    item.style.width = saved.width
+    body.style.flex = saved.flex
+    body.style.height = saved.height
+    body.style.overflowY = saved.overflowY
+    // Laid out at its own width again before easing returns, so nothing eases from the trial.
+    void item.offsetWidth
+    item.style.transition = saved.transition
+    return needed
+  }
 }
 
 /**

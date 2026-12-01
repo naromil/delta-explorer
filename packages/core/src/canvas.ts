@@ -9,7 +9,6 @@ import type { Turn } from './conversation'
 import type { CanvasContextExcerpt, CanvasSourceExcerpt } from './prompts'
 import {
   buildCanvasContextNote,
-  buildCanvasFitNote,
   buildCanvasSourcesNote,
   buildExpandAncestorQuestion,
   buildExpandPromptedInstruction,
@@ -56,6 +55,8 @@ export interface CanvasMessageCard {
   color?: CanvasColor
   /** Shown as its title alone; this is the height to return to. */
   collapsedFrom?: number
+  /** Sides its answer may still size; see `fitCardToAnswer`. */
+  unfixed?: CanvasAxes
 }
 
 /** One expansion, linked from its term in `hostId`, and otherwise a card like any other. */
@@ -69,6 +70,7 @@ export interface CanvasExpansionCard {
   hostId: string
   color?: CanvasColor
   collapsedFrom?: number
+  unfixed?: CanvasAxes
 }
 
 /** The user's own text. It stands on the plane like a card, but holds no turn. */
@@ -97,6 +99,18 @@ export interface CanvasPageCard {
 }
 
 export type CanvasCard = CanvasMessageCard | CanvasExpansionCard | CanvasNoteCard | CanvasPageCard
+
+/**
+ * The dimensions of a card's size that are not fixed yet: a card put down at a default size
+ * waits for its answer to choose them. A size the user set is fixed, and so is everything once
+ * the answer has fitted it; a card without the field (every older one) is fixed.
+ */
+export interface CanvasAxes {
+  w?: true
+  h?: true
+}
+
+export const BOTH_AXES: CanvasAxes = { w: true, h: true }
 
 /** A titled region under the cards. What it holds is decided by geometry, at the moment it moves. */
 export interface CanvasFrame {
@@ -398,66 +412,7 @@ export function snapMove(rect: CanvasRect, others: CanvasRect[], threshold: numb
   }
 }
 
-/* ---- Words that fit ---- */
-
-/*
- * Mirrors the card typography in canvas.css, and was checked against answers laid out in the
- * real cards: it lands between what plain prose and prose with lists need. The card still fits
- * its height afterwards, so this only has to get the model close.
- */
-const CARD_CHROME_Y = 3
-const CARD_BODY_INSET_X = 34
-const CARD_BODY_PADDING_Y = 24
-const CARD_HEADER_INSET_X = 30
-const HEADER_PADDING_Y = 20
-const HEADER_LINE_HEIGHT = 18
-const HEADER_MAX_LINES = 2
-const BODY_FONT_SIZE = 14
-const HEADER_FONT_SIZE = 12.5
-const BODY_LINE_HEIGHT = 22
-const PARAGRAPH_GAP = 8
-/** Average width of body text when the renderer has not measured its real font. */
-export const BODY_CHAR_WIDTH = 7
-const CHARS_PER_WORD = 5.9
-const WORDS_PER_PARAGRAPH = 45
-/** A wrapped word leaves the end of each line empty, and a paragraph ends part way along one. */
-const CHARS_LOST_PER_LINE = 2.5
-const LINES_LOST_PER_PARAGRAPH = 0.5
-const MIN_WORDS = 10
-
-function headerLines(cardWidth: number, captionChars: number, charWidth: number): number {
-  const width = Math.max(cardWidth - CARD_HEADER_INSET_X, 1)
-  const headerCharWidth = (charWidth * HEADER_FONT_SIZE) / BODY_FONT_SIZE
-  const lines = Math.ceil((captionChars * headerCharWidth) / width)
-  return Math.min(Math.max(lines, 1), HEADER_MAX_LINES)
-}
-
-/**
- * Roughly how many words of body text fit in a card, below its one or two line caption.
- * `charWidth` is the body font's average character width, which varies by platform.
- */
-export function estimateWords(
-  rect: CanvasRect,
-  captionChars = 0,
-  charWidth = BODY_CHAR_WIDTH
-): number {
-  const chrome =
-    CARD_CHROME_Y +
-    HEADER_PADDING_Y +
-    headerLines(rect.w, captionChars, charWidth) * HEADER_LINE_HEIGHT +
-    CARD_BODY_PADDING_Y
-  const lines = Math.max(rect.h - chrome, 0) / BODY_LINE_HEIGHT
-  const lineChars = Math.max(
-    Math.max(rect.w - CARD_BODY_INSET_X, 0) / charWidth - CHARS_LOST_PER_LINE,
-    1
-  )
-  const paragraphLines =
-    (WORDS_PER_PARAGRAPH * CHARS_PER_WORD) / lineChars +
-    LINES_LOST_PER_PARAGRAPH +
-    PARAGRAPH_GAP / BODY_LINE_HEIGHT
-  const words = (lines / paragraphLines) * WORDS_PER_PARAGRAPH
-  return Math.max(Math.round(words / 5) * 5, MIN_WORDS)
-}
+/* ---- Notes added to a request ---- */
 
 function withNoteBeforeQuestion(messages: ProviderMessage[], note: string): ProviderMessage[] {
   const index = messages.findLastIndex((message) => message.role === 'user')
@@ -483,17 +438,6 @@ export function withCanvasContext(
 ): ProviderMessage[] {
   if (items.length === 0) return messages
   return withNoteBeforeQuestion(messages, buildCanvasContextNote(items))
-}
-
-/** Adds the length to the newest user message, so stored turns never carry it. */
-export function withCanvasFit(messages: ProviderMessage[], words: number): ProviderMessage[] {
-  const index = messages.findLastIndex((message) => message.role === 'user')
-  if (index < 0) return messages
-  return messages.map((message, i) =>
-    i === index
-      ? { ...message, content: `${message.content}\n\n${buildCanvasFitNote(words)}` }
-      : message
-  )
 }
 
 /* ---- Card relationships ---- */
@@ -1130,32 +1074,6 @@ export function raisedStack(cards: CanvasCard[], stack: string[], ids: Iterable<
   return [...inOrder.filter((id) => !raised.has(id)), ...inOrder.filter((id) => raised.has(id))]
 }
 
-/* ---- Fitting a card's height to its answer ---- */
-
-/**
- * The moves that give a card the height its answer needs; its width never changes.
- * It resizes with `resizeCardKeepingClear` from its free side: the bottom, with what is
- * joined below following it, unless only something below is joined, when the top moves and
- * that stays. An empty result means nothing changes, and the body scrolls.
- */
-export function fitCardHeight(
-  cards: CanvasCard[],
-  id: string,
-  contentHeight: number
-): CanvasMoveUpdate[] {
-  const card = cardById(cards, id)
-  // A note or a page is the size the user made it, and a collapsed card has no body to fit.
-  if (!card || card.kind === 'note' || card.kind === 'page' || card.collapsedFrom !== undefined) {
-    return []
-  }
-  const minimum = card.kind === 'message' ? MIN_MESSAGE_SIZE.h : MIN_EXPANSION_SIZE.h
-  const wanted = Math.max(Math.ceil(contentHeight), minimum)
-  if (wanted === card.rect.h) return []
-  const updates = resizeCardKeepingClear(cards, id, { w: card.rect.w, h: wanted }, 'free') ?? []
-  const unchanged = updates.find((update) => update.id === id)?.rect.h === card.rect.h
-  return unchanged ? [] : updates
-}
-
 /* ---- Collapsing a card to its title ---- */
 
 /** The smallest a card may be resized to. */
@@ -1194,6 +1112,122 @@ export function setCardCollapsed(
       ? { ...item, rect, collapsedFrom: item.rect.h }
       : { ...withoutField(item, 'collapsedFrom'), rect }
   })
+}
+
+/* ---- Fitting a card to its answer ---- */
+
+/** Lines wider than this are hard to read, so a fitted card stops widening here. */
+const FIT_MAX_WIDTH = { message: 720, expansion: 520 }
+/** A card is widened while its answer would make it taller than this times its width. */
+const FIT_TALL_RATIO = 1
+const FIT_WIDTH_STEP = 40
+
+/**
+ * The dimensions of a card its answer may still choose: those it was put down with unfixed,
+ * less one that a fixed card joined to it pins. A card above or below with the same width pins
+ * its width; one beside it with the same height pins its height.
+ */
+export function unfixedAxes(cards: CanvasCard[], id: string): CanvasAxes {
+  const card = cardById(cards, id)
+  if (!card || card.kind === 'note' || card.kind === 'page' || !card.unfixed) return {}
+  const axes: CanvasAxes = { ...card.unfixed }
+  const fixed = (other: CanvasCard, axis: 'w' | 'h'): boolean =>
+    other.kind === 'note' || other.kind === 'page' || other.unfixed?.[axis] !== true
+  for (const other of cards) {
+    if (other.id === id) continue
+    const side = sharedSide(card.rect, other.rect)
+    if (side === undefined) continue
+    const axis = side === 'top' || side === 'bottom' ? 'w' : 'h'
+    if (fixed(other, axis) && Math.abs(other.rect[axis] - card.rect[axis]) <= SIDE_EPSILON) {
+      delete axes[axis]
+    }
+  }
+  return axes
+}
+
+/**
+ * The size that shows a card's whole answer, choosing only the `axes` that are open:
+ * `measure(width)` is the height the card needs at that width, or null when it cannot tell.
+ * A card never narrows; it widens, up to a readable line, while its answer would leave it
+ * taller than wide, or, with its height fixed, until the answer fits that height.
+ */
+export function fittedCardSize(
+  card: CanvasCard,
+  axes: CanvasAxes,
+  measure: (width: number) => number | null
+): { w: number; h: number } | null {
+  if (card.kind === 'note' || card.kind === 'page' || (!axes.w && !axes.h)) return null
+  const minimum = minCardSize(card)
+  const maxWidth = Math.max(FIT_MAX_WIDTH[card.kind], card.rect.w)
+  const fits = (width: number, height: number): boolean =>
+    axes.h ? height <= width * FIT_TALL_RATIO : height <= card.rect.h
+  let w = card.rect.w
+  let needed = measure(w)
+  if (needed === null) return null
+  while (axes.w && !fits(w, needed) && w < maxWidth) {
+    const wider = Math.min(w + FIT_WIDTH_STEP, maxWidth)
+    const next = measure(wider)
+    if (next === null) break
+    w = wider
+    needed = next
+  }
+  const h = axes.h ? Math.max(Math.ceil(needed), minimum.h) : card.rect.h
+  return { w, h }
+}
+
+/**
+ * The moves that size a finished answer's card to show it whole (`fittedCardSize`), through
+ * `resizeCardKeepingClear` from its free sides, so what is joined stays and nothing is hidden.
+ * An empty result means its size stays, and the body scrolls.
+ */
+export function fitCardToAnswer(
+  cards: CanvasCard[],
+  id: string,
+  measure: (width: number) => number | null
+): CanvasMoveUpdate[] {
+  const card = cardById(cards, id)
+  // A collapsed card has no body to fit; it fits once it is opened and answered again.
+  if (!card || card.kind === 'note' || card.collapsedFrom !== undefined) return []
+  const size = fittedCardSize(card, unfixedAxes(cards, id), measure)
+  if (!size || (size.w === card.rect.w && size.h === card.rect.h)) return []
+  const updates = resizeCardKeepingClear(cards, id, size, 'free') ?? []
+  const own = updates.find((update) => update.id === id)?.rect
+  return own && (own.w !== card.rect.w || own.h !== card.rect.h) ? updates : []
+}
+
+/** `unfixed` less the dimensions a resize from `before` to `after` changed; undefined when none is left. */
+export function unfixedAfterResize(
+  unfixed: CanvasAxes | undefined,
+  before: { w: number; h: number },
+  after: { w: number; h: number }
+): CanvasAxes | undefined {
+  const axes: CanvasAxes = {
+    ...(unfixed?.w && after.w === before.w ? { w: true as const } : {}),
+    ...(unfixed?.h && after.h === before.h ? { h: true as const } : {})
+  }
+  return axes.w || axes.h ? axes : undefined
+}
+
+/**
+ * Applies moves the user made. A card whose size they changed keeps that size on the
+ * dimensions they changed, so its answer will not size them again.
+ */
+export function withUserMoves(cards: CanvasCard[], updates: CanvasMoveUpdate[]): CanvasCard[] {
+  const rects = new Map(updates.map((update) => [update.id, update.rect]))
+  return cards.map((card) => {
+    const rect = rects.get(card.id)
+    if (!rect) return card
+    if (card.kind === 'note' || card.kind === 'page' || !card.unfixed) return { ...card, rect }
+    const unfixed = unfixedAfterResize(card.unfixed, card.rect, rect)
+    const moved = { ...card, rect }
+    return unfixed ? { ...moved, unfixed } : withoutField(moved, 'unfixed')
+  })
+}
+
+/** The card with its size fixed, as it is once its answer has sized it. */
+export function withSizeFixed(card: CanvasCard): CanvasCard {
+  if (card.kind === 'note' || card.kind === 'page' || !card.unfixed) return card
+  return withoutField(card, 'unfixed')
 }
 
 /* ---- Session history ---- */
@@ -1662,6 +1696,17 @@ function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
   const collapsedFrom = next.collapsedFrom
   if (collapsedFrom !== undefined && !(Number.isFinite(collapsedFrom) && collapsedFrom > 0)) {
     next = withoutField(next, 'collapsedFrom')
+  }
+  if (next.kind !== 'page' && next.unfixed !== undefined) {
+    const raw: unknown = next.unfixed
+    const axes: CanvasAxes =
+      raw !== null && typeof raw === 'object'
+        ? {
+            ...((raw as CanvasAxes).w === true ? { w: true as const } : {}),
+            ...((raw as CanvasAxes).h === true ? { h: true as const } : {})
+          }
+        : {}
+    next = axes.w || axes.h ? { ...next, unfixed: axes } : withoutField(next, 'unfixed')
   }
   // Older canvases marked an expansion drawn inside its host; that no longer means anything.
   if (next.kind === 'expansion' && 'inset' in next) {

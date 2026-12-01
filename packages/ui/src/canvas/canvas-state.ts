@@ -3,6 +3,7 @@
  * `CanvasMeta`), what it returns (`CanvasState`), and the plain helpers around them.
  */
 import type {
+  CanvasAxes,
   CanvasCard,
   CanvasColor,
   CanvasFrame,
@@ -72,6 +73,8 @@ export interface CanvasPageInput {
 export interface CanvasExpandPlacement {
   hostId: string
   rect: CanvasRect
+  /** Dimensions the answer may choose: those of a default size, not of one the user drew. */
+  unfixed?: CanvasAxes
 }
 
 /** A question for a `CanvasAsker`, which builds what it sends from the canvas when it is free. */
@@ -83,8 +86,6 @@ export type CanvasAskRequest =
       turnId: number
       target: ExpansionTarget
       prompt: string | undefined
-      rect: CanvasRect
-      caption: string
     }
 
 /** How an asker reports back; anything after the request was dropped is ignored. */
@@ -242,7 +243,8 @@ export interface CanvasState {
   duplicate: (ids: ReadonlySet<string>) => string[]
   requestFit: (id: string) => void
   /** `null` means there was nothing to measure, so the card stays as it is. */
-  fitCard: (id: string, contentHeight: number | null) => void
+  /** `measure(width)` is the height the card's answer needs at that width; null when unseen. */
+  fitCard: (id: string, measure: ((width: number) => number | null) | null) => void
   exportCanvas: () => Promise<ExportResult>
   /** Returns the new card's id. */
   ask: (
@@ -251,7 +253,9 @@ export interface CanvasState {
     parentId: string | undefined,
     sources?: readonly string[],
     context?: readonly CanvasContextLink[],
-    spawned?: CanvasSpawnedForm
+    spawned?: CanvasSpawnedForm,
+    /** Dimensions the answer may choose (all by default); one the user sized is fixed. */
+    unfixed?: CanvasAxes
   ) => string
   /** Puts a page on the canvas as the first context of every session continuing it. */
   addPage: (rect: CanvasRect | undefined, page: CanvasPageInput) => string

@@ -45,14 +45,14 @@ const question: CanvasMessageCard = {
 const cards: CanvasCard[] = [page, question]
 
 describe('canvas requests', () => {
-  it('send a message its session, the page first, and the length that fits', () => {
+  it('send a message its session, the page first, and leave the length to the model', () => {
     // The answer being written is still blank.
     const asking = turns.map((turn) => (turn.id === 3 ? { ...turn, content: '' } : turn))
-    const messages = messageCardRequest(cards, [], asking, question, 7)
+    const messages = messageCardRequest(cards, [], asking, question)
     expect(messages[0]).toEqual({ role: 'system', content: getSystemPrompt('chat') })
     expect(messages[1].content).toContain('Chlorophyll absorbs light.')
     expect(messages.at(-1)?.content).toContain('Why green?')
-    expect(messages.at(-1)?.content).toMatch(/\d+ words/)
+    expect(messages.at(-1)?.content).not.toMatch(/\d+ words/)
   })
 
   it('ask about a term on a page with the page as context, never as an earlier question', () => {
@@ -62,10 +62,7 @@ describe('canvas requests', () => {
       turns,
       turns[0],
       { start: 12, end: 19 },
-      undefined,
-      at,
-      'absorbs',
-      7
+      undefined
     )
     expect(messages?.map((message) => message.role)).toEqual(['system', 'user', 'user'])
     expect(messages?.[1].content).toContain('https://example.org/photosynthesis')
@@ -79,10 +76,7 @@ describe('canvas requests', () => {
       turns,
       turns[0],
       { start: 8, end: 15, parentExpansionId: 7 },
-      undefined,
-      at,
-      'pigment',
-      7
+      undefined
     )
     expect(messages?.map((message) => message.role)).toEqual([
       'system',
@@ -97,17 +91,7 @@ describe('canvas requests', () => {
   it('refuse a turn no card holds', () => {
     const orphan: Turn = { id: 9, role: 'assistant', content: 'Gone.', expansions: [] }
     expect(
-      expansionCardRequest(
-        cards,
-        [],
-        [...turns, orphan],
-        orphan,
-        { start: 0, end: 4 },
-        undefined,
-        at,
-        'Gone',
-        7
-      )
+      expansionCardRequest(cards, [], [...turns, orphan], orphan, { start: 0, end: 4 }, undefined)
     ).toBeNull()
   })
 })

@@ -141,7 +141,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `expansion-terms.ts`   | Terms expanded before: `expansionTermKey` (one spelling per term, passages excluded), `expansionTermLabel` (same, case kept), `expansionsOfTerm`, `earlierExpansionOfTerm` (same conversation, not the frame's own range)                                                                                    |
 | `expansion-map.ts`     | Every expanded term across conversations: `buildExpansionMap` (counts, places, `ledTo`/`cameFrom` from nesting, repeats first), `filterExpansionMap`                                                                                                                                                         |
 | `attachments.ts`       | `ImageAttachment`, per-message/size limits, `isImageInput` / `isImageAttachment` validation, `scaledImageSize`                                                                                                                                                                                               |
-| `canvas.ts`            | Pure canvas model: card types (incl. the extension's `page`; `layout.webChat` binds the extension's web chat canvas), rectangles, snapping, `estimateWords`, `withCanvasFit`, `resolveMove`, session walks (`turnsThroughCard`), `linkPath`, viewport math, `normalizeCanvasLayout`                          |
+| `canvas.ts`            | Pure canvas model: card types (incl. the extension's `page`; `layout.webChat` binds the extension's web chat canvas), rectangles, snapping, unfixed sizes (`fitCardToAnswer`), `resolveMove`, session walks (`turnsThroughCard`), `linkPath`, viewport math, `normalizeCanvasLayout`                         |
 | `canvas-selection.ts`  | What a selection covers: `marqueeHits`, `movingForSelection` (frames bring contents, cards bring what is joined), `sessionAncestorIds`, `cardAtPoint`, `selectionMarkdown`, `sourceExcerpts`                                                                                                                 |
 | `canvas-arrange.ts`    | Rigid blocks: `alignSelection`, `distributeSelection`, `duplicateSelection`; spaces out only what it moves                                                                                                                                                                                                   |
 | `canvas-history.ts`    | Undo as patches: `diffCanvas`, `applyCanvasPatch` (leaves what the patch did not touch, refuses a turn that moved on)                                                                                                                                                                                        |
@@ -613,8 +613,8 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   Expand opens an ordinary expansion with the mark's question and marks it `expanded`. On the canvas
   there is no drawing step: the guidance pass also names each mark's `side` (left, right, below) and
   `size` (small, medium, large), and `guidanceCardRect` (`shared/canvas-spawn.ts`) places the card
-  there, clear of other cards (right and medium by default), so the size sets the answer's length as
-  a drawn one would. Silence marks it `silenced`; both
+  there, clear of other cards (right and medium by default); the size is only where the card starts,
+  as it grows to fit its answer. Silence marks it `silenced`; both
   save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
   answered" for the curator. Settings → General → Guidance marks turns the pass off.
 - **Highlights mark what the user found important.** `Turn.highlights` and `ExpansionNode.highlights`
@@ -805,7 +805,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   a provider's prompt cache reuses. `chat-expand` matches `chat-send` in main too: `fitImagesToSupport`,
   `memoryAgentFor`, `applyContextBudget`. Being a branch, it never enters the history of later turns or of
   sibling expansions. Its own features are the anchor, the define/explain instruction
-  (`isTermSelection`) and the short default length. Anything added to follow-ups should reach it as well.
+  (`isTermSelection`); like every answer it chooses its own length. Anything added to follow-ups should reach it as well.
 - **A frame says when its term was expanded before.** An open `ExpansionFrame` asks the optional
   `ExpansionHistoryContext` (`useEarlierExpansion`) once per id and term; only the desktop chat view
   provides it (`useExpansionHistory` in `App`), so the look-up popup, the canvas and the extension show

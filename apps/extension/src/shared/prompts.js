@@ -182,7 +182,6 @@ export function buildWebChatExpand(ref, selection, prompt, isTerm) {
 
 export {
   buildCanvasContextNote,
-  buildCanvasFitNote,
   buildCanvasSourcesNote,
   buildExpandAncestorQuestion,
   buildExpandPromptedInstruction,

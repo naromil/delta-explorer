@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { CanvasCard, CanvasExpansionCard, CanvasMessageCard, CanvasRect } from '../src/canvas'
+import type {
+  CanvasAxes,
+  CanvasCard,
+  CanvasExpansionCard,
+  CanvasMessageCard,
+  CanvasMoveUpdate,
+  CanvasRect
+} from '../src/canvas'
 import {
   adjacentSlot,
   cardStackRanks,
@@ -11,8 +18,11 @@ import {
   containsRect,
   continuationCandidates,
   continuationParent,
-  estimateWords,
-  fitCardHeight,
+  fitCardToAnswer,
+  fittedCardSize,
+  unfixedAfterResize,
+  unfixedAxes,
+  withUserMoves,
   fitViewport,
   fitsOnScreen,
   isCoveredAt,
@@ -50,7 +60,6 @@ import {
   wheelZoomFactor,
   chaseViewport,
   gridSpacing,
-  withCanvasFit,
   zoomAt
 } from '../src/canvas'
 import type { Turn } from '../src/conversation'
@@ -58,6 +67,17 @@ import { serializeForChat } from '../src/conversation'
 import type { ExpansionNode } from '../src/rich-text'
 
 const rect = (x: number, y: number, w = 100, h = 100): CanvasRect => ({ x, y, w, h })
+
+/** Fits as a card with only its height open does, with no neighbour pinning it. */
+function fitCardHeight(cards: CanvasCard[], id: string, height: number): CanvasMoveUpdate[] {
+  return fitCardToAnswer(
+    cards.map((card) =>
+      card.kind === 'note' || card.kind === 'page' ? card : { ...card, unfixed: { h: true } }
+    ),
+    id,
+    () => height
+  )
+}
 
 function message(id: string, turn: number, at: CanvasRect, parentId?: string): CanvasMessageCard {
   return {
@@ -162,62 +182,6 @@ describe('snapping', () => {
   it('keeps the size while sliding a moved rectangle', () => {
     const { rect: snapped } = snapMove(rect(-105, 0), [rect(0, 0)], 8)
     expect(snapped).toEqual(rect(-100, 0))
-  })
-})
-
-describe('words that fit', () => {
-  it('grows with the area', () => {
-    expect(estimateWords(rect(0, 0, 600, 500))).toBeGreaterThan(estimateWords(rect(0, 0, 300, 250)))
-  })
-
-  it('leaves less room under a long caption', () => {
-    const area = rect(0, 0, 400, 300)
-    expect(estimateWords(area, 500)).toBeLessThan(estimateWords(area, 10))
-  })
-
-  it('stays in a believable range and never reaches zero', () => {
-    const words = estimateWords(rect(0, 0, 400, 280))
-    expect(words).toBeGreaterThan(40)
-    expect(words).toBeLessThan(120)
-    expect(estimateWords(rect(0, 0, 40, 40))).toBeGreaterThan(0)
-  })
-
-  it('lands between what prose and prose with lists need in the real cards', () => {
-    // Words that fit, measured in the card styles with a 6.235px average character width.
-    const measured: Array<[number, number, number, number]> = [
-      [320, 240, 52, 54],
-      [360, 280, 73, 82],
-      [480, 360, 113, 130],
-      [600, 420, 177, 216],
-      [720, 560, 281, 327],
-      [1200, 500, 309, 440],
-      [300, 700, 155, 173]
-    ]
-    for (const [w, h, withLists, prose] of measured) {
-      const words = estimateWords(rect(0, 0, w, h), 10, 6.235)
-      expect(words).toBeGreaterThanOrEqual(withLists - 5)
-      expect(words).toBeLessThanOrEqual(prose + 5)
-    }
-  })
-
-  it('fits fewer words in a wider font', () => {
-    const area = rect(0, 0, 400, 300)
-    expect(estimateWords(area, 0, 8)).toBeLessThan(estimateWords(area, 0, 6))
-  })
-
-  it('states the length on the newest user message only', () => {
-    const fitted = withCanvasFit(
-      [
-        { role: 'system', content: 's' },
-        { role: 'user', content: 'first' },
-        { role: 'assistant', content: 'a' },
-        { role: 'user', content: 'second' }
-      ],
-      75
-    )
-    expect(fitted[1].content).toBe('first')
-    expect(fitted[3].content).toContain('second')
-    expect(fitted[3].content).toContain('about 75 words')
   })
 })
 
@@ -439,6 +403,24 @@ describe('load boundary', () => {
     )
   })
 
+  it('keeps only the dimensions an unfixed card may choose, and drops anything else', () => {
+    const layout = normalizeCanvasLayout(
+      {
+        cards: [
+          { ...message('a', 1, rect(0, 0)), unfixed: { w: true, h: 'yes' } },
+          { ...message('b', 1, rect(200, 0)), unfixed: 'both' },
+          { ...message('c', 1, rect(400, 0)), unfixed: { w: true, h: true } }
+        ]
+      },
+      turns
+    )
+    expect(layout.cards.map((card) => ('unfixed' in card ? card.unfixed : null))).toEqual([
+      { w: true },
+      null,
+      { w: true, h: true }
+    ])
+  })
+
   it('drops cards whose turn, expansion or host is gone, and detaches lost parents', () => {
     const good = message('a', 1, rect(0, 0))
     const layout = normalizeCanvasLayout(
@@ -497,12 +479,12 @@ describe('rectClearBelow', () => {
   })
 })
 
-describe('fitCardHeight', () => {
+describe('fitting the height of a card whose width is fixed', () => {
   const over = (id: string, hostId: string, at: CanvasRect): CanvasExpansionCard =>
     expansion(id, 1, 1, hostId, at)
-  const heightOf = (updates: ReturnType<typeof fitCardHeight>, id: string): number | undefined =>
+  const heightOf = (updates: CanvasMoveUpdate[], id: string): number | undefined =>
     updates.find((update) => update.id === id)?.rect.h
-  const topOf = (updates: ReturnType<typeof fitCardHeight>, id: string): number | undefined =>
+  const topOf = (updates: CanvasMoveUpdate[], id: string): number | undefined =>
     updates.find((update) => update.id === id)?.rect.y
 
   it('changes only the height, and nothing when it already fits', () => {
@@ -1239,5 +1221,100 @@ describe('what the pile hides', () => {
     const across = connectorGeometry(rect(0, 0), rect(500, 0))
     expect(across.start).toEqual({ x: 100, y: 50 })
     expect(across.end).toEqual({ x: 500, y: 50 })
+  })
+})
+
+describe('a card sized by its answer', () => {
+  const open = (card: CanvasMessageCard, axes: CanvasAxes = { w: true, h: true }): CanvasCard => ({
+    ...card,
+    unfixed: { ...axes }
+  })
+  /** Text that needs `area` square pixels, laid out at any width. */
+  const flowing =
+    (area: number) =>
+    (width: number): number =>
+      Math.ceil(area / width)
+
+  it('leaves a card the user sized alone, and every card from before', () => {
+    const cards = [message('a', 1, rect(0, 0, 400, 280))]
+    expect(fitCardToAnswer(cards, 'a', () => 900)).toEqual([])
+  })
+
+  it('fits the height and keeps the width when the answer is not taller than wide', () => {
+    const cards = [open(message('a', 1, rect(0, 0, 400, 280)))]
+    expect(fitCardToAnswer(cards, 'a', () => 180)).toEqual([
+      { id: 'a', rect: rect(0, 0, 400, 180) }
+    ])
+  })
+
+  it('widens a long answer until it is no taller than wide, then fits the height', () => {
+    const card = open(message('a', 1, rect(0, 0, 400, 280)))
+    const size = fittedCardSize(card, { w: true, h: true }, flowing(560 * 500))
+    expect(size).toEqual({ w: 560, h: 500 })
+  })
+
+  it('stops widening at a readable line and lets the card grow tall', () => {
+    const card = open(message('a', 1, rect(0, 0, 400, 280)))
+    expect(fittedCardSize(card, { w: true, h: true }, flowing(2_000_000))).toEqual({
+      w: 720,
+      h: Math.ceil(2_000_000 / 720)
+    })
+  })
+
+  it('widens a card with a fixed height until the answer fits that height', () => {
+    const card = open(message('a', 1, rect(0, 0, 400, 280)), { w: true })
+    expect(fittedCardSize(card, { w: true }, flowing(480 * 280))).toEqual({ w: 480, h: 280 })
+  })
+
+  it('never narrows a card, however short its answer', () => {
+    const card = open(message('a', 1, rect(0, 0, 400, 280)))
+    expect(fittedCardSize(card, { w: true, h: true }, () => 60)).toEqual({ w: 400, h: 120 })
+  })
+
+  it('pins the width to a fixed card above or below of the same width', () => {
+    const cards = [
+      message('parent', 1, rect(0, 0, 400, 300)),
+      open(message('a', 3, rect(0, 300, 400, 280), 'parent'))
+    ]
+    expect(unfixedAxes(cards, 'a')).toEqual({ h: true })
+  })
+
+  it('pins the height to a fixed card beside it of the same height', () => {
+    const cards = [
+      message('parent', 1, rect(0, 0, 400, 280)),
+      open(message('a', 3, rect(400, 0, 400, 280), 'parent'))
+    ]
+    expect(unfixedAxes(cards, 'a')).toEqual({ w: true })
+  })
+
+  it('is not pinned by a neighbour of another size, or one still unfixed itself', () => {
+    const cards = [
+      message('wide', 1, rect(0, -300, 600, 300)),
+      open(message('loose', 5, rect(400, 0, 400, 280))),
+      open(message('a', 3, rect(0, 0, 400, 280), 'wide'))
+    ]
+    expect(unfixedAxes(cards, 'a')).toEqual({ w: true, h: true })
+  })
+
+  it('keeps only the dimensions a resize did not change', () => {
+    const before = { w: 400, h: 280 }
+    expect(unfixedAfterResize({ w: true, h: true }, before, { w: 400, h: 320 })).toEqual({
+      w: true
+    })
+    expect(unfixedAfterResize({ w: true }, before, { w: 440, h: 280 })).toBeUndefined()
+    expect(unfixedAfterResize(undefined, before, before)).toBeUndefined()
+  })
+
+  it('fixes what the user resized, but not a card they only moved', () => {
+    const cards = [
+      open(message('a', 1, rect(0, 0, 400, 280))),
+      open(message('b', 3, rect(500, 0, 400, 280)))
+    ]
+    const moved = withUserMoves(cards, [
+      { id: 'a', rect: rect(0, 0, 400, 400) },
+      { id: 'b', rect: rect(600, 50, 400, 280) }
+    ])
+    expect(moved[0]).toMatchObject({ rect: rect(0, 0, 400, 400), unfixed: { w: true } })
+    expect(moved[1]).toMatchObject({ rect: rect(600, 50, 400, 280), unfixed: { w: true, h: true } })
   })
 })

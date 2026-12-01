@@ -11,6 +11,7 @@ import type {
 import {
   CLICK_DRAG_LIMIT,
   DEFAULT_EXPANSION_SIZE,
+  BOTH_AXES,
   DEFAULT_MESSAGE_SIZE,
   DEFAULT_NOTE_SIZE,
   FAR_ZOOM,
@@ -26,7 +27,6 @@ import {
   continuationCandidates,
   continueHandleBlocked,
   draftGrowth,
-  estimateWords,
   fitViewport,
   fitsOnScreen,
   gridSpacing,
@@ -118,13 +118,12 @@ import {
   cornerName,
   deletedNotice,
   dependentsPhrase,
-  measureCardHeight,
+  cardHeightAt,
   readMinimapPreference,
   releaseFocus,
   saveMinimapPreference
 } from './board-helpers'
 import { cardContent } from './card-content'
-import { bodyCharWidth } from '../lib/char-width'
 import { createRightDrag } from './right-drag'
 import {
   cardMenuItems,
@@ -180,7 +179,8 @@ import {
   TOOL_HINTS,
   VIEWPORT_TRANSITION_MS,
   WAITING_CONTEXT,
-  WAITING_PARENT
+  WAITING_PARENT,
+  withDraftRect
 } from './board-model'
 
 export interface CanvasViewProps {
@@ -446,7 +446,11 @@ function CanvasBoard({
         selection: source.slice(mark.start, mark.end),
         ...(scope.expansionId !== undefined ? { parentExpansionId: scope.expansionId } : {})
       }
-      const result = expandCanvas(scope.turnId, target, mark.question, { hostId: card.id, rect })
+      const result = expandCanvas(scope.turnId, target, mark.question, {
+        hostId: card.id,
+        rect,
+        unfixed: BOTH_AXES
+      })
       if (!result.ok) {
         showNotice('That passage is no longer available.')
         return
@@ -532,7 +536,7 @@ function CanvasBoard({
           threshold
         )
         const tooSmall = snapped.rect.w < MIN_FRAME_SIZE.w || snapped.rect.h < MIN_FRAME_SIZE.h
-        return { ...snapped, refusal: tooSmall ? REFUSE_TOO_SMALL.frame : null }
+        return { ...snapped, refusal: tooSmall ? REFUSE_TOO_SMALL.frame : null, sized: !isClick }
       }
 
       const min = placing ? MIN_EXPANSION_SIZE : what === 'note' ? MIN_NOTE_SIZE : MIN_MESSAGE_SIZE
@@ -547,7 +551,7 @@ function CanvasBoard({
         threshold
       )
       const tooSmall = snapped.rect.w < min.w || snapped.rect.h < min.h
-      return { ...snapped, refusal: tooSmall ? REFUSE_TOO_SMALL[what] : null }
+      return { ...snapped, refusal: tooSmall ? REFUSE_TOO_SMALL[what] : null, sized: !isClick }
     },
     [cards, placing, viewport.zoom]
   )
@@ -574,7 +578,8 @@ function CanvasBoard({
       if (placing) {
         const result = canvas.expand(placing.turnId, placing.target, placing.prompt, {
           hostId: placing.hostId,
-          rect: outcome.rect
+          rect: outcome.rect,
+          ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
         })
         if (!result.ok) showNotice('That selection is no longer available. Select it again.')
         setPlacing(null)
@@ -590,7 +595,8 @@ function CanvasBoard({
         key: ++draftKeyRef.current,
         rect: outcome.rect,
         ...(sessions.length > 0 ? { parentId: sessions[0] } : {}),
-        sessions
+        sessions,
+        ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
       })
       setTool('select')
     },
@@ -1050,12 +1056,12 @@ function CanvasBoard({
 
   const { fitCardIds, fitCard } = canvas
 
-  // Before paint, so the card eases to its height from the frame the text settled in.
+  // Before paint, so the card eases to its size from the frame the text settled in.
   useLayoutEffect(() => {
     const surface = surfaceRef.current
     if (!surface || gesture || fitCardIds.size === 0) return
     for (const id of fitCardIds) {
-      fitCard(id, measureCardHeight(surface, id))
+      fitCard(id, cardHeightAt(surface, id))
     }
   }, [fitCard, fitCardIds, gesture])
 
@@ -1309,7 +1315,7 @@ function CanvasBoard({
     followRef.current = true
     setPlacing(null)
     setTool('select')
-    setDraft({ ...next, key: ++draftKeyRef.current })
+    setDraft({ unfixed: BOTH_AXES, ...next, key: ++draftKeyRef.current })
   }, [])
 
   /** A draft against the first free side of `sides`, sized like the card it continues. */
@@ -1445,7 +1451,9 @@ function CanvasBoard({
     } else if (gesture.type === 'connect') {
       finishConnect(gesture.from, gesture.pointer)
     } else if (gesture.type === 'draftResize') {
-      if (resizedDraft) setDraft((prev) => prev && { ...prev, rect: resizedDraft.rect })
+      if (resizedDraft) {
+        setDraft((prev) => prev && withDraftRect(prev, gesture.rect, resizedDraft.rect))
+      }
       focusDraftInput()
     } else if (gesture.type === 'frameResize') {
       if (resizedFrameRect) {
@@ -2088,7 +2096,9 @@ function CanvasBoard({
       question,
       draftParent?.id,
       draft?.sourceIds,
-      draft?.context?.filter((link) => known.has(link.from) && !inHistory.includes(link.from))
+      draft?.context?.filter((link) => known.has(link.from) && !inHistory.includes(link.from)),
+      {},
+      draft?.unfixed ?? {}
     )
     currentIdRef.current = id
     select([])
@@ -2110,7 +2120,8 @@ function CanvasBoard({
       ...(parentId !== undefined ? { parentId } : {}),
       sessions: draft.sessions,
       ...(draft.sourceIds ? { sourceIds: draft.sourceIds } : {}),
-      ...(draft.context ? { context: draft.context } : {})
+      ...(draft.context ? { context: draft.context } : {}),
+      ...(draft.unfixed ? { unfixed: draft.unfixed } : {})
     })
   }
 
@@ -2157,7 +2168,7 @@ function CanvasBoard({
       cardRects(displayed),
       0
     )
-    setDraft({ ...draft, rect })
+    setDraft(withDraftRect(draft, draftRect, rect))
     refollow()
   }
 
@@ -2245,7 +2256,6 @@ function CanvasBoard({
   const drawing =
     gesture?.type === 'draw' ? drawnRect(gesture.what, gesture.start, gesture.end) : null
   const drawsAnswer = gesture?.type === 'draw' && gesture.what === 'answer'
-  const drawCaption = placing?.label.length ?? 0
   const drawSessions =
     drawing && drawsAnswer && !placing && !drawing.refusal
       ? continuationCandidates(drawing.rect, cards)
@@ -2507,6 +2517,7 @@ function CanvasBoard({
                 key={draft.key}
                 rect={draftRect}
                 side={draftParent ? draft.side : undefined}
+                unfixed={draft.unfixed}
                 held={
                   gesture?.type === 'draftResize' ||
                   gesture?.type === 'drag' ||
@@ -2563,9 +2574,7 @@ function CanvasBoard({
                 }}
               >
                 <span className="canvas-draw-badge">
-                  {drawsAnswer
-                    ? `≈ ${estimateWords(drawing.rect, drawCaption, bodyCharWidth())} words`
-                    : ''}
+                  {drawsAnswer ? (placing ? 'Expansion' : 'Answer') : ''}
                   {!drawsAnswer && gesture.what === 'note' ? 'Note' : ''}
                   {!drawsAnswer && gesture.what === 'frame' ? 'Frame' : ''}
                   {drawParent

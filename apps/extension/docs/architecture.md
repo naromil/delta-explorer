@@ -87,8 +87,8 @@ Selection → expansion: `DeltaMarkdown.anchorsFromRange` maps DOM offsets to so
 A canvas is a conversation record (`source: 'canvas'`) with a `canvas` layout. Cards are messages (a
 question and its answer), expansions (an `ExpansionNode` in a turn), notes, and page cards. Sessions are
 `parentId` chains: a rectangle sharing a side with a card continues it, so a canvas branches and each
-branch sends only its own history. Answers are sized by their rectangle (`buildCanvasFitNote`), then the
-card's height is fitted to the text. Frames, connections (optionally sending context), undo as patches,
+branch sends only its own history. The model chooses each answer's length; a
+card whose size the user did not set grows to fit the text, then keeps that size. Frames, connections (optionally sending context), undo as patches,
 an outline with search, a map, tidy/align and the full keyboard map work as on the desktop; the model is
 the same `@delta/core` code, documented in `apps/desktop/docs/architecture.md`.
 
