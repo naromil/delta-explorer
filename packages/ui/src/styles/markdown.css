@@ -981,6 +981,99 @@
   border-top-style: dashed;
 }
 
+/* Scene: a drawing on its own plane, square units, y up. */
+.md-visual-scene {
+  display: block;
+}
+
+.md-scene-plane {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin: 0 auto;
+  overflow: visible;
+}
+
+.md-scene-shape {
+  --tone: var(--text-2);
+  fill: none;
+  stroke: var(--tone);
+  stroke-width: 1.8;
+  vector-effect: non-scaling-stroke;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.md-scene-shape.is-dashed {
+  stroke-dasharray: 5 4;
+}
+
+.md-scene-shape.is-filled {
+  fill: color-mix(in srgb, var(--tone) 22%, transparent);
+}
+
+.md-scene-head,
+.md-scene-dot {
+  fill: var(--tone);
+  stroke: none;
+}
+
+.md-scene-dot {
+  --tone: var(--accent);
+}
+
+.md-scene-text {
+  --tone: var(--text-1);
+  fill: var(--tone);
+  stroke: none;
+  font-size: calc(11px * var(--scene-k, 1));
+}
+
+.md-scene-label {
+  fill: var(--text-1);
+  font-size: calc(10.5px * var(--scene-k, 1));
+  paint-order: stroke;
+  stroke: var(--surface-2);
+  stroke-width: calc(3px * var(--scene-k, 1));
+  stroke-linejoin: round;
+}
+
+.md-scene-tone--blue {
+  --tone: var(--code-title);
+}
+
+.md-scene-tone--orange {
+  --tone: var(--code-number);
+}
+
+.md-scene-tone--green {
+  --tone: var(--code-string);
+}
+
+.md-scene-tone--purple {
+  --tone: var(--code-keyword);
+}
+
+.md-scene-tone--red {
+  --tone: var(--code-attr);
+}
+
+.md-scene-tone--gray {
+  --tone: var(--text-3);
+}
+
+.md-scene-part {
+  transition: opacity 400ms var(--ease-out);
+}
+
+.md-scene-part.is-current .md-scene-shape {
+  stroke-width: 2.4;
+}
+
+.md-visual-scene .md-graph-param {
+  margin-top: 4px;
+}
+
 /* Chart: horizontal bars against the largest value. */
 .md-visual-chart {
   display: flex;
@@ -1317,7 +1410,8 @@
   .md-visual-box,
   .md-visual-ring path,
   .md-trace-cell,
-  .md-chart-bar {
+  .md-chart-bar,
+  .md-scene-part {
     transition: none;
   }
 

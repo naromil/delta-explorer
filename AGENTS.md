@@ -246,7 +246,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Markdown         | `ui/conversation/Markdown.tsx`                                                                                                                  | remark → mdast → hast → React; block mode for turns, inline mode+`md-*` spans for frames; `data-src` text anchors                                                                                                  |
 | Markdown core    | `ui/lib/markdown.ts`                                                                                                                            | Pure parse/splice/anchor helpers (`prepareMarkdownTree`, `anchoredRange`, `isAnchoredRange`), math delimiters                                                                                                      |
 | Code / math      | `ui/lib/highlight.ts`, `ui/lib/math.ts`                                                                                                         | lowlight → hast (text-preserving) and KaTeX → HTML (`trust: false`)                                                                                                                                                |
-| Visuals          | `ui/lib/visuals.ts` (pure parser), `ui/lib/math-expression.ts`, `ui/conversation/VisualBlock.tsx`, `.md-visual*`/`.md-graph*` in `markdown.css` | Fenced `graph`/`chart`/`trace`/`network`/`flow`/`cycle`/`timeline`/`tree`/`venn`/`matrix` blocks drawn as visuals, several animated; one selection atom each                                                       |
+| Visuals          | `ui/lib/visuals.ts`, `scene.ts`, `sliders.ts`, `math-expression.ts`, `conversation/VisualBlock.tsx`, `.md-visual*`, `-scene*` in `markdown.css` | Fenced `graph`/`chart`/`trace`/`network`/`flow`/`cycle`/`timeline`/`tree`/`venn`/`matrix`/`scene`/`layout` blocks drawn as visuals; one selection atom each                                                        |
 | Image attach     | `ui/lib/image-attachments.ts`, `ui/conversation/useImageAttachments.ts`                                                                         | Decode + scale + re-encode to JPEG; composer add flow (capability check, limits, notices)                                                                                                                          |
 | ExpansionFrame   | `ui/conversation/ExpansionFrame.tsx`                                                                                                            | Inline expandable frames, folded pills, nested children                                                                                                                                                            |
 | ContextMenu      | `ui/conversation/ContextMenu.tsx`                                                                                                               | Right-click Expand / Expand on… / Copy / Select All; also the list of answers on one range (`items`)                                                                                                               |
@@ -538,7 +538,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   stacking, keys, expansions as cards, the plane outside React) live in `packages/ui/AGENTS.md`.
   Read it before changing anything under `ui/canvas/` or the `shared/canvas*.ts` modules.
 - **Visuals are fenced blocks the renderer draws.** A block whose language is a `VisualBlockKind`
-  (`graph`, `chart`, `trace`, `network`, `flow`, `cycle`, `timeline`, `tree`, `venn`, `matrix`) goes to `VisualBlock`
+  (`graph`, `chart`, `trace`, `network`, `flow`, `cycle`, `timeline`, `tree`, `venn`, `matrix`, `scene`, `layout`) goes to `VisualBlock`
   instead of the code block, in every view. `graph` plots functions of x through
   `ui/lib/math-expression.ts`, a recursive-descent parser over a fixed grammar (never `eval`, which
   also keeps model text from running as code); y fits the curves between their 2nd and 98th
@@ -555,6 +555,20 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   sits along the line (a box of unknown size would hide one at the end); a pair of nodes joined twice
   bows its links apart, and a link to itself is a ring on the node's outer side. A step is one link,
   and a node appears with the first link that names it. A narrow card shows the links as a list.
+- **Layouts and scenes are the open-ended visuals (review #90).** A `layout` arranges up to 6 other
+  diagrams in `row` / `column` / `grid N` lines nested by indentation (3 deep), each diagram a line
+  naming its kind with its own lines indented below. A `scene` (`ui/lib/scene.ts`) draws on its own
+  plane, y up, square units: `point`, `line`, `arrow`, `polygon`, `circle`, `rect`, `text`, `plot`,
+  with style words and `: label`; `group (dx, dy, deg)` and `repeat k (from, to)` hold what is
+  indented under them; sliders (`ui/lib/sliders.ts`, shared with `graph`) and `let k = expr` give the
+  numbers, every one a `math-expression.ts` expression; `[Heading]` lines make steps. `parseScene`
+  keeps the tree of expressions, `drawScene` works it out at given slider values into plain shapes
+  (groups as one affine matrix, repeats unrolled, at most 160 shapes), and `sceneView` fits the view
+  over every slider's ends, as a graph does. A scene whose top level arranges (`row`, a kind's name)
+  is parsed as a layout, so every layout is a scene, and a layout may hold `scene:` panels (a scene
+  that arranges is refused there, so layouts never nest). Labels sit outside the plane's clip, and
+  `--scene-k` (units per screen pixel, from a `ResizeObserver`) keeps labels, dots and arrowheads one
+  size on screen in a narrow panel.
 - **Animated visuals are declarative scenes the reader paces.** The block says what the states are and
   the renderer moves between them; nothing plays on its own. `Stepped` (`VisualBlock.tsx`) holds the
   step and the controls (back, play, forward; play stops at the last state). A flow, cycle, timeline,

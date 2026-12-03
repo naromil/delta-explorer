@@ -1,6 +1,7 @@
 /**
  * Diagrams written as fenced blocks (`flow`, `cycle`, `timeline`, `tree`, `venn`, `matrix`,
- * `graph`, `chart`, `trace`, `network`, and `layout`, which arranges several of them), read line by line so a block still streaming draws what has
+ * `graph`, `chart`, `trace`, `network`, `scene`, a drawing of its own (`scene.ts`), and `layout`,
+ * which arranges several of them), read line by line so a block still streaming draws what has
  * arrived. The syntax the model is taught lives in `VISUAL_BLOCK_SYNTAX`
  * (`@delta/core/prompts`); keep the two in step.
  *
@@ -10,8 +11,15 @@
  */
 import type { VisualBlockKind } from '@delta/core/prompts'
 import { VISUAL_BLOCK_SYNTAX } from '@delta/core/prompts'
-import type { Fn, Vars } from './math-expression'
-import { compileExpression, isParameterName } from './math-expression'
+import type { Fn } from './math-expression'
+import { compileExpression } from './math-expression'
+import type { GraphParam } from './sliders'
+import { parseParam, parseRange, startValues } from './sliders'
+import type { SceneVisual } from './scene'
+import { parseScene, sceneArranges } from './scene'
+
+export type { GraphParam } from './sliders'
+export { startValues } from './sliders'
 
 export interface VisualItem {
   title: string
@@ -37,14 +45,6 @@ export interface GraphPoint {
   x: Fn
   y: Fn
   label: string
-}
-
-/** `a: 0 | 5 | 1`: a value the reader slides between `min` and `max`, starting at `start`. */
-export interface GraphParam {
-  name: string
-  min: number
-  max: number
-  start: number
 }
 
 export interface Graph {
@@ -98,6 +98,7 @@ export type Visual =
   | { kind: 'venn'; sections: VisualSection[] }
   | { kind: 'matrix'; sections: VisualSection[]; x?: [string, string]; y?: [string, string] }
   | LayoutVisual
+  | SceneVisual
 
 /** Any diagram but a layout: what a layout arranges. */
 export type PanelKind = Exclude<VisualBlockKind, 'layout'>
@@ -124,8 +125,8 @@ export interface LayoutGroup {
 export type LayoutNode = LayoutPanel | LayoutGroup
 
 /**
- * Several diagrams arranged in rows, columns and grids (review #90, step 1). Written so a later
- * scene language can take it in as a subset: an arrangement line, then what is indented under it.
+ * Several diagrams arranged in rows, columns and grids (review #90, step 1). A `scene` block that
+ * arranges is read as one of these, so the scene language (step 2) takes layouts in as a subset.
  */
 export interface LayoutVisual {
   kind: 'layout'
@@ -220,38 +221,6 @@ function parseSections(source: string): {
 const GRAPH_CURVE_LIMIT = 4
 const GRAPH_PARAM_LIMIT = 3
 
-/** A number written as an expression without x (`-2`, `pi/2`, `sqrt(2)`). */
-function constant(text: string): number | null {
-  const fn = compileExpression(text)
-  const value = fn ? fn(0) : NaN
-  return Number.isFinite(value) ? value : null
-}
-
-/** The values every parameter starts at. */
-export function startValues(params: GraphParam[]): Vars {
-  return Object.fromEntries(params.map((param) => [param.name, param.start]))
-}
-
-/** `a: 0 | 5` or `a: 0 | 5 | 1`; anything else on the line is not a parameter. */
-function parseParam(line: string): GraphParam | null {
-  const match = /^([a-z])\s*:\s*(.+\|.+)$/i.exec(line)
-  const name = match?.[1].toLowerCase()
-  if (!match || !name || !isParameterName(name)) return null
-  const [min, max, start] = match[2].split('|').map((part) => constant(part))
-  if (min === null || max === null || min === undefined || max === undefined || max <= min) {
-    return null
-  }
-  const first = start ?? (min <= 1 && max >= 1 ? 1 : (min + max) / 2)
-  return { name, min, max, start: Math.min(max, Math.max(min, first)) }
-}
-
-function range(text: string): [number, number] | undefined {
-  const [low, high] = text.split('|').map((part) => constant(part))
-  return low !== null && high !== null && low !== undefined && high !== undefined && high > low
-    ? [low, high]
-    : undefined
-}
-
 /**
  * `point: (x, y) label`, split at the comma and the bracket that close the pair rather than
  * the first ones, since a coordinate may be `a*sin(t)`.
@@ -303,7 +272,7 @@ function parseGraph(source: string): Graph | null {
     const rangeLine = /^([xy])\s*:\s*(.+\|.+)$/i.exec(line)
     const point = parsePoint(line)
     if (rangeLine) {
-      const value = range(rangeLine[2])
+      const value = parseRange(rangeLine[2])
       if (rangeLine[1].toLowerCase() === 'x') graph.xRange = value
       else graph.yRange = value
     } else if (point) {
@@ -485,7 +454,9 @@ function parseLayout(source: string): LayoutVisual | null {
   const close = (): void => {
     if (!open) return
     open.panel.source = dedent(open.body)
-    open.panel.visual = parseVisual(open.panel.kind, open.panel.source)
+    const visual = parseVisual(open.panel.kind, open.panel.source)
+    // A scene that arranges is a layout, and a layout never sits in a layout.
+    open.panel.visual = visual?.kind === 'layout' ? null : visual
     open = null
   }
   for (const line of source.split(/\r?\n/)) {
@@ -551,6 +522,10 @@ function parseLayout(source: string): LayoutVisual | null {
 /** The diagram in `source`, or null when nothing in it can be drawn yet. */
 export function parseVisual(kind: VisualBlockKind, source: string): Visual | null {
   if (kind === 'layout') return parseLayout(source)
+  // Every layout is a scene too: one that arranges diagrams instead of drawing.
+  if (kind === 'scene') {
+    return sceneArranges(source, isPanelKind) ? parseLayout(source) : parseScene(source)
+  }
   if (kind === 'graph') return parseGraph(source)
   if (kind === 'chart') return parseChart(source)
   if (kind === 'trace') return parseTrace(source)

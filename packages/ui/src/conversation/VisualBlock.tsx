@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { VisualBlockKind } from '@delta/core/prompts'
 import type { Vars } from '../lib/math-expression'
 import { layoutNetwork } from '../lib/network-layout'
@@ -16,6 +16,9 @@ import type {
   VisualTreeNode
 } from '../lib/visuals'
 import { parseVisual, startValues } from '../lib/visuals'
+import { parameterCorners } from '../lib/sliders'
+import type { DrawnShape, SceneVisual } from '../lib/scene'
+import { drawScene, sceneView } from '../lib/scene'
 
 /**
  * A diagram drawn from a fenced block. Everything is a span, because inside an expansion frame
@@ -603,20 +606,6 @@ function quantile(sorted: number[], q: number): number {
   return sorted[Math.min(sorted.length - 1, Math.max(0, Math.floor(q * (sorted.length - 1))))]
 }
 
-/**
- * Every combination of each parameter's ends and start. The view is fitted to all of them
- * once, so it stands still while a slider moves and the curve is what changes.
- */
-function parameterCorners(params: GraphParam[]): Vars[] {
-  return params.reduce<Vars[]>(
-    (corners, param) =>
-      corners.flatMap((vars) =>
-        [param.min, param.start, param.max].map((value) => ({ ...vars, [param.name]: value }))
-      ),
-    [{}]
-  )
-}
-
 function xDomain(graph: Graph, corners: Vars[]): [number, number] {
   if (graph.xRange) return graph.xRange
   const marks = corners
@@ -725,6 +714,49 @@ function useParameters(params: GraphParam[]): {
       })
     }
   }
+}
+
+/** A row per slider: play it back and forth, its value, and the slider itself. */
+function ParameterSliders({
+  params,
+  parameters
+}: {
+  params: GraphParam[]
+  parameters: ReturnType<typeof useParameters>
+}): React.JSX.Element {
+  return (
+    <>
+      {params.map((param) => {
+        const value = parameters.values[param.name]
+        const isPlaying = parameters.playing === param.name
+        return (
+          <span key={param.name} className="md-graph-param">
+            <button
+              type="button"
+              className="md-visual-control"
+              title={isPlaying ? 'Pause' : `Play ${param.name} back and forth`}
+              onClick={() => parameters.togglePlay(param)}
+            >
+              <Icon name={isPlaying ? 'pause' : 'play'} />
+            </button>
+            <span className="md-graph-param-value">
+              {param.name} = {formatParameter(value, param)}
+            </span>
+            <input
+              type="range"
+              className="md-graph-slider"
+              aria-label={`Value of ${param.name}`}
+              min={param.min}
+              max={param.max}
+              step="any"
+              value={value}
+              onChange={(e) => parameters.set(param.name, Number(e.target.value))}
+            />
+          </span>
+        )
+      })}
+    </>
+  )
 }
 
 function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
@@ -849,35 +881,7 @@ function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
           ))}
         </span>
       ) : null}
-      {graph.params.map((param) => {
-        const value = vars[param.name]
-        const isPlaying = parameters.playing === param.name
-        return (
-          <span key={param.name} className="md-graph-param">
-            <button
-              type="button"
-              className="md-visual-control"
-              title={isPlaying ? 'Pause' : `Play ${param.name} back and forth`}
-              onClick={() => parameters.togglePlay(param)}
-            >
-              <Icon name={isPlaying ? 'pause' : 'play'} />
-            </button>
-            <span className="md-graph-param-value">
-              {param.name} = {formatParameter(value, param)}
-            </span>
-            <input
-              type="range"
-              className="md-graph-slider"
-              aria-label={`Value of ${param.name}`}
-              min={param.min}
-              max={param.max}
-              step="any"
-              value={value}
-              onChange={(e) => parameters.set(param.name, Number(e.target.value))}
-            />
-          </span>
-        )
-      })}
+      <ParameterSliders params={graph.params} parameters={parameters} />
     </span>
   )
 }
@@ -971,6 +975,240 @@ function Trace({ head, frames }: { head?: string[]; frames: TraceFrame[] }): Rea
   )
 }
 
+/* ---- Scene ---- */
+
+/** The widest a scene is drawn, and the tallest; units stay square inside them. */
+const SCENE_BOX = { w: 400, h: 300, pad: 14 }
+const SCENE_HEAD = 7
+
+type Pixel = [number, number]
+
+function sceneClass(shape: DrawnShape, extra = ''): string {
+  const { tone, dashed, filled } = shape.style
+  return [
+    'md-scene-shape',
+    extra,
+    tone ? `md-scene-tone--${tone}` : '',
+    dashed ? 'is-dashed' : '',
+    filled ? 'is-filled' : ''
+  ]
+    .filter(Boolean)
+    .join(' ')
+}
+
+/** Where a shape's label goes: by a dot, past an arrow's head, inside a closed shape. */
+function labelSpot(points: Pixel[], closed: boolean, arrow: boolean, k: number): Pixel {
+  if (closed) {
+    const sum = points.reduce<Pixel>((acc, [x, y]) => [acc[0] + x, acc[1] + y], [0, 0])
+    return [sum[0] / points.length, sum[1] / points.length]
+  }
+  if (arrow) {
+    const [x1, y1] = points[points.length - 2]
+    const [x2, y2] = points[points.length - 1]
+    const length = Math.hypot(x2 - x1, y2 - y1) || 1
+    return [x2 + ((x2 - x1) / length) * 10 * k, y2 + ((y2 - y1) / length) * 10 * k + 3 * k]
+  }
+  const middle = Math.floor((points.length - 1) / 2)
+  const [x1, y1] = points[middle]
+  const [x2, y2] = points[middle + 1] ?? points[middle]
+  return [(x1 + x2) / 2 + 4 * k, (y1 + y2) / 2 - 5 * k]
+}
+
+/** Where a shape's label goes, and how it is anchored; null when it has none. */
+function sceneLabelSpot(
+  shape: DrawnShape,
+  toPixel: (point: [number, number]) => Pixel,
+  scale: number,
+  k: number
+): { at: Pixel; anchor: 'start' | 'middle' } | null {
+  if (!shape.label || shape.type === 'text') return null
+  if (shape.type === 'dot') {
+    const [x, y] = toPixel(shape.at)
+    return { at: [x + 6 * k, y - 6 * k], anchor: 'start' }
+  }
+  if (shape.type === 'circle') {
+    const [x, y] = toPixel(shape.at)
+    const r = shape.r * scale
+    return { at: [x + r * 0.75 + 4 * k, y - r * 0.75 - 3 * k], anchor: 'start' }
+  }
+  return {
+    at: labelSpot(shape.points.map(toPixel), shape.closed, shape.arrow, k),
+    anchor: shape.closed ? 'middle' : 'start'
+  }
+}
+
+/** A shape, drawn inside the plane's clip; its label is drawn apart, over the clip's edge. */
+function SceneShapeView({
+  shape,
+  toPixel,
+  scale,
+  k
+}: {
+  shape: DrawnShape
+  toPixel: (point: [number, number]) => Pixel
+  scale: number
+  /** Drawing units per screen pixel, for what keeps its size on screen. */
+  k: number
+}): React.JSX.Element {
+  switch (shape.type) {
+    case 'dot': {
+      const [x, y] = toPixel(shape.at)
+      return <circle className={sceneClass(shape, 'md-scene-dot')} cx={x} cy={y} r={3.5 * k} />
+    }
+    case 'text': {
+      const [x, y] = toPixel(shape.at)
+      return (
+        <text
+          className={sceneClass(shape, 'md-scene-text')}
+          x={x}
+          y={y + 4 * k}
+          textAnchor="middle"
+        >
+          {shape.label}
+        </text>
+      )
+    }
+    case 'circle': {
+      const [x, y] = toPixel(shape.at)
+      return <circle className={sceneClass(shape)} cx={x} cy={y} r={shape.r * scale} />
+    }
+    case 'path': {
+      const points = shape.points.map(toPixel)
+      const d =
+        points
+          .map(([x, y], index) => `${index ? 'L' : 'M'}${x.toFixed(2)} ${y.toFixed(2)}`)
+          .join('') + (shape.closed ? 'Z' : '')
+      const [x1, y1] = points[points.length - 2] ?? points[0]
+      const [x2, y2] = points[points.length - 1]
+      const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI
+      const head = SCENE_HEAD * k
+      return (
+        <>
+          <path className={sceneClass(shape)} d={d} />
+          {shape.arrow ? (
+            <path
+              className={sceneClass(shape, 'md-scene-head')}
+              d={`M0 0L${-head} ${head / 2}L${-head} ${-head / 2}Z`}
+              transform={`translate(${x2.toFixed(2)} ${y2.toFixed(2)}) rotate(${angle.toFixed(1)})`}
+            />
+          ) : null}
+        </>
+      )
+    }
+  }
+}
+
+/**
+ * How many drawing units one screen pixel is, so labels and arrowheads keep their size when a
+ * scene is drawn narrower (a layout panel) or wider than its drawing. 1 until measured.
+ */
+function useUnitsPerPixel(width: number): [React.RefObject<SVGSVGElement | null>, number] {
+  const ref = useRef<SVGSVGElement>(null)
+  const [k, setK] = useState(1)
+  useEffect(() => {
+    const element = ref.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const measure = (): void => {
+      const shown = element.getBoundingClientRect().width
+      if (shown > 0) setK(Math.min(3, Math.max(0.6, width / shown)))
+    }
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [width])
+  return [ref, k]
+}
+
+/**
+ * A drawing on its own plane, with square units fitted into the box. Its sliders move it and its
+ * steps add to it; a shape not reached yet is dimmed, as in every stepped diagram.
+ */
+function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
+  const clipId = `md-scene-clip-${useId().replace(/:/g, '')}`
+  const view = useMemo(() => sceneView(scene), [scene])
+  const parameters = useParameters(scene.params)
+  const shapes = useMemo(
+    () => drawScene(scene, parameters.values, view.x),
+    [scene, parameters.values, view.x]
+  )
+  const [x0, x1] = view.x
+  const [y0, y1] = view.y
+  const scale = Math.min(SCENE_BOX.w / (x1 - x0), SCENE_BOX.h / (y1 - y0))
+  const width = (x1 - x0) * scale + SCENE_BOX.pad * 2
+  const height = (y1 - y0) * scale + SCENE_BOX.pad * 2
+  const [planeRef, unitsPerPixel] = useUnitsPerPixel(width)
+  const toPixel = ([x, y]: [number, number]): Pixel => [
+    SCENE_BOX.pad + (x - x0) * scale,
+    SCENE_BOX.pad + (y1 - y) * scale
+  ]
+  const first = shapes.reduce((low, shape) => Math.min(low, shape.step), scene.steps.length)
+  const count = scene.steps.length - first + 1
+  return (
+    <span className="md-visual-scene">
+      {scene.caption ? <span className="md-visual-caption">{scene.caption}</span> : null}
+      <Stepped count={count} rest={false} label={(step) => scene.steps[first + step - 1] ?? ''}>
+        {(step) => {
+          const at = first + (step ?? 0)
+          const partClass = (shape: DrawnShape): string => {
+            if (count <= 1) return 'md-scene-part'
+            if (shape.step > at) return 'md-scene-part is-ahead'
+            return shape.step === at && at > first ? 'md-scene-part is-current' : 'md-scene-part'
+          }
+          return (
+            <svg
+              ref={planeRef}
+              className="md-scene-plane"
+              viewBox={`0 0 ${width.toFixed(1)} ${height.toFixed(1)}`}
+              style={
+                {
+                  maxWidth: `${Math.ceil(width * 1.4)}px`,
+                  '--scene-k': unitsPerPixel
+                } as React.CSSProperties
+              }
+              role="img"
+              aria-label={scene.caption ?? 'Scene'}
+            >
+              <defs>
+                <clipPath id={clipId}>
+                  <rect x={0} y={0} width={width} height={height} />
+                </clipPath>
+              </defs>
+              <g clipPath={`url(#${clipId})`}>
+                {shapes.map((shape, index) => (
+                  <g key={index} className={partClass(shape)}>
+                    <SceneShapeView
+                      shape={shape}
+                      toPixel={toPixel}
+                      scale={scale}
+                      k={unitsPerPixel}
+                    />
+                  </g>
+                ))}
+              </g>
+              {shapes.map((shape, index) => {
+                const spot = sceneLabelSpot(shape, toPixel, scale, unitsPerPixel)
+                return spot ? (
+                  <text
+                    key={index}
+                    className={`md-scene-label ${partClass(shape)}`}
+                    x={spot.at[0]}
+                    y={spot.at[1]}
+                    textAnchor={spot.anchor}
+                  >
+                    {shape.label}
+                  </text>
+                ) : null
+              })}
+            </svg>
+          )
+        }}
+      </Stepped>
+      <ParameterSliders params={scene.params} parameters={parameters} />
+    </span>
+  )
+}
+
 /**
  * One diagram or arrangement of a layout. A panel still streaming in, or one whose lines draw
  * nothing, shows its lines instead.
@@ -1018,6 +1256,8 @@ function VisualBody({ visual }: { visual: Visual }): React.JSX.Element {
           <LayoutPart node={visual.root} />
         </span>
       )
+    case 'scene':
+      return <SceneView scene={visual} />
     case 'flow':
       return (
         <Stepped count={visual.items.length} rest>
