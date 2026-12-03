@@ -34,6 +34,7 @@ import {
   clickRectAt,
   minCardSize,
   openCardSize,
+  successorSize,
   rectAgainst,
   rectCenteredAt,
   rectFromCorner,
@@ -1335,13 +1336,16 @@ function CanvasBoard({
         showNotice(NO_CONTINUE_FAILED)
         return
       }
-      // A page is long; what follows it is a message of the usual size.
-      const full = card.kind === 'page' ? DEFAULT_MESSAGE_SIZE : openCardSize(card)
+      // A page is long; what follows it is a message of the usual size. Otherwise the next
+      // message lines up with the card along the join and is of the usual size across it.
+      const sizeOn = (side: CanvasSide): { w: number; h: number } =>
+        card.kind === 'page' ? DEFAULT_MESSAGE_SIZE : successorSize(openCardSize(card), side)
       const side =
-        sides.find((item) => adjacentSlot(card, item, cardsRef.current, full) !== null) ?? sides[0]
+        sides.find((item) => adjacentSlot(card, item, cardsRef.current, sizeOn(item)) !== null) ??
+        sides[0]
       currentIdRef.current = id
       openDraft({
-        rect: { ...card.rect, ...full },
+        rect: { ...card.rect, ...sizeOn(side) },
         parentId: id,
         side,
         sessions: [id]

@@ -1084,6 +1084,20 @@ export function minCardSize(card: CanvasCard): { w: number; h: number } {
 }
 
 /** The size a card has when open, whether or not it is collapsed now. */
+/**
+ * The size of the message a `+` adds against a card of size `parent` on `side`: the dimension
+ * along the join is the parent's, so the two line up; the other is the usual message size
+ * rather than a copy of the parent's (the user, T67).
+ */
+export function successorSize(
+  parent: { w: number; h: number },
+  side: CanvasSide
+): { w: number; h: number } {
+  return side === 'left' || side === 'right'
+    ? { w: DEFAULT_MESSAGE_SIZE.w, h: parent.h }
+    : { w: parent.w, h: DEFAULT_MESSAGE_SIZE.h }
+}
+
 export function openCardSize(card: CanvasCard): { w: number; h: number } {
   const collapsedFrom = card.kind === 'note' ? undefined : card.collapsedFrom
   return { w: card.rect.w, h: collapsedFrom ?? card.rect.h }

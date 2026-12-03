@@ -114,7 +114,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   where it stood. A text box is an ordinary note dragged there. Links further up the branch show as
   inherited chips. A draft cannot send while a linked answer is streaming.
 - **A `+` is a click or a drag.** It claims the press (`extend` gesture), so its `onClick` is only the
-  keyboard's. A click continues on that side. Let go in open space and an `unheld` draw follows the
+  keyboard's. A click continues on that side, lined up with the card along the join and of the usual
+  message size across it (`successorSize`, T67; a page is followed by a usual-size message). Let go in open space and an `unheld` draw follows the
   pointer from there until the next click (`handleSizingPress` takes that press before a card's own
   handlers), and the draft continues that card wherever it stands; no travel gives the default size.
 - **A draft resizes from the corner away from its parent** (`draftGrowth`, `resizeDraftRect`), by

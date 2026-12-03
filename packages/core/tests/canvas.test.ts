@@ -7,6 +7,7 @@ import type {
   CanvasMoveUpdate,
   CanvasRect
 } from '../src/canvas'
+import { DEFAULT_MESSAGE_SIZE, successorSize } from '../src/canvas'
 import {
   adjacentSlot,
   cardStackRanks,
@@ -1316,5 +1317,16 @@ describe('a card sized by its answer', () => {
     ])
     expect(moved[0]).toMatchObject({ rect: rect(0, 0, 400, 400), unfixed: { w: true } })
     expect(moved[1]).toMatchObject({ rect: rect(600, 50, 400, 280), unfixed: { w: true, h: true } })
+  })
+})
+
+describe('successorSize', () => {
+  const parent = { w: 900, h: 700 }
+
+  it('keeps the parent dimension along the join and the usual size across it', () => {
+    expect(successorSize(parent, 'bottom')).toEqual({ w: 900, h: DEFAULT_MESSAGE_SIZE.h })
+    expect(successorSize(parent, 'top')).toEqual({ w: 900, h: DEFAULT_MESSAGE_SIZE.h })
+    expect(successorSize(parent, 'right')).toEqual({ w: DEFAULT_MESSAGE_SIZE.w, h: 700 })
+    expect(successorSize(parent, 'left')).toEqual({ w: DEFAULT_MESSAGE_SIZE.w, h: 700 })
   })
 })
