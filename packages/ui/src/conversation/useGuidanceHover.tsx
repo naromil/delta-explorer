@@ -233,6 +233,15 @@ export function useGuidanceHover(
             <p className="guidance-bar-question">{visible.mark.question}</p>
             <div className="guidance-bar-actions">
               <span className="guidance-bar-kind">{KIND_LABELS[visible.mark.kind]}</span>
+              {/* Equal choices, neither styled as the default (the user, T66). */}
+              <button
+                type="button"
+                className="guidance-bar-button"
+                title="Hide this mark (or Ctrl+click it)"
+                onClick={() => act('silence')}
+              >
+                Silence
+              </button>
               <button
                 type="button"
                 className="guidance-bar-button"
@@ -240,14 +249,6 @@ export function useGuidanceHover(
                 onClick={() => act('expand')}
               >
                 Expand
-              </button>
-              <button
-                type="button"
-                className="guidance-bar-button is-primary"
-                title="Hide this mark (or Ctrl+click it)"
-                onClick={() => act('silence')}
-              >
-                Silence
               </button>
             </div>
           </div>,

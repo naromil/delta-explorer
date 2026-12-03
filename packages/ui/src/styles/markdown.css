@@ -1605,11 +1605,6 @@
     color var(--dur-1) var(--ease-out);
 }
 
-.guidance-bar-button.is-primary {
-  background: var(--accent-soft);
-  color: var(--text-1);
-}
-
 .guidance-bar-button:hover,
 .guidance-bar-button:focus-visible {
   background: var(--surface-2);
