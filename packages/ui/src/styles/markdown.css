@@ -474,6 +474,64 @@
   white-space: normal;
 }
 
+/* ---- Layout: several diagrams in rows, columns and grids ---- */
+
+.md-visual-layout,
+.md-visual-group,
+.md-visual-caption {
+  display: block;
+}
+
+.md-visual-caption {
+  margin: 0 0 6px;
+  color: var(--text-2);
+  font-size: 0.85em;
+  font-weight: 600;
+}
+
+.md-visual-caption--whole {
+  margin-bottom: 10px;
+  color: var(--text-1);
+  font-size: 0.95em;
+}
+
+.md-visual-group-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.md-visual-group--row > .md-visual-group-items {
+  flex-direction: row;
+  flex-wrap: wrap;
+}
+
+.md-visual-group--row > .md-visual-group-items > * {
+  flex: 1 1 0;
+  min-width: 160px;
+}
+
+.md-visual-group--grid > .md-visual-group-items {
+  display: grid;
+  grid-template-columns: repeat(var(--md-visual-columns, 2), minmax(0, 1fr));
+}
+
+/* Each diagram measures its own width, so a flow in a narrow panel turns as it would alone. */
+.md-visual-panel {
+  display: block;
+  container-type: inline-size;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+@container (max-width: 460px) {
+  .md-visual-group--grid > .md-visual-group-items {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .md-visual-toggle {
   position: absolute;
   top: 4px;

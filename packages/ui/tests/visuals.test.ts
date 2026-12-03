@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { VISUAL_BLOCK_SYNTAX } from '@delta/core/prompts'
 import type { VisualBlockKind } from '@delta/core/prompts'
-import { isVisualLanguage, parseVisual, splitItem } from '../src/lib/visuals'
+import type { LayoutGroup, LayoutPanel, Visual } from '../src/lib/visuals'
+import { LAYOUT_PANEL_LIMIT, isVisualLanguage, parseVisual, splitItem } from '../src/lib/visuals'
 
 /** The example in each syntax note, as the model would copy it. */
 function example(kind: VisualBlockKind): string {
@@ -206,5 +207,80 @@ describe('diagram blocks', () => {
       { from: 2, to: 0, direction: 'none' },
       { from: 0, to: 3, direction: 'forward' }
     ])
+  })
+})
+
+function layoutOf(source: string): Extract<Visual, { kind: 'layout' }> | null {
+  const visual = parseVisual('layout', source)
+  return visual?.kind === 'layout' ? visual : null
+}
+
+describe('layout blocks', () => {
+  it('read the taught example as a captioned row of a flow and a cycle', () => {
+    const layout = layoutOf(example('layout'))
+    expect(layout?.caption).toBe('Photosynthesis in two stages')
+    expect(layout?.root.arrange).toBe('row')
+    const [flow, cycle] = layout?.root.children as LayoutPanel[]
+    expect(flow).toMatchObject({ type: 'panel', kind: 'flow', caption: 'Light reactions' })
+    expect(flow.visual?.kind === 'flow' && flow.visual.items.length).toBe(2)
+    expect(cycle).toMatchObject({ kind: 'cycle', caption: 'Calvin cycle' })
+    expect(cycle.visual?.kind === 'cycle' && cycle.visual.items.length).toBe(3)
+  })
+
+  it('keep a tree panel its own levels and nest arrangements', () => {
+    const layout = layoutOf(
+      [
+        'grid 3: Parts',
+        '  tree: Cell',
+        '    Cell',
+        '      Nucleus',
+        '      Membrane',
+        '  column',
+        '    chart',
+        '      A: 1',
+        '    venn',
+        '      [X]',
+        '      - x'
+      ].join('\n')
+    )
+    const root = layout?.root as LayoutGroup
+    expect(root).toMatchObject({ arrange: 'grid', columns: 3, caption: 'Parts' })
+    const tree = root.children[0] as LayoutPanel
+    expect(tree.source).toBe('Cell\n  Nucleus\n  Membrane')
+    expect(tree.visual?.kind === 'tree' && tree.visual.roots[0].children.length).toBe(2)
+    const column = root.children[1] as LayoutGroup
+    expect(column.arrange).toBe('column')
+    expect(column.children.map((child) => child.type === 'panel' && child.kind)).toEqual([
+      'chart',
+      'venn'
+    ])
+  })
+
+  it('stack top-level diagrams in a column and skip what is not a diagram', () => {
+    const layout = layoutOf(
+      'flow\n  A\n  B\nlayout\n  flow\n    C\npython\n  x = 1\ntimeline\n  1900: x'
+    )
+    expect(layout?.root.arrange).toBe('column')
+    expect(layout?.root.children.map((child) => child.type === 'panel' && child.kind)).toEqual([
+      'flow',
+      'timeline'
+    ])
+  })
+
+  it('draw a panel that is still streaming as its text, and nothing before any panel', () => {
+    expect(layoutOf('caption: Two views\nrow')).toBeNull()
+    const layout = layoutOf('row\n  flow: First\n    A\n  cycle: Second')
+    const [, partial] = layout?.root.children as LayoutPanel[]
+    expect(partial).toMatchObject({ kind: 'cycle', visual: null, source: '' })
+  })
+
+  it('stop at the panel limit and the depth limit', () => {
+    const many = Array.from({ length: LAYOUT_PANEL_LIMIT + 2 }, () => 'flow\n  A').join('\n')
+    expect(layoutOf(many)?.root.children).toHaveLength(LAYOUT_PANEL_LIMIT)
+    const deep = layoutOf('row\n  column\n    row\n      column\n        flow\n          A')
+    const first = deep?.root.children[0] as LayoutGroup
+    const second = first.children[0] as LayoutGroup
+    expect(second.arrange).toBe('row')
+    expect(second.children[0]).toMatchObject({ type: 'panel', kind: 'flow' })
   })
 })

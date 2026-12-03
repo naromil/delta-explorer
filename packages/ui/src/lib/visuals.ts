@@ -1,6 +1,6 @@
 /**
  * Diagrams written as fenced blocks (`flow`, `cycle`, `timeline`, `tree`, `venn`, `matrix`,
- * `graph`, `chart`, `trace`, `network`), read line by line so a block still streaming draws what has
+ * `graph`, `chart`, `trace`, `network`, and `layout`, which arranges several of them), read line by line so a block still streaming draws what has
  * arrived. The syntax the model is taught lives in `VISUAL_BLOCK_SYNTAX`
  * (`@delta/core/prompts`); keep the two in step.
  *
@@ -97,6 +97,41 @@ export type Visual =
   | { kind: 'tree'; roots: VisualTreeNode[] }
   | { kind: 'venn'; sections: VisualSection[] }
   | { kind: 'matrix'; sections: VisualSection[]; x?: [string, string]; y?: [string, string] }
+  | LayoutVisual
+
+/** Any diagram but a layout: what a layout arranges. */
+export type PanelKind = Exclude<VisualBlockKind, 'layout'>
+
+/** One diagram in a layout, with the lines it was drawn from (null while they draw nothing). */
+export interface LayoutPanel {
+  type: 'panel'
+  kind: PanelKind
+  caption?: string
+  visual: Visual | null
+  source: string
+}
+
+/** `row`, `column` or `grid N`: diagrams and further arrangements, in order. */
+export interface LayoutGroup {
+  type: 'group'
+  arrange: 'row' | 'column' | 'grid'
+  /** Columns of a grid (2 to 4); 1 otherwise. */
+  columns: number
+  caption?: string
+  children: LayoutNode[]
+}
+
+export type LayoutNode = LayoutPanel | LayoutGroup
+
+/**
+ * Several diagrams arranged in rows, columns and grids (review #90, step 1). Written so a later
+ * scene language can take it in as a subset: an arrangement line, then what is indented under it.
+ */
+export interface LayoutVisual {
+  kind: 'layout'
+  caption?: string
+  root: LayoutGroup
+}
 
 export function isVisualLanguage(language: string | undefined): language is VisualBlockKind {
   return language !== undefined && Object.hasOwn(VISUAL_BLOCK_SYNTAX, language)
@@ -406,8 +441,116 @@ function parseNetwork(source: string): Visual | null {
   return nodes.length > 0 ? { kind: 'network', nodes, edges } : null
 }
 
+export const LAYOUT_PANEL_LIMIT = 6
+export const LAYOUT_DEPTH_LIMIT = 3
+
+/** The lines with their shared indentation taken off, so a panel's tree keeps its own levels. */
+function dedent(body: string[]): string {
+  const filled = body.filter((line) => line.trim() !== '')
+  if (filled.length === 0) return ''
+  const cut = Math.min(...filled.map(indentOf))
+  return filled.map((line) => line.replace(/\t/g, '  ').slice(cut)).join('\n')
+}
+
+function isPanelKind(word: string): word is PanelKind {
+  return word !== 'layout' && isVisualLanguage(word)
+}
+
+function withoutEmptyGroups(group: LayoutGroup): LayoutGroup {
+  const children = group.children.flatMap((child): LayoutNode[] => {
+    if (child.type === 'panel') return [child]
+    const kept = withoutEmptyGroups(child)
+    return kept.children.length > 0 ? [kept] : []
+  })
+  return { ...group, children }
+}
+
+/**
+ * Arrangement lines (`row`, `column`, `grid 2`) hold what is indented under them; a line naming a
+ * diagram's kind holds the deeper lines below it as that diagram's own source. Top-level entries
+ * stack in a column. A line that is neither is skipped with what is indented under it, so a
+ * layout in a layout or a diagram past the limit draws nothing, and a half-streamed line costs
+ * nothing.
+ */
+function parseLayout(source: string): LayoutVisual | null {
+  const root: LayoutGroup = { type: 'group', arrange: 'column', columns: 1, children: [] }
+  const stack: Array<{ indent: number; group: LayoutGroup; depth: number }> = [
+    { indent: -1, group: root, depth: 0 }
+  ]
+  let caption: string | undefined
+  let panels = 0
+  let open: { indent: number; panel: LayoutPanel; body: string[] } | null = null
+  /** Under a line that names no diagram (a layout in a layout, a code language): skipped. */
+  let skipUnder: number | null = null
+  const close = (): void => {
+    if (!open) return
+    open.panel.source = dedent(open.body)
+    open.panel.visual = parseVisual(open.panel.kind, open.panel.source)
+    open = null
+  }
+  for (const line of source.split(/\r?\n/)) {
+    if (line.trim() === '') continue
+    const indent = indentOf(line)
+    if (open && indent > open.indent) {
+      open.body.push(line)
+      continue
+    }
+    if (skipUnder !== null && indent > skipUnder) continue
+    skipUnder = null
+    close()
+    const text = plain(line)
+    const captionLine = /^caption\s*:\s*(.+)$/i.exec(text)
+    if (captionLine && caption === undefined && root.children.length === 0 && indent === 0) {
+      caption = captionLine[1].trim()
+      continue
+    }
+    while (stack.length > 1 && stack[stack.length - 1].indent >= indent) stack.pop()
+    const parent = stack[stack.length - 1]
+    const head = /^([a-z]+)(?:\s+(\d+))?\s*(?::\s*(.*))?$/i.exec(text)
+    if (!head) continue
+    const word = head[1].toLowerCase()
+    const label = head[3]?.trim() || undefined
+    if (word === 'row' || word === 'column' || word === 'grid') {
+      if (parent.depth >= LAYOUT_DEPTH_LIMIT) continue
+      const columns = word === 'grid' ? Math.min(4, Math.max(2, Number(head[2] ?? 2))) : 1
+      const group: LayoutGroup = {
+        type: 'group',
+        arrange: word,
+        columns,
+        ...(label ? { caption: label } : {}),
+        children: []
+      }
+      parent.group.children.push(group)
+      stack.push({ indent, group, depth: parent.depth + 1 })
+    } else if (isPanelKind(word) && head[2] === undefined && panels < LAYOUT_PANEL_LIMIT) {
+      const panel: LayoutPanel = {
+        type: 'panel',
+        kind: word,
+        ...(label ? { caption: label } : {}),
+        visual: null,
+        source: ''
+      }
+      parent.group.children.push(panel)
+      panels += 1
+      open = { indent, panel, body: [] }
+    } else {
+      skipUnder = indent
+    }
+  }
+  close()
+  if (panels === 0) return null
+  const kept = withoutEmptyGroups(root)
+  const only = kept.children.length === 1 ? kept.children[0] : null
+  return {
+    kind: 'layout',
+    ...(caption ? { caption } : {}),
+    root: only?.type === 'group' ? only : kept
+  }
+}
+
 /** The diagram in `source`, or null when nothing in it can be drawn yet. */
 export function parseVisual(kind: VisualBlockKind, source: string): Visual | null {
+  if (kind === 'layout') return parseLayout(source)
   if (kind === 'graph') return parseGraph(source)
   if (kind === 'chart') return parseChart(source)
   if (kind === 'trace') return parseTrace(source)

@@ -7,6 +7,7 @@ import type {
   ChartFrame,
   Graph,
   GraphParam,
+  LayoutNode,
   NetworkEdge,
   TraceFrame,
   Visual,
@@ -970,8 +971,53 @@ function Trace({ head, frames }: { head?: string[]; frames: TraceFrame[] }): Rea
   )
 }
 
+/**
+ * One diagram or arrangement of a layout. A panel still streaming in, or one whose lines draw
+ * nothing, shows its lines instead.
+ */
+function LayoutPart({ node }: { node: LayoutNode }): React.JSX.Element {
+  if (node.type === 'panel') {
+    return (
+      <span className={`md-visual-panel md-visual-panel--${node.kind}`}>
+        {node.caption ? <span className="md-visual-caption">{node.caption}</span> : null}
+        {node.visual ? (
+          <VisualBody visual={node.visual} />
+        ) : (
+          <span className="md-visual-source">{node.source}</span>
+        )}
+      </span>
+    )
+  }
+  return (
+    <span className={`md-visual-group md-visual-group--${node.arrange}`}>
+      {node.caption ? <span className="md-visual-caption">{node.caption}</span> : null}
+      <span
+        className="md-visual-group-items"
+        style={
+          node.arrange === 'grid'
+            ? ({ '--md-visual-columns': node.columns } as React.CSSProperties)
+            : undefined
+        }
+      >
+        {node.children.map((child, index) => (
+          <LayoutPart key={index} node={child} />
+        ))}
+      </span>
+    </span>
+  )
+}
+
 function VisualBody({ visual }: { visual: Visual }): React.JSX.Element {
   switch (visual.kind) {
+    case 'layout':
+      return (
+        <span className="md-visual-layout">
+          {visual.caption ? (
+            <span className="md-visual-caption md-visual-caption--whole">{visual.caption}</span>
+          ) : null}
+          <LayoutPart node={visual.root} />
+        </span>
+      )
     case 'flow':
       return (
         <Stepped count={visual.items.length} rest>
