@@ -6,6 +6,7 @@ import { CONVERSATION_TITLE_MAX_LENGTH, lastUserTurnId } from '@delta/core/conve
 import {
   ContextMenu,
   ExpandPrompt,
+  confirmAction,
   ExpandSelectionBar,
   useExpansionContextMenu,
   useImageAttachments
@@ -320,7 +321,12 @@ function Conversation({
   const handleDelete = async (): Promise<void> => {
     if (!onDelete || !conversationId) return
     const label = conversationTitle ? `“${conversationTitle}”` : 'this conversation'
-    if (!window.confirm(`Delete ${label}? This cannot be undone.`)) return
+    const confirmed = await confirmAction({
+      message: `Delete ${label}?`,
+      detail: 'This cannot be undone.',
+      confirmLabel: 'Delete'
+    })
+    if (!confirmed) return
     setToolbarError(null)
     try {
       await onDelete()
@@ -354,20 +360,24 @@ function Conversation({
       const turns = turnsRef.current
       const index = turns.findIndex((turn) => turn.id === turnId)
       if (index < 0) return
-      if (index !== turns.length - 1) {
-        const removed = turns.length - index
-        const confirmed = window.confirm(
-          `Regenerate this answer? ${removed} later message${removed === 1 ? '' : 's'} will be removed.`
-        )
-        if (!confirmed) return
+      if (index === turns.length - 1) {
+        onRegenerate(turnId)
+        return
       }
-      onRegenerate(turnId)
+      const removed = turns.length - index
+      void confirmAction({
+        message: 'Regenerate this answer?',
+        detail: `${removed} later message${removed === 1 ? '' : 's'} will be removed.`,
+        confirmLabel: 'Regenerate'
+      }).then((confirmed) => {
+        if (confirmed) onRegenerate(turnId)
+      })
     },
     [onRegenerate]
   )
 
   const handleEditMessage = useCallback(
-    (turnId: number, content: string): boolean => {
+    async (turnId: number, content: string): Promise<boolean> => {
       if (!onEditMessage) return false
       const turns = turnsRef.current
       const index = turns.findIndex((turn) => turn.id === turnId)
@@ -376,9 +386,11 @@ function Conversation({
       // warn when the edit also drops a longer tail of the conversation.
       const removed = turns.length - index - 1
       if (removed > 1) {
-        const confirmed = window.confirm(
-          `Resend this message? ${removed} later messages will be removed.`
-        )
+        const confirmed = await confirmAction({
+          message: 'Resend this message?',
+          detail: `${removed} later messages will be removed.`,
+          confirmLabel: 'Resend'
+        })
         if (!confirmed) return false
       }
       pin()

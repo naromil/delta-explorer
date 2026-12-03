@@ -2070,6 +2070,12 @@
   animation: canvas-confirm-fade 160ms var(--canvas-ease-out) both;
 }
 
+/* The same dialog outside the canvas (`confirmAction`): over the whole window. */
+.canvas-confirm-backdrop.is-page {
+  --canvas-ease-out: cubic-bezier(0.05, 0.7, 0.1, 1);
+  position: fixed;
+}
+
 .canvas-confirm {
   width: 360px;
   max-width: calc(100% - 32px);

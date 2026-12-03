@@ -18,6 +18,7 @@ import type { ContextMenuItem, ContextMenuState } from './ContextMenu'
 import type { ExpandPromptState } from './ExpandPrompt'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
 import type { FramePopupAt } from './ExpansionFrame'
+import { confirmAction } from './confirm-action'
 import type { ExpandOutcome } from './expand-outcome'
 
 export type { ExpansionTarget }
@@ -818,15 +819,24 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
   /* ---- Frame actions ---- */
 
-  const confirmDroppingNested = useCallback((id: number, action: string): boolean => {
-    const nested = findExpansionInTurns(turnsRef.current, id)?.node.children.length ?? 0
-    if (nested === 0) return true
-    return window.confirm(`${action}? The expansions inside this answer will be removed.`)
-  }, [])
+  const confirmDroppingNested = useCallback(
+    async (id: number, action: string, confirmLabel: string): Promise<boolean> => {
+      const nested = findExpansionInTurns(turnsRef.current, id)?.node.children.length ?? 0
+      if (nested === 0) return true
+      return confirmAction({
+        message: `${action}?`,
+        detail: 'The expansions inside this answer will be removed.',
+        confirmLabel
+      })
+    },
+    []
+  )
 
   const regenerateExpansion = useCallback(
     (id: number) => {
-      if (confirmDroppingNested(id, 'Regenerate this answer')) onRetryExpansion?.(id)
+      void confirmDroppingNested(id, 'Regenerate this answer', 'Regenerate').then((ok) => {
+        if (ok) onRetryExpansion?.(id)
+      })
     },
     [confirmDroppingNested, onRetryExpansion]
   )
@@ -841,7 +851,9 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         y: at.y,
         initialPrompt: node.prompt ?? '',
         onSubmit: (prompt) => {
-          if (confirmDroppingNested(id, 'Replace this answer')) onEditExpansion?.(id, prompt)
+          void confirmDroppingNested(id, 'Replace this answer', 'Replace').then((ok) => {
+            if (ok) onEditExpansion?.(id, prompt)
+          })
         }
       })
     },
@@ -850,7 +862,9 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
   const removeExpansion = useCallback(
     (id: number) => {
-      if (confirmDroppingNested(id, 'Remove this answer')) onDismissExpansion?.(id)
+      void confirmDroppingNested(id, 'Remove this answer', 'Remove').then((ok) => {
+        if (ok) onDismissExpansion?.(id)
+      })
     },
     [confirmDroppingNested, onDismissExpansion]
   )

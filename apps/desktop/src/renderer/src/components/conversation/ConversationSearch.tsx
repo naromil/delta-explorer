@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { ConversationSearchResult, ConversationTarget } from '@delta/core/conversation'
 import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
+import { confirmAction } from '@delta/ui/conversation'
 import { formatRelativeTime } from '@delta/ui/lib/format'
 import { findQueryForResult } from './find-text'
 
@@ -98,7 +99,12 @@ function ConversationSearch({
   ): Promise<void> => {
     e.stopPropagation()
     if (openConversationIds.includes(conversation.id)) return
-    if (!window.confirm(`Delete “${conversation.title}”? This cannot be undone.`)) return
+    const confirmed = await confirmAction({
+      message: `Delete “${conversation.title}”?`,
+      detail: 'This cannot be undone.',
+      confirmLabel: 'Delete'
+    })
+    if (!confirmed) return
     try {
       await window.api.deleteConversation(conversation.id)
       // Functional update so a query change during the IPC round-trip cannot be
