@@ -596,7 +596,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
   the auto-loaded notes (so it leaves out what the user knows or silenced) for at most
   `GUIDANCE_MARK_LIMIT` (2, meant to grow) passages, each a _gray area_ (where the material stops) or
-  a _conflict_ (where it pushes against what the reader likely thinks), quoted (a short phrase: `GUIDANCE_QUOTE_WORDS`, longer replies dropped), with the question an
+  a _conflict_ (where it pushes against what the reader likely thinks; the UI calls them "Explore" and "Delta", review #88, while code, saved data and the model prompt keep the old names), quoted (a short phrase: `GUIDANCE_QUOTE_WORDS`, longer replies dropped), with the question an
   expansion would ask. `placeGuidanceMarks` finds each quote and keeps it only on a range an expansion
   could take (`guidanceAnchor`: `anchoredRange`), clear of expansions and other marks, and only if the
   answer is still the same text; an answer is marked once (`marks` set, even empty, is never asked

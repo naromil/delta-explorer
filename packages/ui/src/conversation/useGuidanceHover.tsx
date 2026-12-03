@@ -6,9 +6,10 @@ export type GuidanceAction = 'expand' | 'silence'
 /** Expand or Silence on one mark of the answer a `Markdown` renders. */
 export type GuidanceRequest = (mark: GuidanceMark, action: GuidanceAction) => void
 
+/** What the user sees each kind called (review #88): a gray area is "Explore", a conflict "Delta". */
 const KIND_LABELS: Record<GuidanceKind, string> = {
-  'gray-area': 'Gray area',
-  conflict: 'Conflict'
+  'gray-area': 'Explore',
+  conflict: 'Delta'
 }
 const HIDE_DELAY_MS = 220
 const LEAVE_MS = 180

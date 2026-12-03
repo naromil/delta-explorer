@@ -50,10 +50,10 @@ function GuidanceMarksToggle(): React.JSX.Element {
         </span>
       </label>
       <p className="settings-hint">
-        After an answer in a chat or on the canvas, a dashed outline marks up to two passages: a
-        gray area, where the material stops, or a conflict, where it pushes against what you might
-        expect. Hover one to expand it or silence it; both teach the memory what you know and want.
-        Each answer costs one extra short request to the Assistant model.
+        After an answer in a chat or on the canvas, a dashed outline marks up to two passages: an
+        Explore mark, where the material stops, or a Delta mark, where it pushes against what you
+        might expect. Hover one to expand it or silence it; both teach the memory what you know and
+        want. Each answer costs one extra short request to the Assistant model.
       </p>
       {error && <p className="settings-hint settings-hint--notice">{error}</p>}
     </div>
