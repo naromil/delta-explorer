@@ -109,8 +109,8 @@ import CanvasNoteView, { CanvasNoteDraft } from './CanvasNoteView'
 import CanvasOutline from './CanvasOutline'
 import CanvasSelectionBar from './CanvasSelectionBar'
 import CanvasShortcuts from './CanvasShortcuts'
-import CanvasConfirm from './CanvasConfirm'
-import type { ConfirmRequest } from './CanvasConfirm'
+import ConfirmDialog from '../conversation/ConfirmDialog'
+import type { ConfirmRequest } from '../conversation/ConfirmDialog'
 import type { CanvasTool } from './CanvasToolRail'
 import CanvasToolRail from './CanvasToolRail'
 import {
@@ -2661,7 +2661,7 @@ function CanvasBoard({
 
         {helpOpen ? <CanvasShortcuts onClose={() => setHelpOpen(false)} /> : null}
 
-        {confirming ? <CanvasConfirm request={confirming} onDone={finishConfirm} /> : null}
+        {confirming ? <ConfirmDialog request={confirming} onDone={finishConfirm} /> : null}
 
         <div className="canvas-bottom">
           <CanvasHint

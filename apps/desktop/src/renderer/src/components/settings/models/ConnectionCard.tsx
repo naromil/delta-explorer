@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { confirmAction } from '@delta/ui/conversation'
 import { providerRegistry } from '../../../../../shared/models'
 import type { Connection, ProviderType } from '../../../../../shared/models'
 
@@ -72,10 +73,13 @@ function ConnectionCard({
           <button
             className="btn btn--sm btn--danger"
             onClick={() => {
-              const message =
-                `Delete the “${connection.label || def.label}” connection? ` +
-                'Roles using it will be unassigned.'
-              if (window.confirm(message)) onDelete(connection.id)
+              void confirmAction({
+                message: `Delete the “${connection.label || def.label}” connection?`,
+                detail: 'Roles using it will be unassigned.',
+                confirmLabel: 'Delete'
+              }).then((confirmed) => {
+                if (confirmed) onDelete(connection.id)
+              })
             }}
           >
             Delete

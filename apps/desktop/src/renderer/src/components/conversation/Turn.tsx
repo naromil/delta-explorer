@@ -14,7 +14,8 @@ interface TurnProps {
   onRetry?: (turnId: number) => void
   onRegenerate?: (turnId: number) => void
   /** Returns `false` when the edit was not sent (e.g. the user cancelled a confirm). */
-  onEdit?: (turnId: number, content: string) => boolean
+  /** Resolves true once the edit is sent (it may first ask to drop later messages). */
+  onEdit?: (turnId: number, content: string) => Promise<boolean>
   onRetryExpansion?: (expansionId: number) => void
   onEditExpansion?: (expansionId: number, at: FramePopupAt) => void
   onDismissExpansion?: (expansionId: number) => void
@@ -79,7 +80,9 @@ function Turn({
   const submitEdit = (): void => {
     const trimmed = editDraft.trim()
     if ((trimmed === '' && !hasAttachments) || loading || !onEdit) return
-    if (onEdit(turn.id, trimmed)) setEditing(false)
+    void onEdit(turn.id, trimmed).then((sent) => {
+      if (sent) setEditing(false)
+    })
   }
 
   const handleEditKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {

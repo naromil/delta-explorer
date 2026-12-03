@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Markdown } from '@delta/ui/conversation'
+import { Markdown, confirmAction } from '@delta/ui/conversation'
 
 interface MemoryFile {
   path: string
@@ -122,16 +122,17 @@ function MemoryBrowser(): React.JSX.Element {
 
   const rows = useMemo(() => treeRows(files ?? []), [files])
 
-  const select = (path: string): void => {
+  const select = async (path: string): Promise<void> => {
     if (path === selected) return
-    if (editing && draft !== open?.content && !window.confirm('Discard your unsaved changes?')) {
-      return
-    }
+    if (editing && draft !== open?.content && !(await confirmDiscard())) return
     setDraft(null)
     setStale(false)
     setError(null)
     choose(path)
   }
+
+  const confirmDiscard = (): Promise<boolean> =>
+    confirmAction({ message: 'Discard your unsaved changes?', confirmLabel: 'Discard' })
 
   const startEditing = (): void => {
     if (!open || open.truncated) return
@@ -165,9 +166,12 @@ function MemoryBrowser(): React.JSX.Element {
 
   const remove = async (): Promise<void> => {
     if (!open) return
-    if (!window.confirm(`Delete ${open.path}? The assistant will no longer know what it says.`)) {
-      return
-    }
+    const confirmed = await confirmAction({
+      message: `Delete ${open.path}?`,
+      detail: 'The assistant will no longer know what it says.',
+      confirmLabel: 'Delete'
+    })
+    if (!confirmed) return
     const result = await window.api.memoryRemove(open.path)
     if (!result.ok) {
       setError(result.error)
@@ -188,9 +192,11 @@ function MemoryBrowser(): React.JSX.Element {
     if (e.nativeEvent.isComposing) return
     if (e.key === 'Escape') {
       e.preventDefault()
-      if (draft === open?.content || window.confirm('Discard your unsaved changes?')) {
-        cancelEditing()
-      }
+      if (draft === open?.content) cancelEditing()
+      else
+        void confirmDiscard().then((confirmed) => {
+          if (confirmed) cancelEditing()
+        })
     } else if ((e.ctrlKey || e.metaKey) && (e.key === 's' || e.key === 'Enter')) {
       e.preventDefault()
       void save()
@@ -237,7 +243,7 @@ function MemoryBrowser(): React.JSX.Element {
                   style={{ paddingLeft: 10 + row.depth * 14 }}
                   aria-current={row.file.path === selected ? 'true' : undefined}
                   title={row.file.path}
-                  onClick={() => select(row.file.path)}
+                  onClick={() => void select(row.file.path)}
                 >
                   <span className="kb-memory-file-name">{row.name}</span>
                   {row.file.autoLoaded && (
