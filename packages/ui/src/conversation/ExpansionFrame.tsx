@@ -3,6 +3,7 @@ import { flattenMarkdown } from '@delta/core/rich-text'
 import type { ExpansionNode, GuidanceMark } from '@delta/core/rich-text'
 import { attachmentSrc } from '../lib/image-attachments'
 import { isPlainMarkdown } from '../lib/markdown'
+import { selectingIn } from '../lib/editable'
 import Markdown from './Markdown'
 import type { GuidanceAction } from './useGuidanceHover'
 import ToolActivityLine from './ToolActivityLine'
@@ -212,7 +213,9 @@ function ExpansionFrame({ node, group, ...actions }: ExpansionFrameProps): React
         title={
           question ?? (answerCount > 1 ? 'Click to choose an answer' : 'Click to expand again')
         }
-        onClick={(e) => openPill(e.currentTarget)}
+        onClick={(e) => {
+          if (!selectingIn(e.currentTarget)) openPill(e.currentTarget)
+        }}
         onKeyDown={(e) => {
           const element = e.currentTarget
           handleActivationKey(e, () => openPill(element))
