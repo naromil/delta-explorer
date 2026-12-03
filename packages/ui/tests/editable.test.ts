@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { isEditableTarget } from '../src/lib/editable'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { isEditableTarget, selectingIn } from '../src/lib/editable'
 
 function fakeField(tagName: string, attributes: Record<string, string> = {}): EventTarget {
   const field = {
@@ -29,5 +29,35 @@ describe('isEditableTarget', () => {
     expect(isEditableTarget({ closest: () => null } as unknown as EventTarget)).toBe(false)
     expect(isEditableTarget(null)).toBe(false)
     expect(isEditableTarget({} as EventTarget)).toBe(false)
+  })
+})
+
+describe('selectingIn', () => {
+  const term = {} as Element
+  const elsewhere = {} as Element
+
+  function withSelection(selection: Partial<Selection> | null): void {
+    vi.stubGlobal('window', { getSelection: () => selection })
+  }
+
+  function selectionOver(nodes: Element[]): Partial<Selection> {
+    const range = { intersectsNode: (node: Node) => nodes.includes(node as Element) }
+    return { isCollapsed: false, rangeCount: 1, getRangeAt: () => range as unknown as Range }
+  }
+
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('is true when selected text reaches into the term, so the click ending the drag is not an open', () => {
+    withSelection(selectionOver([term]))
+    expect(selectingIn(term)).toBe(true)
+  })
+
+  it('is false for a plain click and for text selected elsewhere', () => {
+    withSelection({ isCollapsed: true, rangeCount: 1 })
+    expect(selectingIn(term)).toBe(false)
+    withSelection(selectionOver([elsewhere]))
+    expect(selectingIn(term)).toBe(false)
+    withSelection(null)
+    expect(selectingIn(term)).toBe(false)
   })
 })

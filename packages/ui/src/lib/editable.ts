@@ -25,3 +25,13 @@ export function isEditableTarget(target: EventTarget | null): boolean {
   if (field.tagName === 'TEXTAREA') return true
   return field.getAttribute('contenteditable') !== 'false'
 }
+
+/**
+ * True while text is selected that reaches into `element`: the click ending a drag that
+ * selects an expanded term (to copy it) must not open the term.
+ */
+export function selectingIn(element: Element): boolean {
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
+  return selection.getRangeAt(0).intersectsNode(element)
+}

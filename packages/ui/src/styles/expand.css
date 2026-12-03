@@ -145,6 +145,7 @@
 }
 
 .queried-count {
+  user-select: none;
   margin-left: 5px;
   padding: 0 5px;
   border-radius: 8px;
@@ -274,6 +275,14 @@
 .frame .fold-toggle:hover {
   background: rgba(138, 160, 184, 0.28);
   color: var(--text-1);
+}
+
+/*
+ * A term is a button, but its words are still the answer's text: they select and copy
+ * with the rest of a selection (buttons are unselectable by default, base.css).
+ */
+.queried[role='button'] {
+  user-select: text;
 }
 
 .queried {

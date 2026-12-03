@@ -11,6 +11,7 @@ import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../conversation/Markdown'
 import type { GuidanceAction } from '../conversation/useGuidanceHover'
 import { OriginalText } from '../conversation/ExpansionFrame'
+import { selectingIn } from '../lib/editable'
 import ToolActivityLine from '../conversation/ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
 import { nextPinned } from '../lib/stick-to-bottom'
@@ -249,7 +250,9 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           tabIndex={0}
           aria-label={`Go to the expansion of ${flat}`}
           title={node.prompt?.trim() || 'Go to this expansion'}
-          onClick={() => onOpenExpansion(node.id)}
+          onClick={(e) => {
+            if (!selectingIn(e.currentTarget)) onOpenExpansion(node.id)
+          }}
           onKeyDown={(e) => {
             if (e.key !== 'Enter' && e.key !== ' ') return
             e.preventDefault()
