@@ -43,7 +43,7 @@ import {
   setGuidanceMarksInTurns,
   setGuidanceStatusInTurns
 } from '@delta/core/guidance'
-import { GUIDANCE_MARK_LIMIT } from '@delta/core/prompts'
+import { guidanceMarkLimit } from '@delta/core/prompts'
 import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/core/rich-text'
 import {
   applyExpansionChunk,
@@ -520,7 +520,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
             source,
             current.expansions,
             proposals,
-            GUIDANCE_MARK_LIMIT,
+            guidanceMarkLimit(source),
             guidanceAnchor(source)
           )
           if (marks.length === 0) return

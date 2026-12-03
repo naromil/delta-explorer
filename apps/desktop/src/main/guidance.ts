@@ -2,7 +2,7 @@ import type { ProviderMessage } from '@delta/core/messages'
 import type { RoleId } from '../shared/models'
 import type { GuidanceProposal } from '@delta/core/guidance'
 import { parseGuidanceReply } from '@delta/core/guidance'
-import { GUIDANCE_MARK_LIMIT, buildGuidanceInstruction } from '@delta/core/prompts'
+import { buildGuidanceInstruction, guidanceMarkLimit } from '@delta/core/prompts'
 import { loadAppSettings } from './config'
 import { applyContextBudget } from './context-budget'
 import { fitImagesToSupport, modelImageSupport } from './image-support'
@@ -35,9 +35,10 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]
   if (!messages || messages.at(-1)?.role !== 'assistant') return []
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
   if (!fitted) return []
+  const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '')
   const request: ProviderMessage[] = [
     ...fitted,
-    { role: 'user', content: buildGuidanceInstruction(GUIDANCE_MARK_LIMIT, autoLoadedNotes()) }
+    { role: 'user', content: buildGuidanceInstruction(limit, autoLoadedNotes()) }
   ]
   try {
     let reply = ''
@@ -49,7 +50,7 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]
     )) {
       reply += chunk
     }
-    return parseGuidanceReply(reply).slice(0, GUIDANCE_MARK_LIMIT * 2)
+    return parseGuidanceReply(reply).slice(0, limit * 2)
   } catch (err) {
     console.warn('Could not mark guidance:', err)
     return []

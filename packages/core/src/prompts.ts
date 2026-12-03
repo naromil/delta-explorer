@@ -155,8 +155,16 @@ export function buildExpandMemoryPrompt(autoLoaded: AutoLoadedMemory[]): string 
 
 /* ---- Guidance marks ---- */
 
-/** How many passages one answer may mark; the user means to raise it once it proves itself. */
-export const GUIDANCE_MARK_LIMIT = 2
+/**
+ * How many words of an answer earn one mark: marks scale with the answer instead of a fixed
+ * two (the user, T64: "likely one per 50 or 100 words").
+ */
+export const GUIDANCE_WORDS_PER_MARK = 75
+
+/** How many passages an answer may mark: one per `GUIDANCE_WORDS_PER_MARK` words, at least one. */
+export function guidanceMarkLimit(answer: string): number {
+  return Math.max(1, Math.round(readerWordCount(answer) / GUIDANCE_WORDS_PER_MARK))
+}
 
 /**
  * How many words a marked passage may have: a short phrase the outline can sit on, never a

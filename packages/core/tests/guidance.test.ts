@@ -13,7 +13,12 @@ import {
 } from '../src/guidance'
 import type { ExpansionNode, GuidanceMark, RichTextTurn } from '../src/rich-text'
 import { restartExpansion } from '../src/rich-text'
-import { GUIDANCE_MARK_LIMIT, GUIDANCE_QUOTE_WORDS, buildGuidanceInstruction } from '../src/prompts'
+import {
+  GUIDANCE_QUOTE_WORDS,
+  GUIDANCE_WORDS_PER_MARK,
+  buildGuidanceInstruction,
+  guidanceMarkLimit
+} from '../src/prompts'
 
 const answer =
   'Enzymes lower **activation energy**. The two fit like a lock and its key.\n\nAbove 37 °C the active site loses its shape for good.'
@@ -94,8 +99,17 @@ describe('the guidance reply', () => {
     expect(parseGuidanceReply(reply).map((item) => item.question)).toEqual(['Why?', 'q'])
   })
 
+  it('allows one mark per so many words of the answer, at least one', () => {
+    const words = (count: number): string => Array.from({ length: count }, () => 'word').join(' ')
+    expect(guidanceMarkLimit('')).toBe(1)
+    expect(guidanceMarkLimit(words(40))).toBe(1)
+    expect(guidanceMarkLimit(words(GUIDANCE_WORDS_PER_MARK * 2))).toBe(2)
+    expect(guidanceMarkLimit(words(GUIDANCE_WORDS_PER_MARK * 6 + 10))).toBe(6)
+    expect(buildGuidanceInstruction(guidanceMarkLimit(words(450)), [])).toContain('at most 6')
+  })
+
   it('asks for a short phrase, never a sentence', () => {
-    const instruction = buildGuidanceInstruction(GUIDANCE_MARK_LIMIT, [])
+    const instruction = buildGuidanceInstruction(2, [])
     expect(instruction).toContain(`at most ${GUIDANCE_QUOTE_WORDS} words`)
     expect(instruction).toContain('never a whole sentence')
   })
@@ -138,7 +152,7 @@ describe('placing marks', () => {
         { quote: 'active site', kind: 'gray-area', question: 'c' },
         { quote: 'the active site loses', kind: 'gray-area', question: 'd' }
       ],
-      GUIDANCE_MARK_LIMIT
+      2
     )
     expect(marks.map((item) => item.question)).toEqual(['c'])
   })
