@@ -167,8 +167,9 @@ export const DEFAULT_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: 1 }
 
 export const MIN_MESSAGE_SIZE = { w: 200, h: 120 }
 export const MIN_EXPANSION_SIZE = { w: 140, h: 84 }
-export const DEFAULT_MESSAGE_SIZE = { w: 400, h: 280 }
-export const DEFAULT_EXPANSION_SIZE = { w: 280, h: 150 }
+/** About 2.5x what cards held before (review #89, option B): sparser cards, fewer expansions. */
+export const DEFAULT_MESSAGE_SIZE = { w: 560, h: 440 }
+export const DEFAULT_EXPANSION_SIZE = { w: 420, h: 280 }
 export const DEFAULT_PAGE_SIZE = { w: 560, h: 640 }
 export const MIN_NOTE_SIZE = { w: 100, h: 60 }
 export const DEFAULT_NOTE_SIZE = { w: 240, h: 150 }

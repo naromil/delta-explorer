@@ -35,7 +35,7 @@ function isExploreRole(value: unknown): value is ExploreRole {
 }
 
 export const SPAWN_SIZES = {
-  explore: { w: 320, h: 200 },
+  explore: { w: 480, h: 340 },
   visual: { w: 440, h: 340 }
 } as const
 
@@ -155,9 +155,9 @@ export function spawnDistances(
 
 /** The expansion card sizes a guidance mark may ask for; the card's size sets the answer's length. */
 export const GUIDANCE_CARD_SIZES: Record<GuidanceSize, { w: number; h: number }> = {
-  small: { w: 260, h: 140 },
-  medium: { w: 340, h: 220 },
-  large: { w: 440, h: 320 }
+  small: { w: 360, h: 240 },
+  medium: { w: 480, h: 360 },
+  large: { w: 620, h: 500 }
 }
 
 /**
