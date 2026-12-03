@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { VISUAL_BLOCK_SYNTAX } from '@delta/core/prompts'
 import type { DrawnShape, SceneVisual } from '../src/lib/scene'
-import { SCENE_REPEAT_LIMIT, drawScene, sceneValues, sceneView } from '../src/lib/scene'
+import {
+  SCENE_REPEAT_LIMIT,
+  drawScene,
+  firstSceneStep,
+  sceneValues,
+  sceneView
+} from '../src/lib/scene'
 import { startValues } from '../src/lib/sliders'
 import { parseVisual } from '../src/lib/visuals'
 
@@ -138,6 +144,21 @@ describe('scene blocks', () => {
       x: [0, 4],
       y: [-1, 1]
     })
+  })
+
+  it('count steps from the lines, whatever the sliders hide', () => {
+    const scene = sceneOf('a: 0 | 2 | 1\n[One]\ncircle (0, 0, a - 1)\n[Two]\npoint (1, 1)')
+    expect(drawScene(scene, { a: 1 }).map((shape) => shape.step)).toEqual([2])
+    expect(firstSceneStep(scene)).toBe(1)
+    expect(firstSceneStep(sceneOf('point (0, 0)\n[Later]\npoint (1, 1)'))).toBe(0)
+  })
+
+  it('cut only a plot’s outer values from the view, never another shape', () => {
+    const view = sceneView(sceneOf('plot: sin(x)\nrect (-4, -1, 8, 4): box'))
+    expect(view.y[1]).toBeGreaterThan(3)
+    const steep = sceneView(sceneOf('plot: 1/x\npoint (0, 2)'))
+    expect(steep.y[1]).toBeGreaterThan(2)
+    expect(steep.y[1]).toBeLessThan(100)
   })
 
   it('skip what does not read, with what is indented under it, and draw the rest', () => {

@@ -392,6 +392,23 @@ export function parseScene(source: string): SceneVisual | null {
   return scene.nodes.length > 0 ? scene : null
 }
 
+/**
+ * The first step any shape is placed at: the steps before it hold nothing to show. Read from
+ * the lines, not from what the sliders draw, so moving a slider never changes the steps.
+ */
+export function firstSceneStep(scene: SceneVisual): number {
+  const lowest = (nodes: SceneNode[]): number =>
+    nodes.reduce(
+      (low, node) =>
+        Math.min(
+          low,
+          node.type === 'group' || node.type === 'repeat' ? lowest(node.children) : node.step
+        ),
+      scene.steps.length
+    )
+  return lowest(scene.nodes)
+}
+
 function highestStep(nodes: SceneNode[]): number {
   return nodes.reduce(
     (high, node) =>
@@ -617,15 +634,16 @@ export function sceneView(scene: SceneVisual): { x: [number, number]; y: [number
       [-5, 5]
     )
   if (scene.yRange) return { x, y: scene.yRange }
-  const plotted = corners.flatMap((vars) =>
-    drawScene(scene, vars, x)
-      .filter((shape) => shape.type === 'path' && !shape.closed)
-      .flatMap(reach)
-  )
-  const ys = [...fixed, ...plotted].map(([, py]) => py).sort((a, b) => a - b)
+  const onlyPlots: SceneVisual = { ...scene, nodes: onlyPlotNodes(scene.nodes) }
+  const plotted = corners
+    .flatMap((vars) => drawScene(onlyPlots, vars, x).flatMap(reach))
+    .map(([, py]) => py)
+    .sort((a, b) => a - b)
   // An asymptote must not flatten everything else: the outer 2% of a plot's values are cut.
-  const trim = plotted.length > 20 ? Math.floor(ys.length * 0.02) : 0
-  return { x, y: extent(ys.slice(trim, ys.length - trim || undefined), [-5, 5]) }
+  // Only the plots' own: every other shape stays in view whole.
+  const trim = plotted.length > 20 ? Math.floor(plotted.length * 0.02) : 0
+  const ys = [...fixed.map(([, py]) => py), ...plotted.slice(trim, plotted.length - trim)]
+  return { x, y: extent(ys, [-5, 5]) }
 }
 
 function withoutPlotNodes(nodes: SceneNode[]): SceneNode[] {
@@ -635,5 +653,15 @@ function withoutPlotNodes(nodes: SceneNode[]): SceneNode[] {
       return [{ ...node, children: withoutPlotNodes(node.children) }]
     }
     return [node]
+  })
+}
+
+function onlyPlotNodes(nodes: SceneNode[]): SceneNode[] {
+  return nodes.flatMap((node): SceneNode[] => {
+    if (node.type === 'plot') return [node]
+    if (node.type === 'group' || node.type === 'repeat') {
+      return [{ ...node, children: onlyPlotNodes(node.children) }]
+    }
+    return []
   })
 }

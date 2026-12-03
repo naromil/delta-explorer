@@ -18,7 +18,7 @@ import type {
 import { parseVisual, startValues } from '../lib/visuals'
 import { parameterCorners } from '../lib/sliders'
 import type { DrawnShape, SceneVisual } from '../lib/scene'
-import { drawScene, sceneView } from '../lib/scene'
+import { drawScene, firstSceneStep, sceneView } from '../lib/scene'
 
 /**
  * A diagram drawn from a fenced block. Everything is a span, because inside an expansion frame
@@ -1142,7 +1142,7 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
     SCENE_BOX.pad + (x - x0) * scale,
     SCENE_BOX.pad + (y1 - y) * scale
   ]
-  const first = shapes.reduce((low, shape) => Math.min(low, shape.step), scene.steps.length)
+  const first = useMemo(() => firstSceneStep(scene), [scene])
   const count = scene.steps.length - first + 1
   return (
     <span className="md-visual-scene">
