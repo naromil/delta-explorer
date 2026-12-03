@@ -119,10 +119,18 @@ function Conversation({
   const [titleDraft, setTitleDraft] = useState('')
   const titleSettledRef = useRef(false)
   const turnsRef = useRef(state.turns)
+  const conversationIdRef = useRef(conversationId)
 
   useEffect(() => {
     turnsRef.current = state.turns
   }, [state.turns])
+  useEffect(() => {
+    conversationIdRef.current = conversationId
+  }, [conversationId])
+
+  // A confirmation waits, and meanwhile the popup can open another conversation here: an answer
+  // given for one must not act on the next (turn ids repeat across conversations).
+  const stillOpen = (id: string | null | undefined): boolean => conversationIdRef.current === id
   const {
     ctxMenu,
     expandPrompt,
@@ -321,12 +329,13 @@ function Conversation({
   const handleDelete = async (): Promise<void> => {
     if (!onDelete || !conversationId) return
     const label = conversationTitle ? `“${conversationTitle}”` : 'this conversation'
+    const asked = conversationId
     const confirmed = await confirmAction({
       message: `Delete ${label}?`,
       detail: 'This cannot be undone.',
       confirmLabel: 'Delete'
     })
-    if (!confirmed) return
+    if (!confirmed || !stillOpen(asked)) return
     setToolbarError(null)
     try {
       await onDelete()
@@ -365,12 +374,13 @@ function Conversation({
         return
       }
       const removed = turns.length - index
+      const asked = conversationIdRef.current
       void confirmAction({
         message: 'Regenerate this answer?',
         detail: `${removed} later message${removed === 1 ? '' : 's'} will be removed.`,
         confirmLabel: 'Regenerate'
       }).then((confirmed) => {
-        if (confirmed) onRegenerate(turnId)
+        if (confirmed && conversationIdRef.current === asked) onRegenerate(turnId)
       })
     },
     [onRegenerate]
@@ -386,12 +396,13 @@ function Conversation({
       // warn when the edit also drops a longer tail of the conversation.
       const removed = turns.length - index - 1
       if (removed > 1) {
+        const asked = conversationIdRef.current
         const confirmed = await confirmAction({
           message: 'Resend this message?',
           detail: `${removed} later messages will be removed.`,
           confirmLabel: 'Resend'
         })
-        if (!confirmed) return false
+        if (!confirmed || conversationIdRef.current !== asked) return false
       }
       pin()
       onEditMessage(turnId, content)
