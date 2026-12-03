@@ -763,9 +763,14 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   The renderer allowlist must match `isSafeExternalUrl`, so every other scheme (`mailto:` included)
   renders as plain text instead of a link that does nothing. The tooltip always shows the real URL,
   never a model-written title.
-- **Fenced code is highlighted without touching offsets.** Fenced code never carried `data-src`
-  and still does not, so it stays non-expandable. `highlightCode` only wraps text in `hljs-*`
-  spans; the text is unchanged, so Copy stays exact. Blocks over 20k chars stay plain because
+- **Fenced code is highlighted without touching offsets.** `highlightCode` only wraps text in
+  `hljs-*` spans; the text is unchanged. Since T65 the text of a fenced block (not a diagram
+  language, and only when its content is its verbatim source slice, so not indented in a list)
+  is targetable: `withCodeText` gives the `code` node one text child, expansions and marks
+  splice into it like a paragraph's, and `overlayCode` lays the sourced pieces (each a
+  `data-src` span) and expansion elements over the highlighted tree. Part of one line is a
+  `text` target; a range over several lines widens to the whole block (`atom`), as do saved
+  whole-block expansions. Copy reads the code from the `pre`'s `data-code`, never the page text. Blocks over 20k chars stay plain because
   highlighting re-runs on every streamed chunk.
 - **Math must never move an offset.** `parseMarkdown` is the single entry point. `\(…\)` and
   `\[…\]` are rewritten to `$$` in place (both delimiters are two characters, code is skipped);

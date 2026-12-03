@@ -12,6 +12,13 @@
   transition: opacity 0.25s ease;
 }
 
+/* An expansion inside a line of code reads as prose beside it, not as more code (T65). */
+pre .frame.expanded {
+  font-family: var(--font-sans);
+  white-space: normal;
+  vertical-align: top;
+}
+
 .frame.loading {
   border-color: var(--text-3);
   background: rgba(120, 120, 120, 0.06);

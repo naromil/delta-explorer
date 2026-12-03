@@ -309,10 +309,14 @@ describe('syntax highlighting', () => {
     expect(html).toContain('language-ts')
   })
 
-  it('leaves the code text unchanged, so Copy and offsets are unaffected', () => {
+  it('leaves the code text unchanged and maps each piece to its source offset', () => {
     const code = 'function add(a, b) {\n  return a + b // sum\n}'
-    expect(textOf(renderMarkdown('```js\n' + code + '\n```'))).toContain(code)
-    expect(renderMarkdown('```js\n' + code + '\n```')).not.toContain('data-src')
+    const source = '```js\n' + code + '\n```'
+    const html = renderMarkdown(source)
+    expect(textOf(html)).toContain(code)
+    expect(html).toContain('hljs-keyword')
+    expect(html).toContain(`data-src="${source.indexOf('function')}"`)
+    expect(html).toContain(`data-src="${source.indexOf('return')}"`)
   })
 
   it('renders an unknown or missing language as plain text', () => {
@@ -329,7 +333,38 @@ describe('syntax highlighting', () => {
     )
     expect(
       isAnchoredRange(source, { start: source.indexOf('const'), end: source.indexOf(' =') })
-    ).toBe(false)
+    ).toBe(true)
+  })
+
+  it('draws an expansion inside a line of code in place of its text', () => {
+    const source = 'Intro\n\n```js\nconst total = add(a, b)\nreturn total\n```'
+    const start = source.indexOf('add(a, b)')
+    const end = start + 'add(a, b)'.length
+    const html = renderMarkdown(source, [
+      expansion({ id: 4, start, end, originalText: 'add(a, b)', answer: 'Adds the two.' })
+    ])
+    expect(html).toContain('Adds the two.')
+    expect(html).toContain(`data-src="${end}"`)
+    expect(textOf(html)).toContain('return total')
+  })
+
+  it('outlines a guidance mark inside code once, across the token spans it covers', () => {
+    const source = '```js\nconst total = add(a, b)\n```'
+    const start = source.indexOf('const')
+    const end = source.indexOf(' =')
+    const html = renderToStaticMarkup(
+      createElement(Markdown, {
+        source,
+        expansions: [],
+        marks: [{ start, end, kind: 'gray-area', question: 'Why const?', status: 'open' }],
+        onGuidance: noop,
+        onFold: noop,
+        onUnfold: noop,
+        renderExpansion: () => null
+      })
+    )
+    expect(html.match(/md-guidance-first/g)).toHaveLength(1)
+    expect(html.match(/md-guidance-last/g)).toHaveLength(1)
   })
 })
 
@@ -457,14 +492,35 @@ describe('wider selections', () => {
     expect(anchoredRange(source, { start: 2, end: source.indexOf(' d') })).toBeNull()
   })
 
-  it('targets a whole code block or formula as one atom', () => {
+  it('targets text inside one line of code exactly, and several lines as the whole block', () => {
     const code = 'Intro\n\n```js\nconst a = 1\n\nconst b = 2\n```\n\nOutro'
     const inside = code.indexOf('const b')
     expect(anchoredRange(code, { start: inside, end: inside + 5 })).toEqual({
-      start: code.indexOf('```js'),
-      end: code.lastIndexOf('```') + 3,
+      start: inside,
+      end: inside + 5,
+      kind: 'text'
+    })
+    const block = { start: code.indexOf('```js'), end: code.lastIndexOf('```') + 3, kind: 'atom' }
+    expect(anchoredRange(code, { start: code.indexOf('a = 1'), end: inside + 5 })).toEqual(block)
+    // An expansion saved on the whole block still anchors there.
+    expect(isAnchoredRange(code, block)).toBe(true)
+    const oneLine = '```js\nconst a = 1\n```'
+    expect(anchoredRange(oneLine, { start: 0, end: oneLine.length })?.kind).toBe('atom')
+  })
+
+  it('keeps a diagram block and indented code whole', () => {
+    const flow = '```flow\nA -> B\n```'
+    expect(anchoredRange(flow, { start: flow.indexOf('A'), end: flow.indexOf('A') + 1 })).toEqual({
+      start: 0,
+      end: flow.length,
       kind: 'atom'
     })
+    const listed = '- item\n\n  ```js\n  const a = 1\n  ```'
+    const at = listed.indexOf('const')
+    expect(anchoredRange(listed, { start: at, end: at + 5 })?.kind).toBe('atom')
+  })
+
+  it('targets a whole formula as one atom', () => {
     const math = 'Intro\n\n$$\ny^2\n$$\n'
     const block = anchoredRange(math, { start: math.indexOf('y^2'), end: math.indexOf('y^2') + 1 })
     expect(block?.kind).toBe('atom')

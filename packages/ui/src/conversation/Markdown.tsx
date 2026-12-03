@@ -16,7 +16,7 @@ import * as jsxRuntime from 'react/jsx-runtime'
 import { toHast } from 'mdast-util-to-hast'
 import type { Handlers } from 'mdast-util-to-hast'
 import { toJsxRuntime } from 'hast-util-to-jsx-runtime'
-import type { Element, Root as HastRoot } from 'hast'
+import type { Element, ElementContent, Root as HastRoot } from 'hast'
 import type { Root as MdastRoot } from 'mdast'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { isSameRange } from '@delta/core/rich-text'
@@ -25,7 +25,13 @@ import { highlightCode } from '../lib/highlight'
 import { renderMath } from '../lib/math'
 import { safeHref } from '../lib/safe-url'
 import { isVisualLanguage } from '../lib/visuals'
-import { EXPANSION_NODE, SOURCED_TEXT, isDisplayMath, prepareMarkdownTree } from '../lib/markdown'
+import {
+  EXPANSION_NODE,
+  SOURCED_TEXT,
+  codeContentStart,
+  isDisplayMath,
+  prepareMarkdownTree
+} from '../lib/markdown'
 import type { MarkdownNode } from '../lib/markdown'
 import VisualBlock from './VisualBlock'
 import { guidanceKey, useGuidanceHover } from './useGuidanceHover'
@@ -135,10 +141,12 @@ function MathFormula(props: MathFormulaProps): React.JSX.Element {
 
 interface CodeBlockProps {
   children?: React.ReactNode
+  /** The code as written: the block may show expansions inside it, which Copy leaves out. */
+  'data-code'?: string
 }
 
 /** Block-mode fenced code with its own Copy button, so copying needs no manual selection. */
-function CodeBlock({ children }: CodeBlockProps): React.JSX.Element {
+function CodeBlock({ children, 'data-code': code }: CodeBlockProps): React.JSX.Element {
   const preRef = useRef<HTMLPreElement>(null)
   const timerRef = useRef<number | null>(null)
   const [copied, setCopied] = useState(false)
@@ -151,7 +159,7 @@ function CodeBlock({ children }: CodeBlockProps): React.JSX.Element {
 
   const handleCopy = async (): Promise<void> => {
     // mdast-util-to-hast appends one newline to every fenced block.
-    const text = (preRef.current?.textContent ?? '').replace(/\n$/, '')
+    const text = code ?? (preRef.current?.textContent ?? '').replace(/\n$/, '')
     try {
       await navigator.clipboard.writeText(text)
     } catch {
@@ -265,26 +273,107 @@ function guidanceProperties(node: MarkdownNode, guidanceScope: string): Record<s
     : {}
 }
 
+/** One stretch of a code block's content: sourced text, or an expansion standing in its place. */
+interface CodePiece {
+  from: number
+  to: number
+  text?: MarkdownNode
+  expansionId?: number
+}
+
+function codePieces(node: MarkdownNode): CodePiece[] {
+  const pieces: CodePiece[] = []
+  for (const child of node.children ?? []) {
+    if (child.type === SOURCED_TEXT && child.src !== undefined) {
+      pieces.push({ from: child.src, to: child.src + (child.value ?? '').length, text: child })
+    } else if (child.type === EXPANSION_NODE && child.range && child.id !== undefined) {
+      pieces.push({ from: child.range.start, to: child.range.end, expansionId: child.id })
+    }
+  }
+  return pieces
+}
+
+function expansionElement(id: number): Element {
+  return {
+    type: 'element',
+    tagName: EXPANSION_ELEMENT,
+    properties: { 'data-expansion-id': id },
+    children: []
+  }
+}
+
+/**
+ * Lays a code block's pieces over its highlighted text: each run of text becomes a sourced
+ * span (its offset, highlight and guidance mark) inside the token span it belongs to, and an
+ * expansion takes the place of its text where that text starts. The highlighter's text is the
+ * code itself, so walking it in order keeps the offsets exact.
+ */
+function overlayCode(
+  nodes: ElementContent[],
+  pieces: CodePiece[],
+  cursor: { at: number },
+  sourced: (text: MarkdownNode, from: number, value: string) => Element
+): ElementContent[] {
+  const out: ElementContent[] = []
+  for (const node of nodes) {
+    if (node.type === 'element') {
+      out.push({ ...node, children: overlayCode(node.children, pieces, cursor, sourced) })
+      continue
+    }
+    if (node.type !== 'text') {
+      out.push(node)
+      continue
+    }
+    const from = cursor.at
+    const to = from + node.value.length
+    cursor.at = to
+    let covered = from
+    for (const piece of pieces) {
+      if (piece.to <= from || piece.from >= to) continue
+      if (piece.expansionId !== undefined) {
+        if (piece.from >= from) out.push(expansionElement(piece.expansionId))
+      } else if (piece.text) {
+        const start = Math.max(from, piece.from)
+        const end = Math.min(to, piece.to)
+        // A piece cut by token spans closes a mark's outline only at its own ends.
+        const guidance = piece.text.guidance && {
+          ...piece.text.guidance,
+          first: piece.text.guidance.first === true && start === piece.from,
+          last: piece.text.guidance.last === true && end === piece.to
+        }
+        const text = guidance ? { ...piece.text, guidance } : piece.text
+        out.push(sourced(text, start, node.value.slice(start - from, end - from)))
+      }
+      covered = Math.max(covered, Math.min(to, piece.to))
+    }
+    // The newline after the last line belongs to no piece.
+    if (covered < to) out.push({ type: 'text', value: node.value.slice(covered - from) })
+  }
+  return out
+}
+
 function createHandlers(
   source: string,
   anchored: boolean,
   guidanceScope: string,
   leaving: number[]
 ): Handlers {
+  const sourcedSpan = (node: MarkdownNode, src: number, value: string): Element => {
+    const className = sourcedClasses(node, leaving)
+    return {
+      type: 'element',
+      tagName: 'span',
+      properties: {
+        ...(anchored ? { 'data-src': src } : {}),
+        ...(className.length > 0 ? { className } : {}),
+        ...guidanceProperties(node, guidanceScope)
+      },
+      children: [{ type: 'text', value }]
+    }
+  }
   return {
-    [SOURCED_TEXT]: (_state, node: MarkdownNode) => {
-      const className = sourcedClasses(node, leaving)
-      return {
-        type: 'element',
-        tagName: 'span',
-        properties: {
-          ...(anchored ? { 'data-src': node.src ?? 0 } : {}),
-          ...(className.length > 0 ? { className } : {}),
-          ...guidanceProperties(node, guidanceScope)
-        },
-        children: [{ type: 'text', value: node.value ?? '' }]
-      }
-    },
+    [SOURCED_TEXT]: (_state, node: MarkdownNode) =>
+      sourcedSpan(node, node.src ?? 0, node.value ?? ''),
     [EXPANSION_NODE]: (_state, node: MarkdownNode) => ({
       type: 'element',
       tagName: EXPANSION_ELEMENT,
@@ -309,10 +398,17 @@ function createHandlers(
           children: []
         }
       }
+      // Same trailing newline as the default handler; CodeBlock's Copy strips it.
+      const highlighted = highlightCode(node.value ? `${node.value}\n` : '', language)
+      const contentStart = node.children ? codeContentStart(node, source) : null
+      const children =
+        contentStart === null
+          ? highlighted
+          : overlayCode(highlighted, codePieces(node), { at: contentStart }, sourcedSpan)
       return {
         type: 'element',
         tagName: 'pre',
-        properties: {},
+        properties: { 'data-code': node.value ?? '' },
         children: [
           {
             type: 'element',
@@ -321,8 +417,7 @@ function createHandlers(
               ...(language ? { className: [`language-${language}`] } : {}),
               ...atomProperties(node, anchored)
             },
-            // Same trailing newline as the default handler; CodeBlock's Copy strips it.
-            children: highlightCode(node.value ? `${node.value}\n` : '', language)
+            children
           }
         ]
       }

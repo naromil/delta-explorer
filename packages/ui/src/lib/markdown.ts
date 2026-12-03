@@ -14,6 +14,7 @@ import type {
   TextHighlight
 } from '@delta/core/rich-text'
 import { activeExpansion, isSameRange } from '@delta/core/rich-text'
+import { VISUAL_BLOCK_SYNTAX } from '@delta/core/prompts'
 
 export const SOURCED_TEXT = 'sourcedText'
 export const EXPANSION_NODE = 'expansion'
@@ -36,6 +37,8 @@ export interface MarkdownNode {
    */
   guidance?: { start: number; kind: GuidanceKind; first?: boolean; last?: boolean }
   lang?: string | null
+  /** An expansion node's source range, for a code block that places it among its own pieces. */
+  range?: ExpansionRange
   position?: MarkdownPosition
   children?: MarkdownNode[]
 }
@@ -171,10 +174,51 @@ export function isDisplayMath(source: string, node: MarkdownNode): boolean {
   return delimiter === '$$' || delimiter === '\\['
 }
 
+/* ---- Code text ----
+ * A fenced code block shows its source verbatim, so its text can be targeted like a paragraph's
+ * (the user, T65): `withCodeText` gives such a block one text child at the offsets of its
+ * content. A block in a diagram language is drawn, not shown, and a block whose content is not
+ * its source slice (indented inside a list or quote) cannot map offsets: both keep no children
+ * and stay whole targets.
+ */
+
+/** Where a fenced block's content starts in `source`: after its opening fence line. */
+export function codeContentStart(node: MarkdownNode, source: string): number | null {
+  const start = offsetAt(node.position, 'start')
+  if (start === null) return null
+  const next = source.indexOf('\n', start) + 1
+  return next > 0 ? next : null
+}
+
+function codeTextNode(node: MarkdownNode, source: string): MarkdownNode | null {
+  const language = node.lang?.split(/\s+/)[0]
+  if (language !== undefined && Object.hasOwn(VISUAL_BLOCK_SYNTAX, language)) return null
+  const value = node.value ?? ''
+  const contentStart = codeContentStart(node, source)
+  if (contentStart === null || value === '') return null
+  if (source.slice(contentStart, contentStart + value.length) !== value) return null
+  return textNode(value, contentStart, contentStart + value.length)
+}
+
+function withCodeText(tree: MarkdownNode, source: string): MarkdownNode {
+  walk(tree, (node) => {
+    if (node.type !== 'code') return
+    const text = codeTextNode(node, source)
+    if (text) node.children = [text]
+  })
+  return tree
+}
+
+/** The tree expansions and marks are anchored in: `parseMarkdown` with code blocks' text. */
+function parseAnchorable(source: string): MarkdownNode {
+  return withCodeText(parseMarkdown(source), source)
+}
+
 /* ---- Anchoring ----
  * An expansion replaces its range with one inline element, so a range must be
  * something that can be lifted out of the tree whole: part of one text node, a
- * run of siblings in one phrasing parent, or one code block or formula.
+ * run of siblings in one phrasing parent, or one code block or formula. Inside a code
+ * block, part of one line is text; a range over several lines takes the whole block.
  */
 
 /** Rendered without `data-src` text and only ever targeted as a whole. */
@@ -238,6 +282,11 @@ function anchorIn(node: MarkdownNode, range: ExpansionRange, source: string): An
   if (child.type === 'text') {
     return { start: Math.max(range.start, start), end: Math.min(range.end, end), kind: 'text' }
   }
+  if (child.type === 'code' && child.children && (range.start > start || range.end < end)) {
+    const inner = anchorIn(child, range, source)
+    if (inner && !source.slice(inner.start, inner.end).includes('\n')) return inner
+    return { start, end, kind: 'atom' }
+  }
   if (ATOMS.has(child.type)) return { start, end, kind: 'atom' }
   if (INLINE_WRAPPERS.has(child.type) && range.start <= start && range.end >= end) {
     return { start, end, kind: 'inline' }
@@ -252,7 +301,7 @@ function anchorIn(node: MarkdownNode, range: ExpansionRange, source: string): An
  */
 export function anchoredRange(source: string, range: ExpansionRange): AnchoredRange | null {
   if (range.start >= range.end) return null
-  return anchorIn(parseMarkdown(source), range, source)
+  return anchorIn(parseAnchorable(source), range, source)
 }
 
 /** Whether an expansion can sit on exactly this range. */
@@ -284,7 +333,11 @@ function spliceRun(
     const before = (first.value ?? '').slice(0, expansion.start - start)
     if (before !== '') nodes.push(textNode(before, start, expansion.start))
   }
-  nodes.push({ type: EXPANSION_NODE, id: expansion.id })
+  nodes.push({
+    type: EXPANSION_NODE,
+    id: expansion.id,
+    range: { start: expansion.start, end: expansion.end }
+  })
   if (last.type === 'text') {
     const start = offsetAt(last.position, 'start') ?? 0
     const end = offsetAt(last.position, 'end') ?? 0
@@ -454,7 +507,7 @@ export function prepareMarkdownTree(
   highlights: TextHighlight[] = [],
   marks: GuidanceMark[] = []
 ): MarkdownNode {
-  const tree = parseMarkdown(source)
+  const tree = parseAnchorable(source)
   for (const expansion of visibleExpansions(expansions)) spliceInChildren(tree, expansion)
   markSourceText(tree, source, { highlights, marks })
   markGuidanceEdges(tree)
