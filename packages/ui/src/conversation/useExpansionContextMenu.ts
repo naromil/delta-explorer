@@ -821,13 +821,23 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
   const confirmDroppingNested = useCallback(
     async (id: number, action: string, confirmLabel: string): Promise<boolean> => {
-      const nested = findExpansionInTurns(turnsRef.current, id)?.node.children.length ?? 0
-      if (nested === 0) return true
-      return confirmAction({
+      const before = findExpansionInTurns(turnsRef.current, id)
+      if (!before || before.node.children.length === 0) return true
+      const confirmed = await confirmAction({
         message: `${action}?`,
         detail: 'The expansions inside this answer will be removed.',
         confirmLabel
       })
+      // Another conversation may have opened meanwhile, and expansion ids repeat across them.
+      const after = findExpansionInTurns(turnsRef.current, id)
+      return (
+        confirmed &&
+        after !== null &&
+        after.turn.id === before.turn.id &&
+        after.node.start === before.node.start &&
+        after.node.end === before.node.end &&
+        after.node.originalText === before.node.originalText
+      )
     },
     []
   )
