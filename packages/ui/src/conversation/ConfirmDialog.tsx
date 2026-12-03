@@ -11,7 +11,7 @@ export interface ConfirmRequest {
 
 /**
  * The app's one confirmation, in its own look (the browser's `confirm` is not themed).
- * Enter confirms and Esc cancels; while it is open no other key acts. The canvas draws it over
+ * Enter confirms and Esc cancels; Tab moves between its two buttons and no other key acts. The canvas draws it over
  * the board (`page` off); everywhere else `confirmAction` (confirm-action.tsx) draws it over the
  * whole window.
  */
@@ -25,6 +25,7 @@ function ConfirmDialog({
   page?: boolean
 }): React.JSX.Element {
   const confirmRef = useRef<HTMLButtonElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     confirmRef.current?.focus({ preventScroll: true })
@@ -36,6 +37,13 @@ function ConfirmDialog({
       } else if (e.key === 'Enter' && document.activeElement === confirmRef.current) {
         e.preventDefault()
         onDone(true)
+      } else if (e.key === 'Tab') {
+        // Focus stays on the dialog's buttons: past them, Enter would press a button behind it.
+        e.preventDefault()
+        const buttons = [...(dialogRef.current?.querySelectorAll('button') ?? [])]
+        const at = buttons.findIndex((button) => button === document.activeElement)
+        const next = at < 0 ? confirmRef.current : buttons[(at + 1) % buttons.length]
+        next?.focus({ preventScroll: true })
       }
     }
     window.addEventListener('keydown', handleKeyDown, true)
@@ -54,6 +62,7 @@ function ConfirmDialog({
       onContextMenu={(e) => e.preventDefault()}
     >
       <div
+        ref={dialogRef}
         className="canvas-confirm"
         role="alertdialog"
         aria-modal="true"
