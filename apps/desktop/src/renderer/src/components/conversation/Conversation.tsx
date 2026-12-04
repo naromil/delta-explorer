@@ -57,7 +57,7 @@ interface ConversationProps {
 
 const SUGGESTIONS = [
   'What have I been learning recently?',
-  'Quiz me on something from my history',
+  'Map out a field that is new to me',
   'Explain a concept step by step'
 ]
 
