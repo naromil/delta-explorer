@@ -16,7 +16,7 @@ import type {
   VisualTreeNode
 } from '../lib/visuals'
 import { parseVisual, startValues } from '../lib/visuals'
-import { parameterCorners } from '../lib/sliders'
+import { constant, parameterCorners } from '../lib/sliders'
 import type { DrawnShape, SceneVisual } from '../lib/scene'
 import { drawScene, firstSceneStep, sceneView } from '../lib/scene'
 
@@ -716,6 +716,68 @@ function useParameters(params: GraphParam[]): {
   }
 }
 
+/**
+ * A slider's value, which the reader may also type (T70): a number or an expression without x
+ * (`pi/2`, `sqrt(2)`), taken on Enter or when the field is left and kept between the slider's
+ * ends. Escape, or text that is not a number, puts the shown value back.
+ */
+function ParameterValue({
+  param,
+  value,
+  onSet
+}: {
+  param: GraphParam
+  value: number
+  onSet: (value: number) => void
+}): React.JSX.Element {
+  const [draft, setDraft] = useState<string | null>(null)
+  // Escape blurs the field, and the blur must not take the text it just dropped.
+  const dropped = useRef(false)
+  const shown = formatParameter(value, param)
+  const commit = (): void => {
+    const text = dropped.current ? null : draft
+    dropped.current = false
+    setDraft(null)
+    if (text === null) return
+    const typed = constant(text)
+    if (typed !== null) onSet(Math.min(param.max, Math.max(param.min, typed)))
+  }
+  return (
+    <label className="md-graph-param-value">
+      <span>{param.name} =</span>
+      <input
+        type="text"
+        inputMode="decimal"
+        className="md-graph-param-input"
+        aria-label={`Type the value of ${param.name} (${formatParameter(param.min, param)} to ${formatParameter(param.max, param)})`}
+        title={`Type a value from ${formatParameter(param.min, param)} to ${formatParameter(param.max, param)}`}
+        spellCheck={false}
+        size={Math.max(4, shown.length + 1)}
+        value={draft ?? shown}
+        onFocus={(e) => {
+          dropped.current = false
+          setDraft(shown)
+          e.currentTarget.select()
+        }}
+        onChange={(e) => setDraft(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => {
+          e.stopPropagation()
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            commit()
+            e.currentTarget.blur()
+          } else if (e.key === 'Escape') {
+            e.preventDefault()
+            dropped.current = true
+            e.currentTarget.blur()
+          }
+        }}
+      />
+    </label>
+  )
+}
+
 /** A row per slider: play it back and forth, its value, and the slider itself. */
 function ParameterSliders({
   params,
@@ -739,9 +801,11 @@ function ParameterSliders({
             >
               <Icon name={isPlaying ? 'pause' : 'play'} />
             </button>
-            <span className="md-graph-param-value">
-              {param.name} = {formatParameter(value, param)}
-            </span>
+            <ParameterValue
+              param={param}
+              value={value}
+              onSet={(next) => parameters.set(param.name, next)}
+            />
             <input
               type="range"
               className="md-graph-slider"

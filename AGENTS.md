@@ -578,7 +578,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   share one scale across frames, and a trace cell is keyed by its text so a changed value flashes. A
   `graph` line `a: min | max | start` declares a parameter (`isParameterName`: one letter, never x, y
   or e; at most 3), read before the curves so it may be declared after its use. Curves, vertical lines
-  and point coordinates are `Fn(x, vars)`, a slider sets the value and its play button sweeps it by
+  and point coordinates are `Fn(x, vars)`, a slider sets the value (or the reader types it into the value field, T70) and its play button sweeps it by
   `requestAnimationFrame`, and the view is fitted once to every parameter's ends and start
   (`parameterCorners`) so the axes stand still while the curve moves. Motion between states is CSS
   transitions, switched off under `prefers-reduced-motion`. Give a new kind of motion a declarative
