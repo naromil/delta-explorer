@@ -208,6 +208,31 @@ describe('diagram blocks', () => {
       { from: 0, to: 3, direction: 'forward' }
     ])
   })
+
+  it('read a link written backwards as the forward link it means', () => {
+    const visual = parseVisual('network', 'Fox <- Rabbit: eats\nRabbit <-- Grass\nOwl ← Mouse')
+    if (visual?.kind !== 'network') throw new Error('not a network')
+    expect(visual.nodes).toEqual(['Fox', 'Rabbit', 'Grass', 'Owl', 'Mouse'])
+    expect(visual.edges).toEqual([
+      { from: 1, to: 0, direction: 'forward', label: 'eats' },
+      { from: 2, to: 1, direction: 'forward' },
+      { from: 4, to: 3, direction: 'forward' }
+    ])
+  })
+
+  it('read chart values with a currency sign or an exponent, and leave out ones that are not a number', () => {
+    const visual = parseVisual(
+      'chart',
+      'Revenue: $1,200\nLoss: -$5\nPopulation: 1.2e6\nShare: 3/4\nCells: 5 × 10^6\nRate: 3.5%'
+    )
+    if (visual?.kind !== 'chart') throw new Error('not a chart')
+    expect(visual.frames[0].bars).toEqual([
+      { label: 'Revenue', value: 1200 },
+      { label: 'Loss', value: -5 },
+      { label: 'Population', value: 1200000 },
+      { label: 'Rate', value: 3.5 }
+    ])
+  })
 })
 
 function layoutOf(source: string): Extract<Visual, { kind: 'layout' }> | null {

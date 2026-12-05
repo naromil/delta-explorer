@@ -290,6 +290,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         if (!matches(request)) continue
         // Forgotten first, so a late chunk cannot land on what is being removed.
         requestsRef.current.delete(requestId)
+        // Its settling answer will never arrive, so the explorations it asked for go with it.
+        if (request.kind === 'send') pendingExploresRef.current.delete(request.turnId)
         cancelStream(requestId)
         askerStopsRef.current.delete(requestId)
       }
