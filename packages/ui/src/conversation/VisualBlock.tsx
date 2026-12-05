@@ -17,7 +17,8 @@ import type {
 } from '../lib/visuals'
 import { parseVisual, startValues } from '../lib/visuals'
 import { constant, parameterCorners } from '../lib/sliders'
-import type { DrawnShape, SceneVisual } from '../lib/scene'
+import { renderMath } from '../lib/math'
+import type { DrawnShape, SceneEnd, SceneVisual } from '../lib/scene'
 import { drawScene, firstSceneStep, sceneView } from '../lib/scene'
 
 /**
@@ -78,11 +79,14 @@ function Stepped({
   count,
   rest,
   label,
+  duration,
   children
 }: {
   count: number
   rest: boolean
   label?: (step: number) => string
+  /** How long a step stays when playing, in ms; `STEP_MS` when left out. */
+  duration?: (step: number) => number | undefined
   children: (step: number | null) => React.JSX.Element
 }): React.JSX.Element {
   const [at, setAt] = useState<number | null>(null)
@@ -92,13 +96,16 @@ function Stepped({
 
   useEffect(() => {
     if (!playing) return
-    const timer = window.setTimeout(() => {
-      const next = Math.min((step ?? -1) + 1, last)
-      setAt(next)
-      if (next >= last) setPlaying(false)
-    }, STEP_MS)
+    const timer = window.setTimeout(
+      () => {
+        const next = Math.min((step ?? -1) + 1, last)
+        setAt(next)
+        if (next >= last) setPlaying(false)
+      },
+      (step === null ? undefined : duration?.(step)) ?? STEP_MS
+    )
     return () => window.clearTimeout(timer)
-  }, [playing, step, last])
+  }, [playing, step, last, duration])
 
   const go = (next: number): void => {
     setPlaying(false)
@@ -1044,6 +1051,10 @@ function Trace({ head, frames }: { head?: string[]; frames: TraceFrame[] }): Rea
 /** The widest a scene is drawn, and the tallest; units stay square inside them. */
 const SCENE_BOX = { w: 400, h: 300, pad: 14 }
 const SCENE_HEAD = 7
+/** A node's radius on screen, in pixels: a graph's vertex, whatever the scene's units. */
+const SCENE_NODE_R = 11
+/** A node label longer than this sits beside the circle instead of inside it. */
+const SCENE_NODE_INSIDE = 3
 
 type Pixel = [number, number]
 
@@ -1058,6 +1069,24 @@ function sceneClass(shape: DrawnShape, extra = ''): string {
   ]
     .filter(Boolean)
     .join(' ')
+}
+
+/** `$…$` in a label is TeX (#114 step 5); the rest is plain text. */
+function hasMath(label: string): boolean {
+  return /\$[^$]+\$/.test(label)
+}
+
+/** About how wide a label is drawn, in pixels at k = 1; TeX counted by its source, roughly. */
+function labelWidth(label: string): number {
+  const text = label.replace(/\$([^$]+)\$/g, (_, tex: string) =>
+    tex.replace(/\\[a-z]+/gi, 'x').replace(/[{}^_]/g, '')
+  )
+  return Math.max(1, text.length) * 6.2
+}
+
+/** A box's half width and half height on screen, around its label. */
+function boxHalf(label: string, k: number): Pixel {
+  return [((labelWidth(label) + 16) / 2) * k, (hasMath(label) ? 13 : 11) * k]
 }
 
 /** Where a shape's label goes: by a dot, past an arrow's head, inside a closed shape. */
@@ -1078,27 +1107,203 @@ function labelSpot(points: Pixel[], closed: boolean, arrow: boolean, k: number):
   return [(x1 + x2) / 2 + 4 * k, (y1 + y2) / 2 - 5 * k]
 }
 
-/** Where a shape's label goes, and how it is anchored; null when it has none. */
+/** How far from its centre an element's outline is, along the unit direction (ux, uy). */
+function outlineReach(end: SceneEnd, ux: number, uy: number, scale: number, k: number): number {
+  const inBox = (hw: number, hh: number): number =>
+    Math.min(
+      Math.abs(ux) > 1e-9 ? hw / Math.abs(ux) : Infinity,
+      Math.abs(uy) > 1e-9 ? hh / Math.abs(uy) : Infinity
+    )
+  switch (end.type) {
+    case 'node':
+      return SCENE_NODE_R * k
+    case 'circle':
+      return end.r * scale
+    case 'point':
+      return 5 * k
+    case 'box': {
+      const [hw, hh] = boxHalf(end.label, k)
+      return inBox(hw, hh)
+    }
+    case 'rect':
+      return inBox((end.w * scale) / 2, (end.h * scale) / 2)
+  }
+}
+
+/** An edge's path between its ends' outlines, bowed when another joins the same two. */
+function edgeGeometry(
+  shape: Extract<DrawnShape, { type: 'edge' }>,
+  toPixel: (point: [number, number]) => Pixel,
+  scale: number,
+  k: number
+): {
+  d: string
+  start: Pixel
+  end: Pixel
+  startAngle: number
+  endAngle: number
+  middle: Pixel
+} | null {
+  const [x1, y1] = toPixel(shape.from)
+  const [x2, y2] = toPixel(shape.to)
+  const length = Math.hypot(x2 - x1, y2 - y1)
+  if (length < 1e-6) return null
+  // The bow's control point, off the middle to one side.
+  const cx = (x1 + x2) / 2 - ((y2 - y1) / length) * shape.bend * length
+  const cy = (y1 + y2) / 2 + ((x2 - x1) / length) * shape.bend * length
+  const towards = (fx: number, fy: number, tx: number, ty: number): Pixel => {
+    const l = Math.hypot(tx - fx, ty - fy) || 1
+    return [(tx - fx) / l, (ty - fy) / l]
+  }
+  const [ux1, uy1] = towards(x1, y1, cx, cy)
+  const [ux2, uy2] = towards(x2, y2, cx, cy)
+  const r1 = outlineReach(shape.fromEnd, ux1, uy1, scale, k) + 1.5 * k
+  const r2 = outlineReach(shape.toEnd, ux2, uy2, scale, k) + 1.5 * k
+  if (r1 + r2 >= length) return null
+  const start: Pixel = [x1 + ux1 * r1, y1 + uy1 * r1]
+  const end: Pixel = [x2 + ux2 * r2, y2 + uy2 * r2]
+  const d =
+    shape.bend === 0
+      ? `M${start[0].toFixed(2)} ${start[1].toFixed(2)}L${end[0].toFixed(2)} ${end[1].toFixed(2)}`
+      : `M${start[0].toFixed(2)} ${start[1].toFixed(2)}Q${cx.toFixed(2)} ${cy.toFixed(2)} ${end[0].toFixed(2)} ${end[1].toFixed(2)}`
+  const degrees = (dx: number, dy: number): number => (Math.atan2(dy, dx) * 180) / Math.PI
+  return {
+    d,
+    start,
+    end,
+    // Heads point out of the line at each end.
+    endAngle: degrees(-ux2, -uy2),
+    startAngle: degrees(-ux1, -uy1),
+    middle:
+      shape.bend === 0
+        ? [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
+        : [(x1 + 2 * cx + x2) / 4, (y1 + 2 * cy + y2) / 4]
+  }
+}
+
+/** Where a shape's label goes, and how it is anchored; null when it is drawn with the shape. */
 function sceneLabelSpot(
   shape: DrawnShape,
   toPixel: (point: [number, number]) => Pixel,
   scale: number,
   k: number
 ): { at: Pixel; anchor: 'start' | 'middle' } | null {
-  if (!shape.label || shape.type === 'text') return null
-  if (shape.type === 'dot') {
-    const [x, y] = toPixel(shape.at)
-    return { at: [x + 6 * k, y - 6 * k], anchor: 'start' }
+  if (!shape.label || shape.type === 'text' || shape.type === 'box') return null
+  switch (shape.type) {
+    case 'dot': {
+      const [x, y] = toPixel(shape.at)
+      return { at: [x + 6 * k, y - 6 * k], anchor: 'start' }
+    }
+    case 'node': {
+      if (shape.label.length <= SCENE_NODE_INSIDE && !hasMath(shape.label)) return null
+      const [x, y] = toPixel(shape.at)
+      return { at: [x + (SCENE_NODE_R + 4) * k, y - (SCENE_NODE_R - 2) * k], anchor: 'start' }
+    }
+    case 'circle': {
+      const [x, y] = toPixel(shape.at)
+      const r = shape.r * scale
+      return { at: [x + r * 0.75 + 4 * k, y - r * 0.75 - 3 * k], anchor: 'start' }
+    }
+    case 'edge': {
+      const geometry = edgeGeometry(shape, toPixel, scale, k)
+      if (!geometry) return null
+      return { at: [geometry.middle[0], geometry.middle[1] - 4 * k], anchor: 'middle' }
+    }
+    case 'component': {
+      const [x, y] = toPixel([shape.at[0], shape.at[1] + shape.h])
+      return { at: [x, y - 5 * k], anchor: 'start' }
+    }
+    case 'path':
+      return {
+        at: labelSpot(shape.points.map(toPixel), shape.closed, shape.arrow, k),
+        anchor: shape.closed ? 'middle' : 'start'
+      }
   }
-  if (shape.type === 'circle') {
-    const [x, y] = toPixel(shape.at)
-    const r = shape.r * scale
-    return { at: [x + r * 0.75 + 4 * k, y - r * 0.75 - 3 * k], anchor: 'start' }
+}
+
+/**
+ * A label: plain SVG text, or, holding `$…$`, TeX set by KaTeX in a foreignObject (its HTML is
+ * KaTeX's, with links and scripts off; see `renderMath`).
+ */
+function SceneLabel({
+  text,
+  at,
+  anchor,
+  k,
+  className
+}: {
+  text: string
+  at: Pixel
+  anchor: 'start' | 'middle'
+  k: number
+  className: string
+}): React.JSX.Element {
+  if (!hasMath(text)) {
+    return (
+      <text className={className} x={at[0]} y={at[1]} textAnchor={anchor}>
+        {text}
+      </text>
+    )
   }
-  return {
-    at: labelSpot(shape.points.map(toPixel), shape.closed, shape.arrow, k),
-    anchor: shape.closed ? 'middle' : 'start'
-  }
+  const width = (labelWidth(text) + 40) * k
+  const height = 26 * k
+  const html = text
+    .split(/(\$[^$]+\$)/)
+    .map((part) =>
+      /^\$[^$]+\$$/.test(part)
+        ? renderMath(part.slice(1, -1), false)
+        : part.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)
+    )
+    .join('')
+  return (
+    <foreignObject
+      className="md-scene-math"
+      x={anchor === 'middle' ? at[0] - width / 2 : at[0]}
+      y={at[1] - height * 0.7}
+      width={width}
+      height={height}
+    >
+      <span
+        className={`md-scene-math-text ${className}`}
+        style={{ textAlign: anchor === 'middle' ? 'center' : 'left' }}
+        dangerouslySetInnerHTML={{ __html: html }}
+      />
+    </foreignObject>
+  )
+}
+
+/** A diagram held in the scene as an element, drawn by its own view in its box. */
+function SceneComponent({
+  shape,
+  toPixel,
+  scale
+}: {
+  shape: Extract<DrawnShape, { type: 'component' }>
+  toPixel: (point: [number, number]) => Pixel
+  scale: number
+}): React.JSX.Element {
+  const visual = useMemo(
+    () => parseVisual(shape.kind as VisualBlockKind, shape.source),
+    [shape.kind, shape.source]
+  )
+  const [x, y] = toPixel([shape.at[0], shape.at[1] + shape.h])
+  return (
+    <foreignObject
+      className="md-scene-component"
+      x={x}
+      y={y}
+      width={shape.w * scale}
+      height={shape.h * scale}
+    >
+      <span className={`md-visual md-visual--${shape.kind} md-scene-component-body`}>
+        {visual && visual.kind !== 'layout' && visual.kind !== 'scene' ? (
+          <VisualBody visual={visual} />
+        ) : (
+          <span className="md-visual-source">{shape.source}</span>
+        )}
+      </span>
+    </foreignObject>
+  )
 }
 
 /** A shape, drawn inside the plane's clip; its label is drawn apart, over the clip's edge. */
@@ -1113,7 +1318,15 @@ function SceneShapeView({
   scale: number
   /** Drawing units per screen pixel, for what keeps its size on screen. */
   k: number
-}): React.JSX.Element {
+}): React.JSX.Element | null {
+  const head = SCENE_HEAD * k
+  const arrowHead = (at: Pixel, angle: number): React.JSX.Element => (
+    <path
+      className={sceneClass(shape, 'md-scene-head')}
+      d={`M0 0L${-head} ${head / 2}L${-head} ${-head / 2}Z`}
+      transform={`translate(${at[0].toFixed(2)} ${at[1].toFixed(2)}) rotate(${angle.toFixed(1)})`}
+    />
+  )
   switch (shape.type) {
     case 'dot': {
       const [x, y] = toPixel(shape.at)
@@ -1122,16 +1335,76 @@ function SceneShapeView({
     case 'text': {
       const [x, y] = toPixel(shape.at)
       return (
-        <text
+        <SceneLabel
           className={sceneClass(shape, 'md-scene-text')}
-          x={x}
-          y={y + 4 * k}
-          textAnchor="middle"
-        >
-          {shape.label}
-        </text>
+          text={shape.label ?? ''}
+          at={[x, y + 4 * k]}
+          anchor="middle"
+          k={k}
+        />
       )
     }
+    case 'node': {
+      const [x, y] = toPixel(shape.at)
+      const inside =
+        shape.label && shape.label.length <= SCENE_NODE_INSIDE && !hasMath(shape.label)
+          ? shape.label
+          : null
+      return (
+        <>
+          <circle
+            className={sceneClass(shape, 'md-scene-node')}
+            cx={x}
+            cy={y}
+            r={SCENE_NODE_R * k}
+          />
+          {inside ? (
+            <text className="md-scene-node-label" x={x} y={y + 3.8 * k} textAnchor="middle">
+              {inside}
+            </text>
+          ) : null}
+        </>
+      )
+    }
+    case 'box': {
+      const [x, y] = toPixel(shape.at)
+      const label = shape.label ?? ''
+      const [hw, hh] = boxHalf(label, k)
+      return (
+        <>
+          <rect
+            className={sceneClass(shape, 'md-scene-box')}
+            x={x - hw}
+            y={y - hh}
+            width={hw * 2}
+            height={hh * 2}
+            rx={4 * k}
+          />
+          {label ? (
+            <SceneLabel
+              className="md-scene-box-label"
+              text={label}
+              at={[x, y + 3.8 * k]}
+              anchor="middle"
+              k={k}
+            />
+          ) : null}
+        </>
+      )
+    }
+    case 'edge': {
+      const geometry = edgeGeometry(shape, toPixel, scale, k)
+      if (!geometry) return null
+      return (
+        <>
+          <path className={sceneClass(shape)} d={geometry.d} />
+          {shape.direction !== 'none' ? arrowHead(geometry.end, geometry.endAngle) : null}
+          {shape.direction === 'both' ? arrowHead(geometry.start, geometry.startAngle) : null}
+        </>
+      )
+    }
+    case 'component':
+      return <SceneComponent shape={shape} toPixel={toPixel} scale={scale} />
     case 'circle': {
       const [x, y] = toPixel(shape.at)
       return <circle className={sceneClass(shape)} cx={x} cy={y} r={shape.r * scale} />
@@ -1145,17 +1418,10 @@ function SceneShapeView({
       const [x1, y1] = points[points.length - 2] ?? points[0]
       const [x2, y2] = points[points.length - 1]
       const angle = (Math.atan2(y2 - y1, x2 - x1) * 180) / Math.PI
-      const head = SCENE_HEAD * k
       return (
         <>
           <path className={sceneClass(shape)} d={d} />
-          {shape.arrow ? (
-            <path
-              className={sceneClass(shape, 'md-scene-head')}
-              d={`M0 0L${-head} ${head / 2}L${-head} ${-head / 2}Z`}
-              transform={`translate(${x2.toFixed(2)} ${y2.toFixed(2)}) rotate(${angle.toFixed(1)})`}
-            />
-          ) : null}
+          {shape.arrow ? arrowHead([x2, y2], angle) : null}
         </>
       )
     }
@@ -1185,17 +1451,14 @@ function useUnitsPerPixel(width: number): [React.RefObject<SVGSVGElement | null>
 }
 
 /**
- * A drawing on its own plane, with square units fitted into the box. Its sliders move it and its
- * steps add to it; a shape not reached yet is dimmed, as in every stepped diagram.
+ * A drawing on its own plane, with square units fitted into the box. Its sliders move it, and
+ * its stages add to it and change it; a shape not reached yet is dimmed, as in every stepped
+ * diagram, and the stage's heading narrates below.
  */
 function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
   const clipId = `md-scene-clip-${useId().replace(/:/g, '')}`
   const view = useMemo(() => sceneView(scene), [scene])
   const parameters = useParameters(scene.params)
-  const shapes = useMemo(
-    () => drawScene(scene, parameters.values, view.x),
-    [scene, parameters.values, view.x]
-  )
   const [x0, x1] = view.x
   const [y0, y1] = view.y
   const scale = Math.min(SCENE_BOX.w / (x1 - x0), SCENE_BOX.h / (y1 - y0))
@@ -1208,63 +1471,77 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
   ]
   const first = useMemo(() => firstSceneStep(scene), [scene])
   const count = scene.steps.length - first + 1
+  const stepping = count > 1
+  const duration = useMemo(
+    () =>
+      (step: number): number | undefined => {
+        const seconds = scene.stages[first + step - 1]?.seconds
+        return seconds === undefined ? undefined : seconds * 1000
+      },
+    [scene, first]
+  )
   return (
     <span className="md-visual-scene">
       {scene.caption ? <span className="md-visual-caption">{scene.caption}</span> : null}
-      <Stepped count={count} rest={false} label={(step) => scene.steps[first + step - 1] ?? ''}>
+      <Stepped count={count} rest={false} duration={duration}>
         {(step) => {
           const at = first + (step ?? 0)
-          const partClass = (shape: DrawnShape): string => {
-            if (count <= 1) return 'md-scene-part'
-            if (shape.step > at) return 'md-scene-part is-ahead'
-            return shape.step === at && at > first ? 'md-scene-part is-current' : 'md-scene-part'
-          }
+          const shapes = drawScene(scene, parameters.values, view.x, stepping ? at : undefined)
+          const partClass = (shape: DrawnShape): string =>
+            `md-scene-part${shape.ahead ? ' is-ahead' : ''}${shape.current ? ' is-current' : ''}`
+          const narration = stepping && at > 0 ? scene.steps[at - 1] : undefined
           return (
-            <svg
-              ref={planeRef}
-              className="md-scene-plane"
-              viewBox={`0 0 ${width.toFixed(1)} ${height.toFixed(1)}`}
-              style={
-                {
-                  maxWidth: `${Math.ceil(width * 1.4)}px`,
-                  '--scene-k': unitsPerPixel
-                } as React.CSSProperties
-              }
-              role="img"
-              aria-label={scene.caption ?? 'Scene'}
-            >
-              <defs>
-                <clipPath id={clipId}>
-                  <rect x={0} y={0} width={width} height={height} />
-                </clipPath>
-              </defs>
-              <g clipPath={`url(#${clipId})`}>
-                {shapes.map((shape, index) => (
-                  <g key={index} className={partClass(shape)}>
-                    <SceneShapeView
-                      shape={shape}
-                      toPixel={toPixel}
-                      scale={scale}
+            <>
+              <svg
+                ref={planeRef}
+                className="md-scene-plane"
+                viewBox={`0 0 ${width.toFixed(1)} ${height.toFixed(1)}`}
+                style={
+                  {
+                    maxWidth: `${Math.ceil(width * 1.4)}px`,
+                    '--scene-k': unitsPerPixel
+                  } as React.CSSProperties
+                }
+                role="img"
+                aria-label={scene.caption ?? 'Scene'}
+              >
+                <defs>
+                  <clipPath id={clipId}>
+                    <rect x={0} y={0} width={width} height={height} />
+                  </clipPath>
+                </defs>
+                <g clipPath={`url(#${clipId})`}>
+                  {shapes.map((shape, index) => (
+                    <g key={index} className={partClass(shape)}>
+                      <SceneShapeView
+                        shape={shape}
+                        toPixel={toPixel}
+                        scale={scale}
+                        k={unitsPerPixel}
+                      />
+                    </g>
+                  ))}
+                </g>
+                {shapes.map((shape, index) => {
+                  const spot = sceneLabelSpot(shape, toPixel, scale, unitsPerPixel)
+                  return spot && shape.label ? (
+                    <SceneLabel
+                      key={index}
+                      className={`md-scene-label ${partClass(shape)}`}
+                      text={shape.label}
+                      at={spot.at}
+                      anchor={spot.anchor}
                       k={unitsPerPixel}
                     />
-                  </g>
-                ))}
-              </g>
-              {shapes.map((shape, index) => {
-                const spot = sceneLabelSpot(shape, toPixel, scale, unitsPerPixel)
-                return spot ? (
-                  <text
-                    key={index}
-                    className={`md-scene-label ${partClass(shape)}`}
-                    x={spot.at[0]}
-                    y={spot.at[1]}
-                    textAnchor={spot.anchor}
-                  >
-                    {shape.label}
-                  </text>
-                ) : null
-              })}
-            </svg>
+                  ) : null
+                })}
+              </svg>
+              {stepping ? (
+                <span className="md-scene-narration" aria-live="polite">
+                  {narration ?? ''}
+                </span>
+              ) : null}
+            </>
           )
         }}
       </Stepped>

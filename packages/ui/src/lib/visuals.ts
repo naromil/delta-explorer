@@ -434,6 +434,11 @@ function isPanelKind(word: string): word is PanelKind {
   return word !== 'layout' && isVisualLanguage(word)
 }
 
+/** A diagram a scene may hold as one of its elements: any but a scene or a layout. */
+function isComponentKind(word: string): boolean {
+  return word !== 'scene' && isPanelKind(word)
+}
+
 function withoutEmptyGroups(group: LayoutGroup): LayoutGroup {
   const children = group.children.flatMap((child): LayoutNode[] => {
     if (child.type === 'panel') return [child]
@@ -533,7 +538,9 @@ export function parseVisual(kind: VisualBlockKind, source: string): Visual | nul
   if (kind === 'layout') return parseLayout(source)
   // Every layout is a scene too: one that arranges diagrams instead of drawing.
   if (kind === 'scene') {
-    return sceneArranges(source, isPanelKind) ? parseLayout(source) : parseScene(source)
+    return sceneArranges(source, isPanelKind)
+      ? parseLayout(source)
+      : parseScene(source, isComponentKind)
   }
   if (kind === 'graph') return parseGraph(source)
   if (kind === 'chart') return parseChart(source)

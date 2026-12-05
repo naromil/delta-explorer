@@ -206,4 +206,187 @@ describe('scene blocks', () => {
     const [inner] = layout.root.children
     expect(inner.type === 'panel' && inner.visual).toBeNull()
   })
+
+  it('name elements, draw nodes and boxes, and join named elements with edges (#114 step 1)', () => {
+    const shapes = drawn(
+      [
+        'A = node (0, 0)',
+        'B = box (2, 0): Bee',
+        'A -> B: link',
+        'B <- A dashed',
+        'A -- B -- A'
+      ].join('\n')
+    )
+    const a = shapes.find((shape) => shape.name === 'A')
+    const b = shapes.find((shape) => shape.name === 'B')
+    expect(a).toMatchObject({ type: 'node', at: [0, 0], label: 'A' })
+    expect(b).toMatchObject({ type: 'box', at: [2, 0], label: 'Bee' })
+    const edges = shapes.filter((shape) => shape.type === 'edge')
+    expect(edges.map((edge) => edge.type === 'edge' && [edge.direction, edge.label])).toEqual([
+      ['forward', 'link'],
+      ['forward', undefined],
+      ['none', undefined],
+      ['none', undefined]
+    ])
+    // `B <- A` is the edge A -> B; a pair joined more than once bows apart.
+    const [first, second, third] = edges
+    expect(first.type === 'edge' && first.from).toEqual([0, 0])
+    expect(second).toMatchObject({ from: [0, 0], to: [2, 0], style: { dashed: true } })
+    expect(first.type === 'edge' && first.bend).toBe(0)
+    expect(second.type === 'edge' && second.bend).not.toBe(0)
+    expect(third.type === 'edge' && third.bend).not.toBe(second.type === 'edge' && second.bend)
+    expect(edges[1]).toMatchObject({
+      fromEnd: { type: 'node' },
+      toEnd: { type: 'box', label: 'Bee' }
+    })
+  })
+
+  it('place what no line places: names only edges mention, in layers when the edges point down', () => {
+    const shapes = drawn('A -> B\nA -> C\nB -> D')
+    const at = (name: string): [number, number] => {
+      const shape = shapes.find((candidate) => candidate.name === name)
+      if (shape?.type !== 'node') throw new Error(`no node ${name}`)
+      return shape.at
+    }
+    expect(shapes.filter((shape) => shape.type === 'node')).toHaveLength(4)
+    expect(at('A')[1]).toBeGreaterThan(at('B')[1])
+    expect(at('B')[1]).toBeCloseTo(at('C')[1], 6)
+    expect(at('D')[1]).toBeLessThan(at('B')[1])
+    expect(at('D')[0]).toBeCloseTo(at('B')[0], 6)
+    expect(at('B')[0]).not.toBeCloseTo(at('C')[0], 3)
+    // Undirected or looping edges get the force layout: still a place for each, all apart.
+    const ring = drawn('A -- B\nB -- C\nC -> A').filter((shape) => shape.type === 'node')
+    expect(ring).toHaveLength(3)
+    const spots = ring.map((shape) => (shape.type === 'node' ? shape.at.join(',') : ''))
+    expect(new Set(spots).size).toBe(3)
+    expect(ring.every((shape) => shape.type === 'node' && shape.at.every(Number.isFinite))).toBe(
+      true
+    )
+  })
+
+  it('place an element beside another, as a chain of them needs (#114 step 2)', () => {
+    const shapes = drawn(
+      [
+        'C = box below B: cell',
+        'A = node (1, 1)',
+        'B = node right of A by 2',
+        'D = node above A'
+      ].join('\n')
+    )
+    const at = (name: string): unknown => shapes.find((shape) => shape.name === name)
+    expect(at('B')).toMatchObject({ at: [3, 1] })
+    expect(at('C')).toMatchObject({ at: [3, 0], label: 'cell' })
+    expect(at('D')).toMatchObject({ at: [1, 2] })
+    // Beside an element that never comes: left out.
+    expect(drawn('point (0, 0)\nE = node left of Nowhere')).toHaveLength(1)
+  })
+
+  it('hold another diagram as an element, with its own lines, that edges can reach (#114 step 3)', () => {
+    const scene = sceneOf(
+      ['T = trace (0, 0, 4, 1): the array', '  5 2 8 1', 'A = node (2, 3): i', 'A -> T'].join('\n')
+    )
+    const shapes = drawScene(scene, {})
+    expect(shapes[0]).toMatchObject({
+      type: 'component',
+      kind: 'trace',
+      at: [0, 0],
+      w: 4,
+      h: 1,
+      source: '5 2 8 1',
+      label: 'the array'
+    })
+    expect(shapes.find((shape) => shape.type === 'edge')).toMatchObject({
+      from: [2, 3],
+      to: [2, 0.5],
+      toEnd: { type: 'rect', w: 4, h: 1 }
+    })
+    // A scene or a layout is never an element of a scene.
+    expect(drawn('scene (0, 0, 1, 1)\n  point (0, 0)\npoint (5, 5)')).toHaveLength(1)
+  })
+
+  it('play stages that change what is there, with durations, carrying on from the stage named (#114 step 4)', () => {
+    const scene = sceneOf(
+      [
+        'A -> B',
+        'A -> C',
+        'B -> D',
+        '[Visit A]',
+        'A: filled blue',
+        '[Visit B and C] 2s',
+        'B, C: filled blue',
+        '[Only D] from start 1.5s',
+        'D: red'
+      ].join('\n')
+    )
+    expect(scene.steps).toEqual(['Visit A', 'Visit B and C', 'Only D'])
+    expect(scene.stages).toEqual([{ from: 0 }, { from: 1, seconds: 2 }, { from: 0, seconds: 1.5 }])
+    const style = (stage: number, name: string): unknown =>
+      drawScene(scene, {}, undefined, stage).find((shape) => shape.name === name)
+    expect(style(0, 'A')).toMatchObject({ style: {} })
+    expect(style(1, 'A')).toMatchObject({ style: { filled: true, tone: 'blue' }, current: true })
+    expect(style(2, 'A')).toMatchObject({ style: { filled: true, tone: 'blue' } })
+    expect(style(2, 'A')).not.toHaveProperty('current')
+    expect(style(2, 'C')).toMatchObject({ style: { filled: true, tone: 'blue' }, current: true })
+    // "from start": the visits are not carried on.
+    expect(style(3, 'A')).toMatchObject({ style: {} })
+    expect(style(3, 'D')).toMatchObject({ style: { tone: 'red' } })
+    // Drawn without a stage, the scene is as written.
+    expect(drawScene(scene, {}).find((shape) => shape.name === 'A')).toMatchObject({ style: {} })
+  })
+
+  it('hide, show, move and relabel in a stage, and leave out what a stage does not carry', () => {
+    const scene = sceneOf(
+      [
+        'A = node (0, 0)',
+        'B = node (1, 0)',
+        'A -- B',
+        '[Hide]',
+        'hide B',
+        '[Move]',
+        'show B',
+        'move A (0, 2)',
+        'label A: start',
+        '[Aside] from start',
+        'C = node (3, 3)'
+      ].join('\n')
+    )
+    const names = (stage: number): string[] =>
+      drawScene(scene, {}, undefined, stage).map(
+        (shape) => `${shape.type}:${shape.name ?? ''}${shape.ahead ? '?' : ''}`
+      )
+    expect(names(0)).toEqual(['node:A', 'node:B', 'node:C?', 'edge:'])
+    expect(names(1)).toEqual(['node:A', 'node:C?'])
+    const moved = drawScene(scene, {}, undefined, 2)
+    expect(moved.find((shape) => shape.name === 'A')).toMatchObject({
+      at: [0, 2],
+      label: 'start',
+      current: true
+    })
+    expect(moved.find((shape) => shape.type === 'edge')).toMatchObject({ from: [0, 2], to: [1, 0] })
+    expect(names(3)).toEqual(['node:A', 'node:B', 'node:C', 'edge:'])
+    // The view holds every stage, the moved A included.
+    expect(sceneView(scene).y[1]).toBeGreaterThan(3)
+  })
+
+  it('keep a heading with brackets of its own whole, and read edges while streaming', () => {
+    expect(sceneOf('point (0, 0)\n[Compare a[0] and a[1]]\npoint (1, 1)').steps).toEqual([
+      'Compare a[0] and a[1]'
+    ])
+    const streaming = drawn('A -> B\nC -')
+    expect(streaming.map((shape) => shape.type)).toEqual(['node', 'node', 'edge'])
+    // Changes alone draw nothing yet.
+    expect(parseVisual('scene', 'A: red\nhide B')).toBeNull()
+  })
+
+  it('read every taught scene example', () => {
+    const examples = [...VISUAL_BLOCK_SYNTAX.scene.matchAll(/```scene\n([\s\S]*?)```/g)].map(
+      (match) => sceneOf(match[1])
+    )
+    expect(examples).toHaveLength(2)
+    const bfs = examples[1]
+    expect(bfs.steps).toHaveLength(3)
+    expect(bfs.stages[1]).toEqual({ from: 1, seconds: 2 })
+    const last = drawScene(bfs, {}, undefined, 3)
+    expect(last.filter((shape) => shape.type === 'node' && shape.style.filled)).toHaveLength(5)
+  })
 })

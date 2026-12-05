@@ -569,6 +569,22 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   that arranges is refused there, so layouts never nest). Labels sit outside the plane's clip, and
   `--scene-k` (units per screen pixel, from a `ResizeObserver`) keeps labels, dots and arrowheads one
   size on screen in a narrow panel.
+- **The scene is the root frame (#114, #115: the name stays `scene`).** Following the essay
+  "Visual Card and Symbolization", a scene holds named elements (`A = …` before any shape),
+  `node` (a small circle drawn at a fixed screen size, a graph's vertex) and `box` (words in a
+  box), and edges between any two named elements (`A -> B: label`, `--`, `<->`, chains). A name
+  only an edge mentions becomes a node. Nodes and boxes without coordinates are placed by
+  `drawScene`: in layers (longest path, each node under the mean of its parents) when every edge
+  among them points one way, else `layoutNetwork`'s force layout; `right of A` / `left of` /
+  `above` / `below` `[by d]` place one beside another. Any diagram but a scene or layout can be
+  an element (`T = trace (x, y, w, h)` + its lines indented), drawn by its own view in a
+  `foreignObject`. Stages: `[Heading] 2s from <stage>`; lines in a stage change what is there
+  (`A, B: filled blue`, `plain`, `hide`, `show`, `move A (x, y)`, `label A: …`). `drawScene(…,
+stage)` applies the changes of the stage and the stages it carries on from (`stageChain`),
+  marks later shapes `ahead` and leaves out shapes of stages it does not carry on from; without a
+  stage it draws the lines as written. The stage's heading narrates under the plane. Edges are
+  trimmed to their ends' outlines in pixel space (`edgeGeometry`), since nodes and boxes keep their
+  screen size. `$…$` in a label is set by KaTeX in a `foreignObject` (`SceneLabel`).
 - **Animated visuals are declarative scenes the reader paces.** The block says what the states are and
   the renderer moves between them; nothing plays on its own. `Stepped` (`VisualBlock.tsx`) holds the
   step and the controls (back, play, forward; play stops at the last state). A flow, cycle, timeline,

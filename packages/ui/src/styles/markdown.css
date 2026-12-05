@@ -1074,6 +1074,78 @@
   margin-top: 4px;
 }
 
+/* Named elements (#114): a node is a graph's vertex, a box holds its words. Both keep their
+   size on screen whatever the scene's units, as labels do. */
+.md-scene-node,
+.md-scene-box {
+  fill: var(--surface-2);
+}
+
+.md-scene-node.is-filled,
+.md-scene-box.is-filled {
+  fill: color-mix(in srgb, var(--tone) 30%, var(--surface-2));
+}
+
+.md-scene-node-label,
+.md-scene-box-label {
+  fill: var(--text-1);
+  font-size: calc(10.5px * var(--scene-k, 1));
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.md-scene-box-label {
+  font-weight: 500;
+}
+
+/* A label holding TeX, set by KaTeX inside the plane. */
+.md-scene-math {
+  overflow: visible;
+  pointer-events: none;
+}
+
+.md-scene-math-text {
+  display: block;
+  font-size: calc(12.5px * var(--scene-k, 1));
+  line-height: 1.5;
+  white-space: nowrap;
+  color: var(--text-1);
+}
+
+.md-scene-math-text .katex {
+  font-size: 1.05em;
+}
+
+/* Another diagram held as an element: its own view, in its box. */
+.md-scene-component {
+  overflow: visible;
+}
+
+.md-visual.md-scene-component-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: none;
+  overflow: auto;
+}
+
+.md-scene-component-body > .md-visual-toggle {
+  display: none;
+}
+
+/* What the stage shown is about, under the plane. */
+.md-scene-narration {
+  display: block;
+  min-height: 1.5em;
+  margin-top: 4px;
+  font-size: 0.9em;
+  text-align: center;
+  color: var(--text-1);
+}
+
 /* Chart: horizontal bars against the largest value. */
 .md-visual-chart {
   display: flex;
