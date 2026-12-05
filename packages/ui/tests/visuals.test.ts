@@ -207,4 +207,15 @@ describe('diagram blocks', () => {
       { from: 0, to: 3, direction: 'forward' }
     ])
   })
+
+  it('read a link written backwards as the forward link it means', () => {
+    const visual = parseVisual('network', 'Fox <- Rabbit: eats\nRabbit <-- Grass\nOwl ← Mouse')
+    if (visual?.kind !== 'network') throw new Error('not a network')
+    expect(visual.nodes).toEqual(['Fox', 'Rabbit', 'Grass', 'Owl', 'Mouse'])
+    expect(visual.edges).toEqual([
+      { from: 1, to: 0, direction: 'forward', label: 'eats' },
+      { from: 2, to: 1, direction: 'forward' },
+      { from: 4, to: 3, direction: 'forward' }
+    ])
+  })
 })

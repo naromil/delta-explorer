@@ -364,10 +364,12 @@ function parseTrace(source: string): Visual | null {
 
 const NETWORK_NODE_LIMIT = 14
 const NETWORK_EDGE_LIMIT = 24
-const NETWORK_LINK = /\s*(<-+>|↔|-+>|→|--+|—)\s*/
+const NETWORK_LINK = /\s*(<-+>|↔|-+>|→|<-+|←|--+|—)\s*/
 
-function linkDirection(link: string): NetworkEdge['direction'] {
-  if (link.startsWith('<') || link === '↔') return 'both'
+/** `backward` (`B <- A`) is drawn as the forward link it means (`A -> B`). */
+function linkDirection(link: string): NetworkEdge['direction'] | 'backward' {
+  if (link === '↔' || (link.startsWith('<') && link.endsWith('>'))) return 'both'
+  if (link.startsWith('<') || link === '←') return 'backward'
   return link.endsWith('>') || link === '→' ? 'forward' : 'none'
 }
 
@@ -393,10 +395,12 @@ function parseNetwork(source: string): Visual | null {
     for (let index = 1; index < names.length; index += 1) {
       const to = names[index] ? nodeIndex(names[index]) : -1
       if (from >= 0 && to >= 0 && edges.length < NETWORK_EDGE_LIMIT) {
+        const direction = linkDirection(parts[index * 2 - 1])
+        const backward = direction === 'backward'
         edges.push({
-          from,
-          to,
-          direction: linkDirection(parts[index * 2 - 1]),
+          from: backward ? to : from,
+          to: backward ? from : to,
+          direction: backward ? 'forward' : direction,
           ...(label && index === names.length - 1 ? { label } : {})
         })
       }
