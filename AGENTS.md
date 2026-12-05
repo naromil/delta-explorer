@@ -538,7 +538,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   stacking, keys, expansions as cards, the plane outside React) live in `packages/ui/AGENTS.md`.
   Read it before changing anything under `ui/canvas/` or the `shared/canvas*.ts` modules.
 - **Visuals are fenced blocks the renderer draws.** A block whose language is a `VisualBlockKind`
-  (`graph`, `chart`, `trace`, `network`, `flow`, `cycle`, `timeline`, `tree`, `venn`, `matrix`, `scene`, `layout`) goes to `VisualBlock`
+  (`graph`, `chart`, `trace`, `network`, `mermaid`, `flow`, `cycle`, `timeline`, `tree`, `venn`, `matrix`, `scene`, `layout`) goes to `VisualBlock`
   instead of the code block, in every view. `graph` plots functions of x through
   `ui/lib/math-expression.ts`, a recursive-descent parser over a fixed grammar (never `eval`, which
   also keeps model text from running as code); y fits the curves between their 2nd and 98th
@@ -555,6 +555,11 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   sits along the line (a box of unknown size would hide one at the end); a pair of nodes joined twice
   bows its links apart, and a link to itself is a ring on the node's outer side. A step is one link,
   and a node appears with the first link that names it. A narrow card shows the links as a list.
+- **Concept maps are mermaid flowcharts (#116).** Models know mermaid, so a ```mermaid block whose
+  first line is `flowchart`/`graph` is read by `parseMermaid` (ids, bracketed labels of every
+  node shape, `-->`, `---`, `-.->`, `==>`, `<-->`, `|words|` and `-- words -->`, chains, `&`)
+  into a `network` and drawn by the network view and theme; direction words are ignored (the
+  network lays itself out). Any other mermaid diagram draws nothing, so its text shows.
 - **Layouts and scenes are the open-ended visuals (review #90).** A `layout` arranges up to 6 other
   diagrams in `row` / `column` / `grid N` lines nested by indentation (3 deep), each diagram a line
   naming its kind with its own lines indented below. A `scene` (`ui/lib/scene.ts`) draws on its own

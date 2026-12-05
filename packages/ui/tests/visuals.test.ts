@@ -308,4 +308,48 @@ describe('layout blocks', () => {
     expect(second.arrange).toBe('row')
     expect(second.children[0]).toMatchObject({ type: 'panel', kind: 'flow' })
   })
+
+  it('draw a mermaid flowchart as a network: ids, labels, link words and chains (#116)', () => {
+    const visual = parseVisual(
+      'mermaid',
+      [
+        'flowchart LR',
+        '  A[Light] -->|drives| B(Photosynthesis)',
+        '  B --> C{{Glucose}} --> D[(Store)]',
+        '  B -- releases --> E["Oxygen gas"]',
+        '  E & C -.-> F((Respiration)); F --- A',
+        '  F <--> B',
+        '  classDef hot fill:#f00',
+        '  %% a comment',
+        '  G'
+      ].join('\n')
+    )
+    if (visual?.kind !== 'network') throw new Error('not a network')
+    expect(visual.nodes).toEqual([
+      'Light',
+      'Photosynthesis',
+      'Glucose',
+      'Store',
+      'Oxygen gas',
+      'Respiration',
+      'G'
+    ])
+    expect(visual.edges).toEqual([
+      { from: 0, to: 1, direction: 'forward', label: 'drives' },
+      { from: 1, to: 2, direction: 'forward' },
+      { from: 2, to: 3, direction: 'forward' },
+      { from: 1, to: 4, direction: 'forward', label: 'releases' },
+      { from: 4, to: 5, direction: 'forward' },
+      { from: 2, to: 5, direction: 'forward' },
+      { from: 5, to: 0, direction: 'none' },
+      { from: 5, to: 1, direction: 'both' }
+    ])
+  })
+
+  it('draw no other kind of mermaid diagram, and read a flowchart while it streams', () => {
+    expect(parseVisual('mermaid', 'sequenceDiagram\n  A->>B: hi')).toBeNull()
+    expect(parseVisual('mermaid', 'flowchart TD')).toBeNull()
+    const streaming = parseVisual('mermaid', 'graph TD\n  A[One] --> B[Tw')
+    expect(streaming?.kind === 'network' && streaming.nodes).toEqual(['One'])
+  })
 })

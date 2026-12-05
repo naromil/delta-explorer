@@ -419,6 +419,135 @@ function parseNetwork(source: string): Visual | null {
   return nodes.length > 0 ? { kind: 'network', nodes, edges } : null
 }
 
+/** A mermaid node's shape brackets, longest first; the words between them are its label. */
+const MERMAID_SHAPES: Array<[string, string]> = [
+  ['(((', ')))'],
+  ['((', '))'],
+  ['([', '])'],
+  ['[[', ']]'],
+  ['[(', ')]'],
+  ['{{', '}}'],
+  ['[/', '/]'],
+  ['[\\', '\\]'],
+  ['[/', '\\]'],
+  ['[\\', '/]'],
+  ['[', ']'],
+  ['(', ')'],
+  ['{', '}'],
+  ['>', ']']
+]
+
+const MERMAID_SKIP = /^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i
+
+/** `A`, `A[Words]`, `A("Words")` …: the id and, when it has one, the label. */
+function readMermaidNode(text: string): { id: string; label?: string; rest: string } | null {
+  const id = /^\s*([A-Za-z0-9_]+)/.exec(text)
+  if (!id) return null
+  let rest = text.slice(id[0].length)
+  for (const [open, close] of MERMAID_SHAPES) {
+    if (!rest.startsWith(open)) continue
+    const end = rest.indexOf(close, open.length)
+    if (end < 0) return null
+    const label = plain(
+      rest
+        .slice(open.length, end)
+        .trim()
+        .replace(/^"(.*)"$/, '$1')
+        .replace(/<br\s*\/?>/gi, ' ')
+    )
+    rest = rest.slice(end + close.length)
+    return { id: id[1], ...(label ? { label } : {}), rest }
+  }
+  return { id: id[1], rest }
+}
+
+/** A link at the start of `text`, with its words, or null when none starts there. */
+function readMermaidLink(
+  text: string
+): { direction: NetworkEdge['direction']; label?: string; rest: string } | null {
+  const forms = [
+    // `-- words -->`, `== words ==>`, `-. words .->`
+    /^\s*(<)?(?:--|==|-\.)\s+(.+?)\s+(?:-{2,}|={2,}|\.-+)([>ox])?\s*/,
+    // `-->`, `---`, `==>`, `-.->`, `<-->`, each perhaps with `|words|` after
+    /^\s*(<)?(?:-{2,}|={2,}|-\.+-)()([>ox])?\s*(?:\|([^|]*)\|\s*)?/
+  ]
+  for (const form of forms) {
+    const match = form.exec(text)
+    if (!match) continue
+    const words = plain(match[2] || match[4] || '')
+    const head = match[3] === '>' || match[3] === 'o' || match[3] === 'x'
+    const direction = match[1] && head ? 'both' : head || match[1] ? 'forward' : 'none'
+    return { direction, ...(words ? { label: words } : {}), rest: text.slice(match[0].length) }
+  }
+  return null
+}
+
+/**
+ * A mermaid flowchart (#116): `flowchart TD` or `graph LR`, then nodes (`A[Words]`) and links
+ * (`A --> B`, `A -->|label| B`, `A -- label --> B`, `---`, `-.->`, `==>`, chains, `A & B --> C`),
+ * drawn as a network. Another kind of mermaid diagram draws nothing, so its text shows.
+ */
+function parseMermaid(source: string): Visual | null {
+  const all = lines(source)
+    .map((line) => line.replace(/%%.*$/, '').trim())
+    .filter((line) => line !== '')
+  if (all.length === 0 || !/^(flowchart|graph)\b/i.test(all[0])) return null
+  const ids: string[] = []
+  const labels: string[] = []
+  const edges: NetworkEdge[] = []
+  const nodeIndex = (id: string, label?: string): number => {
+    let index = ids.indexOf(id)
+    if (index < 0) {
+      if (ids.length >= NETWORK_NODE_LIMIT) return -1
+      index = ids.push(id) - 1
+      labels.push(id)
+    }
+    if (label) labels[index] = label
+    return index
+  }
+  for (const raw of all.slice(1)) {
+    for (const statement of raw.split(';')) {
+      let text = statement.trim()
+      if (text === '' || MERMAID_SKIP.test(text)) continue
+      let before: number[] | null = null
+      let pendingLink: { direction: NetworkEdge['direction']; label?: string } | null = null
+      while (text.trim() !== '') {
+        const group: number[] = []
+        for (;;) {
+          const node = readMermaidNode(text)
+          if (!node) break
+          const index = nodeIndex(node.id, node.label)
+          if (index >= 0) group.push(index)
+          text = node.rest
+          const and = /^\s*&\s*/.exec(text)
+          if (!and) break
+          text = text.slice(and[0].length)
+        }
+        if (group.length === 0) break
+        if (before) {
+          for (const from of before) {
+            for (const to of group) {
+              if (edges.length >= NETWORK_EDGE_LIMIT || !pendingLink) continue
+              edges.push({
+                from,
+                to,
+                direction: pendingLink.direction,
+                ...(pendingLink.label ? { label: pendingLink.label } : {})
+              })
+            }
+          }
+        }
+        before = group
+        const link = readMermaidLink(text)
+        if (!link) break
+        pendingLink = link
+        text = link.rest
+      }
+    }
+  }
+  return ids.length > 0 ? { kind: 'network', nodes: labels, edges } : null
+}
+
 export const LAYOUT_PANEL_LIMIT = 6
 export const LAYOUT_DEPTH_LIMIT = 3
 
@@ -546,6 +675,7 @@ export function parseVisual(kind: VisualBlockKind, source: string): Visual | nul
   if (kind === 'chart') return parseChart(source)
   if (kind === 'trace') return parseTrace(source)
   if (kind === 'network') return parseNetwork(source)
+  if (kind === 'mermaid') return parseMermaid(source)
   if (kind === 'tree') {
     const roots = parseTree(source)
     return roots.length > 0 ? { kind, roots } : null
