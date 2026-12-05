@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import type { ToolSet } from 'ai'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
-import { CANVAS_SPAWN_LIMITS } from '@delta/core/prompts'
+import type { ImageInput } from '@delta/core/messages'
+import { CANVAS_PREVIEW_LIMIT, CANVAS_SPAWN_LIMITS } from '@delta/core/prompts'
 import { createCanvasTools, withCanvasTools } from '../../src/main/canvas-tools'
 
-function run(tools: ToolSet, name: string, input: Record<string, string>): unknown {
+function run(tools: ToolSet, name: string, input: Record<string, string | number>): unknown {
   const execute = tools[name].execute as (input: unknown, options: unknown) => unknown
   return execute(input, { toolCallId: 'call', messages: [] })
 }
@@ -97,5 +98,65 @@ describe('canvas tools', () => {
 
   it('are not offered to a model that holds no tools', () => {
     expect(withCanvasTools(undefined, { explore: true }, () => undefined)).toBeUndefined()
+  })
+
+  it('let a model that reads images look at a visual first, the picture following the result (#117)', async () => {
+    const toolImages = new Map<string, ImageInput[]>()
+    const asked: Array<[string, number]> = []
+    const tools = createCanvasTools({ explore: false, preview: true }, () => undefined, {
+      toolImages,
+      render: async (markdown, stage) => {
+        asked.push([markdown, stage])
+        return { text: 'Visual 1 (scene): it drew.', image: 'cG5n' }
+      }
+    })
+    expect(Object.keys(tools)).toEqual(['canvas_add_visual', 'canvas_preview_visual'])
+    const reply = await run(tools, 'canvas_preview_visual', {
+      content: '```scene\nA -> B\n```',
+      stage: 2.7
+    })
+    expect(reply).toMatch(/picture follows[\s\S]*Visual 1 \(scene\): it drew\./)
+    expect(asked).toEqual([['```scene\nA -> B\n```', 2]])
+    expect(toolImages.get('call')).toEqual([{ mediaType: 'image/png', data: 'cG5n' }])
+    for (let look = 1; look < CANVAS_PREVIEW_LIMIT; look += 1) {
+      await run(tools, 'canvas_preview_visual', { content: 'x', stage: 0 })
+    }
+    expect(await run(tools, 'canvas_preview_visual', { content: 'x', stage: 0 })).toMatch(
+      /^Not drawn: this answer already looked/
+    )
+  })
+
+  it('say so when a visual could not be drawn or gave no picture', async () => {
+    const failing = createCanvasTools({ explore: false, preview: true }, () => undefined, {
+      toolImages: new Map(),
+      render: async () => {
+        throw new Error('Rendering took too long.')
+      }
+    })
+    expect(await run(failing, 'canvas_preview_visual', { content: 'x', stage: 0 })).toBe(
+      'Not drawn: Rendering took too long.'
+    )
+    const blank = createCanvasTools({ explore: false, preview: true }, () => undefined, {
+      toolImages: new Map(),
+      render: async () => ({ text: 'No visual block was found.' })
+    })
+    expect(await run(blank, 'canvas_preview_visual', { content: 'x', stage: 0 })).toMatch(
+      /no picture came back/
+    )
+  })
+
+  it("offer the look only to a model that reads images, sharing the request's pictures", () => {
+    const without = withCanvasTools(agent, { explore: false }, () => undefined)
+    expect(Object.keys(without?.tools ?? {})).not.toContain('canvas_preview_visual')
+    expect(without?.instructions).not.toMatch(/canvas_preview_visual/)
+    const shared = new Map<string, ImageInput[]>()
+    const withPreview = withCanvasTools(
+      { ...agent, toolImages: shared },
+      { explore: false, preview: true },
+      () => undefined
+    )
+    expect(Object.keys(withPreview?.tools ?? {})).toContain('canvas_preview_visual')
+    expect(withPreview?.instructions).toMatch(/canvas_preview_visual/)
+    expect(withPreview?.toolImages).toBe(shared)
   })
 })

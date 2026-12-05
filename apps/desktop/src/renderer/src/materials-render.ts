@@ -5,7 +5,8 @@ import type {
   RenderedPage
 } from '../../shared/materials-render'
 
-/* Runs in the hidden render window: turns a PDF's pages, or an image file, into JPEGs. */
+/* Runs in the hidden render window: turns a PDF's pages, or an image file, into JPEGs, and
+ * draws a visual block for the main process to capture (`visual-render.tsx`). */
 
 /** The long edge of a rendered page, the size vision models read without downscaling. */
 const PAGE_LONG_EDGE_PX = 1568
@@ -88,6 +89,18 @@ async function renderPdf(
 
 async function run(job: MaterialsRenderJob): Promise<MaterialsRenderResult> {
   try {
+    if (job.kind === 'visual') {
+      // Loaded on demand: the app's styles and markdown renderer, which PDFs never need.
+      const { drawVisual } = await import('./visual-render')
+      const drawn = await drawVisual(job.markdown ?? '', job.stage ?? 0)
+      return {
+        id: job.id,
+        ok: true,
+        pageCount: 1,
+        pages: [{ page: 1, text: drawn.text }],
+        rect: drawn.rect
+      }
+    }
     if (job.kind === 'image') {
       return { id: job.id, ok: true, pageCount: 1, pages: await renderImage(job) }
     }

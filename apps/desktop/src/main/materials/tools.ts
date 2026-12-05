@@ -198,7 +198,8 @@ export function withMaterials(
     const root = resolveMaterialsRoot(loadAppSettings().materialsDir)
     if (!root) return agent
     const layout = listMaterials(root, '.', PROMPT_LAYOUT_DEPTH, PROMPT_LAYOUT_ENTRIES)
-    const toolImages = new Map<string, ImageInput[]>()
+    // Shared with the canvas tools' pictures, when they are offered too.
+    const toolImages = agent.toolImages ?? new Map<string, ImageInput[]>()
     const tools = createMaterialsTools(root, { images: imageSupport !== 'no', toolImages })
     return {
       ...agent,

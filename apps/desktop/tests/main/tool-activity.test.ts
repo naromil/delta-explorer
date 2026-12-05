@@ -32,7 +32,11 @@ describe('toolActivityLabel', () => {
     const names = [
       ...Object.keys(MEMORY_TOOL_DESCRIPTIONS).map((command) => `memory_${command}`),
       ...Object.keys(MATERIALS_TOOL_DESCRIPTIONS).map((command) => `materials_${command}`),
-      ...Object.keys(createCanvasTools({ explore: true }, () => undefined))
+      ...Object.keys(
+        createCanvasTools({ explore: true, preview: true }, () => undefined, {
+          toolImages: new Map()
+        })
+      )
     ]
     expect(names).toContain('memory_write')
     for (const name of names) {

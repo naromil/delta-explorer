@@ -126,8 +126,10 @@ if (!hasSingleInstanceLock) {
         },
         withMaterials(
           request.canvas
-            ? withCanvasTools(memoryAgentFor(ASSISTANT_ROLE), request.canvas, (card) =>
-                safeSend(sender, 'chat-card', { requestId, card })
+            ? withCanvasTools(
+                memoryAgentFor(ASSISTANT_ROLE),
+                { ...request.canvas, preview: modelImageSupport(ASSISTANT_ROLE) !== 'no' },
+                (card) => safeSend(sender, 'chat-card', { requestId, card })
               )
             : memoryAgentFor(ASSISTANT_ROLE),
           modelImageSupport(ASSISTANT_ROLE)

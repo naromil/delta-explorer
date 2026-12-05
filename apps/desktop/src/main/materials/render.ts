@@ -4,7 +4,8 @@ import { is } from '@electron-toolkit/utils'
 import type {
   MaterialsRenderJob,
   MaterialsRenderResult,
-  RenderedPage
+  RenderedPage,
+  RenderedRect
 } from '../../shared/materials-render'
 import { guardWindowNavigation } from '../window-guards'
 
@@ -21,6 +22,8 @@ const IDLE_CLOSE_MS = 30_000
 export interface RenderedMaterial {
   pageCount: number
   pages: RenderedPage[]
+  /** For a visual: where it was drawn in the render window. */
+  rect?: RenderedRect
 }
 
 interface PendingJob {
@@ -76,8 +79,13 @@ function listen(): void {
     if (!job) return
     pending.delete(result.id)
     clearTimeout(job.timer)
-    if (result.ok) job.resolve({ pageCount: result.pageCount, pages: result.pages })
-    else job.reject(new Error(result.error))
+    if (result.ok) {
+      job.resolve({
+        pageCount: result.pageCount,
+        pages: result.pages,
+        ...(result.rect ? { rect: result.rect } : {})
+      })
+    } else job.reject(new Error(result.error))
     closeWhenIdle()
   })
 }
@@ -143,4 +151,50 @@ export async function renderMaterial(
     window.webContents.send('materials-render', { ...job, id } satisfies MaterialsRenderJob)
   }
   return result
+}
+
+/** The render window is made this tall for a visual, so a long one is drawn whole. */
+const VISUAL_WINDOW = { width: 640, height: 2000 }
+
+export interface RenderedVisual {
+  /** What drew and what did not, for the model. */
+  text: string
+  /** A PNG as base64, or undefined when the window gave back no picture. */
+  image?: string
+}
+
+/**
+ * Draws a visual block the way a canvas card does and takes a picture of it (#117 step 6), so
+ * the model can look at the card it is writing. Rejects with a plain message.
+ */
+export async function renderVisual(markdown: string, stage: number): Promise<RenderedVisual> {
+  const window = await openRenderWindow()
+  if (!window.isDestroyed()) {
+    const [width, height] = window.getContentSize()
+    if (width !== VISUAL_WINDOW.width || height !== VISUAL_WINDOW.height) {
+      window.setContentSize(VISUAL_WINDOW.width, VISUAL_WINDOW.height)
+    }
+  }
+  const drawn = await renderMaterial({
+    kind: 'visual',
+    data: new Uint8Array(),
+    firstPage: 1,
+    lastPage: 1,
+    images: true,
+    markdown,
+    stage
+  })
+  const text = drawn.pages[0]?.text ?? ''
+  const rect = drawn.rect
+  if (!rect || !renderWindow || renderWindow.isDestroyed() || rect.width < 1 || rect.height < 1) {
+    return { text }
+  }
+  const image = await renderWindow.webContents.capturePage({
+    x: Math.max(0, rect.x),
+    y: Math.max(0, rect.y),
+    width: Math.min(rect.width, VISUAL_WINDOW.width),
+    height: Math.min(rect.height, VISUAL_WINDOW.height)
+  })
+  closeWhenIdle()
+  return image.isEmpty() ? { text } : { text, image: image.toPNG().toString('base64') }
 }

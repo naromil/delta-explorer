@@ -512,6 +512,16 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
       model the catalog says reads no images, and Claude Code, get the text layer only
       (`modelImageSupport`); an unknown model is sent pictures, as with attachments. `materials_grep`
       does not search PDFs.
+  - **The model can look at its own visual (#117 step 6).** `canvas_preview_visual` (canvas
+    answers, only for a model that may read images: `CanvasToolOptions.preview`) sends the markdown
+    to the same render window as a `visual` job; `visual-render.tsx` loads the app's CSS and
+    `Markdown` on demand, draws it at a canvas card's width with motion off, presses Next `stage`
+    times, and reports its box plus what drew (a block that fell back to its text, panels or
+    elements that did not draw, the stage shown). Main makes the window 640×2000 and takes the box
+    with `capturePage` (a never-shown window captures fine; the box is pinned to the top-left,
+    since `#root` fills the viewport), and the PNG goes to the model through `toolImages`, which
+    `withCanvasTools` and `withMaterials` share. At most `CANVAS_PREVIEW_LIMIT` looks per answer;
+    the user never sees them. Checked headless (xvfb, mock model calling the tool).
   - **Only the system dialog sets the folder** (`materials-choose-folder`): `save-settings` keeps the
     stored value whatever the patch says, so a renderer payload cannot aim the tools at another path.
     A model without tools gets no materials.

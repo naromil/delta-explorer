@@ -56,6 +56,8 @@ export function toolActivityLabel(name: string, input: unknown): string {
       return quoted('Searching your materials', field(input, 'text'))
     case 'canvas_add_visual':
       return withDetail('Drawing a visual', field(input, 'title'))
+    case 'canvas_preview_visual':
+      return 'Looking over a visual'
     case 'canvas_add_explore':
       return withDetail('Adding a card to explore', field(input, 'question'))
     default:
