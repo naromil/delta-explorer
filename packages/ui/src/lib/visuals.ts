@@ -294,6 +294,10 @@ function parseGraph(source: string): Graph | null {
 
 const FRAME_HEADING = /^\s*\[(.+)\]\s*$/
 
+/** `Label: number`; a currency sign (`$1,200`, `-$5`) and an exponent (`1.2e6`) are read too. */
+const CHART_BAR = /^(.+):\s*(-)?\s*[$€£¥]?\s*(-?(?:\d[\d,]*)?\.?\d+(?:e[+-]?\d+)?)(.*)$/i
+const CHART_NOT_PLAIN = /^\s*(?:[/^]|[×x*]\s*10\b)/i
+
 /** Bars under `[Heading]` lines are frames of one chart; without any, it is a single frame. */
 function parseChart(source: string): Visual | null {
   let title: string | undefined
@@ -309,9 +313,10 @@ function parseChart(source: string): Visual | null {
       frames.push({ heading: plain(heading[1]), bars: [] })
       continue
     }
-    const bar = /^(.+):\s*(-?[\d,]*\.?\d+)/.exec(plain(line))
-    if (!bar) continue
-    const value = Number(bar[2].replace(/,/g, ''))
+    const bar = CHART_BAR.exec(plain(line))
+    // `1/3` or `5 × 10^6` is not the number its first digits spell, so it is left out.
+    if (!bar || CHART_NOT_PLAIN.test(bar[4])) continue
+    const value = Number(bar[3].replace(/,/g, '')) * (bar[2] ? -1 : 1)
     if (!Number.isFinite(value)) continue
     if (frames.length === 0) frames.push({ heading: '', bars: [] })
     frames[frames.length - 1].bars.push({ label: bar[1].trim(), value })

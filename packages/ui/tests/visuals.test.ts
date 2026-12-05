@@ -218,4 +218,18 @@ describe('diagram blocks', () => {
       { from: 4, to: 3, direction: 'forward' }
     ])
   })
+
+  it('read chart values with a currency sign or an exponent, and leave out ones that are not a number', () => {
+    const visual = parseVisual(
+      'chart',
+      'Revenue: $1,200\nLoss: -$5\nPopulation: 1.2e6\nShare: 3/4\nCells: 5 × 10^6\nRate: 3.5%'
+    )
+    if (visual?.kind !== 'chart') throw new Error('not a chart')
+    expect(visual.frames[0].bars).toEqual([
+      { label: 'Revenue', value: 1200 },
+      { label: 'Loss', value: -5 },
+      { label: 'Population', value: 1200000 },
+      { label: 'Rate', value: 3.5 }
+    ])
+  })
 })
