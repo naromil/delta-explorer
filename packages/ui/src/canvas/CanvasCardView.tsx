@@ -28,7 +28,6 @@ export interface CanvasCardActions {
   onRegenerate: (id: string) => void
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
   onEdit: (id: string, question: string) => boolean | Promise<boolean>
-  onAskAnother: (expansionId: number, at: { x: number; y: number }) => void
   onDelete: (id: string) => void
   /** The keyboard's way to the `+`; a pointer goes through `onContinueStart`. */
   onContinue: (id: string, side: CanvasSide) => void
@@ -177,7 +176,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
   const { onDragStart, onResizeStart, onStop, onRegenerate, onEdit, onDelete } = props
   const { onContinue, onContinueStart } = props
-  const { onAskAnother, onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
+  const { onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
   const cardId = card.id
   const handleGuidance = useCallback(
     (mark: GuidanceMark, action: GuidanceAction) => onGuidance(cardId, mark, action),
@@ -294,8 +293,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           ? toolActivity.expansions.get(card.expansionId)
           : undefined
   const expansionId = card.kind === 'expansion' ? card.expansionId : undefined
-  const hasSource =
-    card.kind === 'expansion' || (card.kind === 'message' && card.parentId !== undefined)
   // A page is the text it was opened on: nothing to edit or answer again.
   const answered = card.kind !== 'page'
   const pageUrl = card.kind === 'page' ? safeHref(card.url) : undefined
@@ -349,15 +346,13 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             <span title={question ?? caption}>{label}</span>
           </div>
           <div className="canvas-card-actions">
-            {hasSource ? (
+            {card.kind === 'message' && card.parentId !== undefined ? (
               <button
                 type="button"
                 className="canvas-icon-btn"
                 data-drop="1"
-                aria-label={
-                  card.kind === 'expansion' ? 'Back to the term (B)' : 'Previous card (B)'
-                }
-                title={card.kind === 'expansion' ? 'Back to the term (B)' : 'Previous card (B)'}
+                aria-label="Previous card (B)"
+                title="Previous card (B)"
                 onClick={() => onGoToSource(card.id)}
               >
                 <ActionIcon>
@@ -431,20 +426,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                   <path d="M12 20h9" />
                   <path d="M16.5 3.5a2.12 2.12 0 013 3L7 19l-4 1 1-4z" />
                 </ActionIcon>
-              </button>
-            ) : null}
-            {expansionId !== undefined && status === 'done' ? (
-              <button
-                type="button"
-                className="canvas-icon-btn"
-                data-drop="2"
-                title="Ask something else about this; this answer stays"
-                onClick={(e) => {
-                  const box = e.currentTarget.getBoundingClientRect()
-                  onAskAnother(expansionId, { x: box.left, y: box.bottom + 4 })
-                }}
-              >
-                Ask…
               </button>
             ) : null}
             {answered && status === 'done' && !editing && !collapsed ? (

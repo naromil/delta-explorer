@@ -1071,7 +1071,6 @@ function CanvasBoard({
   const { stopCard, regenerateCard, editCard, removeItems, exportCanvas, setCollapsed } = canvas
   const { undo, redo, addLink, setColor, duplicate, addNote, updateNote, addFrame } = canvas
   const { labelLink, reverseLink, setLinkContext, renameFrame } = canvas
-  const { askAnotherExpansion } = selection
 
   /** Deletes, asking only about cards it would take along that were not chosen. */
   /** Asks in the canvas's own dialog; resolves false when cancelled or replaced by another. */
@@ -2315,7 +2314,6 @@ function CanvasBoard({
       onStop: stopCard,
       onRegenerate: handleRegenerate,
       onEdit: handleEdit,
-      onAskAnother: askAnotherExpansion,
       onDelete: handleDelete,
       onContinue: handleContinue,
       onContinueStart: handleContinueStart,
@@ -2330,7 +2328,6 @@ function CanvasBoard({
     }),
     [
       handleGuidance,
-      askAnotherExpansion,
       goToSource,
       handleCardClick,
       handleCardKeyDown,
