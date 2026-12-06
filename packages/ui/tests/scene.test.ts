@@ -368,6 +368,35 @@ describe('scene blocks', () => {
     expect(sceneView(scene).y[1]).toBeGreaterThan(3)
   })
 
+  it('carry a moved circle, rectangle or diagram with its edges, and leave other auto places alone', () => {
+    const scene = sceneOf(
+      'C = circle (0, 0, 1)\nR = rect (0, 0, 2, 2)\nD = node (4, 0)\nC -> D\nR -> D\n[Move]\nmove C (0, 3)\nmove R (5, 5)'
+    )
+    const moved = drawScene(scene, {}, undefined, 1)
+    const circle = moved.find((shape) => shape.name === 'C')
+    expect(circle?.type === 'circle' && circle.at).toEqual([0, 3])
+    const rect = moved.find((shape) => shape.name === 'R')
+    if (rect?.type !== 'path') throw new Error('not a path')
+    close(rect.points.flat(), [4, 4, 6, 4, 6, 6, 4, 6])
+    const edges = moved.filter((shape) => shape.type === 'edge')
+    expect(edges.map((edge) => edge.type === 'edge' && edge.from)).toEqual([
+      [0, 3],
+      [5, 5]
+    ])
+
+    const tree = sceneOf('A -> B\nA -> C\nB -> D\n[Move D]\nmove D (5, 5)')
+    const at = (stage: number): Record<string, [number, number]> =>
+      Object.fromEntries(
+        drawScene(tree, {}, undefined, stage).flatMap((shape) =>
+          shape.type === 'node' && shape.name ? [[shape.name, shape.at]] : []
+        )
+      )
+    const before = at(0)
+    const after = at(1)
+    expect(after.D).toEqual([5, 5])
+    for (const name of ['A', 'B', 'C']) expect(after[name]).toEqual(before[name])
+  })
+
   it('keep a heading with brackets of its own whole, and read edges while streaming', () => {
     expect(sceneOf('point (0, 0)\n[Compare a[0] and a[1]]\npoint (1, 1)').steps).toEqual([
       'Compare a[0] and a[1]'

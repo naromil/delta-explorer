@@ -1228,7 +1228,9 @@ export function drawScene(
       if (known) ends.set(shape.name, { ...known, at: point })
     }
   }
-  // A move puts an element at a point of the plane, whatever placed it before.
+  // A move puts an element at a point of the plane, whatever placed it before. A shape with
+  // an extent (a circle, a path or rectangle, a diagram) is carried there whole, its centre on
+  // the point, so the shape and the edges joined to it stay together.
   const moved = new Set<number>()
   for (const change of applied) {
     if (change.action !== 'move' || !change.at) continue
@@ -1237,13 +1239,21 @@ export function drawScene(
     for (const target of change.targets) {
       const known = ends.get(target)
       if (!known || !finite(x, y)) continue
+      const shape = drawn[known.index]
+      const [dx, dy] = [x - known.at[0], y - known.at[1]]
+      if (shape.type === 'circle' || shape.type === 'component') {
+        if (finite(dx, dy)) shape.at = [shape.at[0] + dx, shape.at[1] + dy]
+      } else if (shape.type === 'path') {
+        if (finite(dx, dy)) shape.points = shape.points.map(([px, py]) => [px + dx, py + dy])
+      }
       setCentre(known.index, [x, y])
       moved.add(known.index)
     }
   }
   const waiting = pending.filter((item) => !moved.has(item.index))
-  // Auto-placed elements first, laid out with the edges among them.
-  const autos = waiting.filter((item) => item.place.type === 'auto').slice(0, SCENE_AUTO_LIMIT)
+  // Auto-placed elements first, laid out with the edges among them. One moved in a stage still
+  // takes its slot, so the others stand where they stood before the move.
+  const autos = pending.filter((item) => item.place.type === 'auto').slice(0, SCENE_AUTO_LIMIT)
   if (autos.length > 0) {
     const slot = new Map(autos.map((item, at) => [drawn[item.index].name ?? `#${item.index}`, at]))
     const autoEdges = edges.flatMap((edge) => {
@@ -1254,7 +1264,9 @@ export function drawScene(
         : [{ from, to, directed: edge.direction === 'forward' }]
     })
     const places = layoutAuto(autos.length, autoEdges, autoBox(scene, autos.length))
-    autos.forEach((item, at) => setCentre(item.index, places[at]))
+    autos.forEach((item, at) => {
+      if (!moved.has(item.index)) setCentre(item.index, places[at])
+    })
   }
   // Then elements beside others, as often as a chain of them needs.
   let left = waiting.filter((item) => item.place.type === 'beside')
