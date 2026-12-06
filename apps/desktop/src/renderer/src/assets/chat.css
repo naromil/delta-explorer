@@ -656,6 +656,7 @@ body {
   justify-content: center;
   padding-top: 100px;
   z-index: var(--z-overlay);
+  animation: overlay-fade-in var(--dur-2) var(--ease-out) both;
 }
 
 .conversation-search-panel {
@@ -669,6 +670,14 @@ body {
   flex-direction: column;
   overflow: hidden;
   box-shadow: var(--shadow-3);
+  /* Like the canvas's confirm dialog and the menus: a popup arrives, it does not just appear. */
+  animation: menuIn var(--dur-2) var(--ease-out) both;
+}
+
+@keyframes overlay-fade-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .conversation-search-header {
@@ -942,6 +951,7 @@ body {
   border-radius: var(--radius-md);
   background: var(--surface-2);
   box-shadow: var(--shadow-2);
+  animation: menuIn var(--dur-1) var(--ease-out);
 }
 
 .find-input {

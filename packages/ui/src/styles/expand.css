@@ -451,6 +451,7 @@ pre .frame.expanded {
 
 #expandPrompt.visible {
   display: block;
+  animation: menuIn var(--dur-1) var(--ease-out);
 }
 
 .expand-prompt-input {

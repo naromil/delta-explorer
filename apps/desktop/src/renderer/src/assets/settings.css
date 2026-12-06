@@ -374,6 +374,7 @@
   background: var(--surface-2);
   box-shadow: var(--shadow-2);
   overflow: hidden;
+  animation: menuIn var(--dur-1) var(--ease-out);
 }
 
 .model-picker-list {
@@ -468,6 +469,7 @@
   border-radius: var(--radius-sm);
   background: var(--surface-2);
   box-shadow: var(--shadow-2);
+  animation: menuIn var(--dur-1) var(--ease-out);
 }
 
 .settings-select-option {

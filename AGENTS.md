@@ -620,6 +620,10 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `guardWindowNavigation`) answers Electron's `context-menu` for editable targets with Cut/Copy/Paste,
   Select All and spelling suggestions. It only fires when the renderer did not cancel the event, so
   every renderer menu handler returns early on `isEditableTarget(e.target)` (`ui/lib/editable.ts`).
+- **A popup arrives; it never just appears.** Menus, dropdowns, the Expand on… prompt and the find
+  bar ease in with `menuIn` (`ui/styles/expand.css`, `--dur-1`); dialogs over the window (Ctrl/Cmd+K,
+  the shortcut list) fade their backdrop and ease the panel in over `--dur-2`, like the canvas's
+  `ConfirmDialog`. A new popup does the same. `prefers-reduced-motion` cuts all of it (`base.css`).
 - **The curator sees the conversation's shape, not its storage order.** `buildSingleMaterial` asks
   `conversationExchanges` for question/answer pairs with a `parentId` (a chat is one line, a canvas
   follows its cards), then `splitIntoThreads` cuts them at forks, so shared history appears once and
