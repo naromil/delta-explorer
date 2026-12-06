@@ -322,6 +322,12 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           setEditing(true)
           return
         }
+        // As in chat, Escape stops an answer while it is written; here the focused card's.
+        if (e.key === 'Escape' && status === 'streaming') {
+          e.preventDefault()
+          onStop(card.id)
+          return
+        }
         // Arrows move between cards, so paging is how a long answer is read.
         if ((e.key === 'PageDown' || e.key === 'PageUp') && bodyRef.current) {
           e.preventDefault()
@@ -362,7 +368,13 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               </button>
             ) : null}
             {status === 'streaming' ? (
-              <button type="button" className="canvas-icon-btn" onClick={() => onStop(card.id)}>
+              <button
+                type="button"
+                className="canvas-icon-btn"
+                aria-label="Stop (Esc)"
+                title="Stop (Esc)"
+                onClick={() => onStop(card.id)}
+              >
                 Stop
               </button>
             ) : null}

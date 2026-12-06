@@ -711,8 +711,8 @@ function Conversation({
             <button
               className="composer-send composer-stop"
               onClick={onStop}
-              aria-label="Stop generating"
-              title="Stop generating"
+              aria-label="Stop generating (Esc)"
+              title="Stop generating (Esc)"
             >
               <svg viewBox="0 0 24 24" className="icon" aria-hidden="true">
                 <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />

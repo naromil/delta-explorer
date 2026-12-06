@@ -122,4 +122,22 @@ describe('canvas keys', () => {
     press('Escape', actions)
     expect(actions.clearSelection).toHaveBeenCalledOnce()
   })
+
+  // A focused card that is still answering takes Escape as Stop first (`CanvasCardView`), so the
+  // board must not also clear the selection or close the extension's overlay.
+  it('leaves an Escape the focused card already took', () => {
+    const actions = actionsWith(['card'])
+    const e = {
+      key: 'Escape',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      defaultPrevented: true,
+      target: new (globalThis.Element as unknown as new () => Element)(),
+      preventDefault: vi.fn()
+    } as unknown as KeyboardEvent
+    handleKeyDown(e, actions)
+    expect(actions.clearSelection).not.toHaveBeenCalled()
+    expect(actions.escapeIdle).not.toHaveBeenCalled()
+  })
 })
