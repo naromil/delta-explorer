@@ -437,28 +437,35 @@ const MERMAID_SHAPES: Array<[string, string]> = [
   ['>', ']']
 ]
 
-const MERMAID_SKIP = /^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i
+// Mermaid's keywords are lower case; `End` or `END` is how mermaid itself says to name a node.
+const MERMAID_SKIP = /^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/
 
 /** `A`, `A[Words]`, `A("Words")` …: the id and, when it has one, the label. */
 function readMermaidNode(text: string): { id: string; label?: string; rest: string } | null {
   const id = /^\s*([A-Za-z0-9_]+)/.exec(text)
   if (!id) return null
-  let rest = text.slice(id[0].length)
+  const rest = text.slice(id[0].length)
+  // The longest opening that fits; some share one (`[/` closes as `/]` or `\]`), so the
+  // nearest of its closes ends it.
+  let best: { open: string; close: string; end: number } | null = null
+  let opened: string | null = null
   for (const [open, close] of MERMAID_SHAPES) {
-    if (!rest.startsWith(open)) continue
+    if (!rest.startsWith(open) || (opened !== null && open !== opened)) continue
+    opened = open
     const end = rest.indexOf(close, open.length)
-    if (end < 0) return null
-    const label = plain(
-      rest
-        .slice(open.length, end)
-        .trim()
-        .replace(/^"(.*)"$/, '$1')
-        .replace(/<br\s*\/?>/gi, ' ')
-    )
-    rest = rest.slice(end + close.length)
-    return { id: id[1], ...(label ? { label } : {}), rest }
+    if (end >= 0 && (best === null || end < best.end)) best = { open, close, end }
   }
-  return { id: id[1], rest }
+  // No opening: a bare id. An opening whose close has not arrived: still streaming.
+  if (opened === null) return { id: id[1], rest }
+  if (best === null) return null
+  const label = plain(
+    rest
+      .slice(best.open.length, best.end)
+      .trim()
+      .replace(/^"(.*)"$/, '$1')
+      .replace(/<br\s*\/?>/gi, ' ')
+  )
+  return { id: id[1], ...(label ? { label } : {}), rest: rest.slice(best.end + best.close.length) }
 }
 
 /** A link at the start of `text`, with its words, or null when none starts there. */
@@ -491,7 +498,10 @@ function parseMermaid(source: string): Visual | null {
   const all = lines(source)
     .map((line) => line.replace(/%%.*$/, '').trim())
     .filter((line) => line !== '')
-  if (all.length === 0 || !/^(flowchart|graph)\b/i.test(all[0])) return null
+  const header = /^(?:flowchart|graph)\b[^;]*;?(.*)$/i.exec(all[0] ?? '')
+  if (!header) return null
+  // `graph LR; A --> B; B --> C`: statements may follow the header on its own line.
+  const body = header[1].trim() === '' ? all.slice(1) : [header[1], ...all.slice(1)]
   const ids: string[] = []
   const labels: string[] = []
   const edges: NetworkEdge[] = []
@@ -505,7 +515,7 @@ function parseMermaid(source: string): Visual | null {
     if (label) labels[index] = label
     return index
   }
-  for (const raw of all.slice(1)) {
+  for (const raw of body) {
     for (const statement of raw.split(';')) {
       let text = statement.trim()
       if (text === '' || MERMAID_SKIP.test(text)) continue

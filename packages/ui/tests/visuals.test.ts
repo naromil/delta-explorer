@@ -352,4 +352,14 @@ describe('layout blocks', () => {
     const streaming = parseVisual('mermaid', 'graph TD\n  A[One] --> B[Tw')
     expect(streaming?.kind === 'network' && streaming.nodes).toEqual(['One'])
   })
+
+  it('read a flowchart on one line, a node named End, and the trapezoid shapes', () => {
+    const oneLine = parseVisual('mermaid', 'graph LR; A-->B; B-->C')
+    expect(oneLine?.kind === 'network' && oneLine.nodes).toEqual(['A', 'B', 'C'])
+    expect(oneLine?.kind === 'network' && oneLine.edges).toHaveLength(2)
+    const end = parseVisual('mermaid', 'flowchart TD\n  Start --> End\n  End[Finish]\n  end')
+    expect(end?.kind === 'network' && end.nodes).toEqual(['Start', 'Finish'])
+    const shapes = parseVisual('mermaid', 'flowchart TD\n  A[/Input\\] --> B[\\Output/]')
+    expect(shapes?.kind === 'network' && shapes.nodes).toEqual(['Input', 'Output'])
+  })
 })
