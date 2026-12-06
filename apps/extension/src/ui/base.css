@@ -275,3 +275,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
   max-width: calc(100vw - 32px);
 }
 .toast.visible { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---- Motion preferences ----
+ * As in the desktop's base.css: with reduced motion asked for, nothing eases in or pulses, the
+ * shared canvas's cards, menus and the Expand on… prompt included. Only the extension's own pages
+ * load this file; content.css runs inside web pages and keeps its own rules. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

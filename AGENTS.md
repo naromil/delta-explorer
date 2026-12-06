@@ -623,7 +623,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
 - **A popup arrives; it never just appears.** Menus, dropdowns, the Expand on… prompt and the find
   bar ease in with `menuIn` (`ui/styles/expand.css`, `--dur-1`); dialogs over the window (Ctrl/Cmd+K,
   the shortcut list) fade their backdrop and ease the panel in over `--dur-2`, like the canvas's
-  `ConfirmDialog`. A new popup does the same. `prefers-reduced-motion` cuts all of it (`base.css`).
+  `ConfirmDialog`. A new popup does the same. `prefers-reduced-motion` cuts all of it (the desktop's
+  `base.css`, and the extension's `src/ui/base.css` for its pages).
 - **The curator sees the conversation's shape, not its storage order.** `buildSingleMaterial` asks
   `conversationExchanges` for question/answer pairs with a `parentId` (a chat is one line, a canvas
   follows its cards), then `splitIntoThreads` cuts them at forks, so shared history appears once and
