@@ -520,7 +520,9 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     elements that did not draw, the stage shown). Main makes the window 640×2000 and takes the box
     with `capturePage` (a never-shown window captures fine; the box is pinned to the top-left,
     since `#root` fills the viewport), and the PNG goes to the model through `toolImages`, which
-    `withCanvasTools` and `withMaterials` share. At most `CANVAS_PREVIEW_LIMIT` looks per answer;
+    `withCanvasTools` and `withMaterials` share. `renderVisual` draws and captures one visual at a
+    time (the window holds one drawing, captured after its job answers), so parallel calls queue.
+    At most `CANVAS_PREVIEW_LIMIT` looks per answer;
     the user never sees them. Checked headless (xvfb, mock model calling the tool).
   - **Only the system dialog sets the folder** (`materials-choose-folder`): `save-settings` keeps the
     stored value whatever the patch says, so a renderer payload cannot aim the tools at another path.

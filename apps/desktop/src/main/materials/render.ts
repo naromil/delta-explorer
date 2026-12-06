@@ -163,11 +163,24 @@ export interface RenderedVisual {
   image?: string
 }
 
+/** The visual being drawn and captured; the next waits for it (see `renderVisual`). */
+let visualTurn: Promise<unknown> = Promise.resolve()
+
 /**
  * Draws a visual block the way a canvas card does and takes a picture of it (#117 step 6), so
  * the model can look at the card it is writing. Rejects with a plain message.
+ *
+ * One at a time: the render window holds a single drawing, and the picture is taken after the
+ * drawing job answers, so a second visual drawn in between (a model may call the tool twice in
+ * one step, or two canvas answers may look at once) would be captured in the first one's place.
  */
-export async function renderVisual(markdown: string, stage: number): Promise<RenderedVisual> {
+export function renderVisual(markdown: string, stage: number): Promise<RenderedVisual> {
+  const turn = visualTurn.then(() => drawAndCapture(markdown, stage))
+  visualTurn = turn.catch(() => undefined)
+  return turn
+}
+
+async function drawAndCapture(markdown: string, stage: number): Promise<RenderedVisual> {
   const window = await openRenderWindow()
   if (!window.isDestroyed()) {
     const [width, height] = window.getContentSize()
