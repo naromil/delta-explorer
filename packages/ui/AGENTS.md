@@ -235,7 +235,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   third card still gets a link. A `+` shows wherever it has open space to sit (`continueHandleBlocked`), since a drag can place the next message even when a click has no room beside the card. A card lying under the `+`'s own card only counts where it shows beyond that card's edge.
 - **Canvas is keyboard-drivable.** Cards are focusable: arrows move to `nearestCardInDirection`,
   Enter/Shift+Enter continue below/right, Esc stops its answer while it streams (as Esc does in
-  chat; the card's Stop says so), B goes back (`sourceCardId`; an expansion returns to the whole
+  chat; the card's Stop says so; `stopAnswer` in the board's Esc order, after a drag, the shortcut
+  list, a placement or a draft is let go), B goes back (`sourceCardId`; an expansion returns to the whole
   card holding its term, flashed and scrolled into view, by `revealWholeCard`, which never zooms out
   so far that cards become titles), E edits, Delete deletes, PgUp/PgDn scroll. With no card
   focused, Enter opens the composer, N a new session, arrows pan, +/−/0 zoom, `?` lists them all.

@@ -17,6 +17,12 @@ export interface CanvasKeyboardActions {
   cancelDraft: (() => void) | null
   clearSelection: () => void
   resetTool: (() => void) | null
+  /**
+   * Esc on a focused card that is still answering stops that answer, as Esc does in chat. It
+   * comes after the cancels above, so a drag, the shortcut list or a placement is let go first.
+   * Returns false when the card was not answering.
+   */
+  stopAnswer?: ((id: string) => boolean) | null
   /** Esc with nothing left to cancel, such as closing the extension's canvas overlay. */
   escapeIdle?: (() => void) | null
   toggleHelp: () => void
@@ -107,16 +113,24 @@ function handleModifierKey(e: KeyboardEvent, actions: CanvasKeyboardActions): bo
   return true
 }
 
-function handleEscape(actions: CanvasKeyboardActions): void {
+function handleEscape(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
   const cancel =
-    actions.clearGesture ??
-    actions.closeHelp ??
-    actions.cancelPlacing ??
-    actions.cancelDraft ??
-    (actions.selectedRef.current.size > 0
+    actions.clearGesture ?? actions.closeHelp ?? actions.cancelPlacing ?? actions.cancelDraft
+  if (cancel) {
+    cancel()
+    return
+  }
+  // The card itself has focus, not a field inside it.
+  const cardId = e.target instanceof Element ? e.target.getAttribute?.('data-canvas-card') : null
+  if (cardId && actions.stopAnswer?.(cardId)) {
+    e.preventDefault()
+    return
+  }
+  const idle =
+    actions.selectedRef.current.size > 0
       ? actions.clearSelection
-      : (actions.resetTool ?? actions.escapeIdle))
-  cancel?.()
+      : (actions.resetTool ?? actions.escapeIdle)
+  idle?.()
 }
 
 /** Enter with nothing focused: a selected line or frame is edited, otherwise it is the composer. */
@@ -212,7 +226,7 @@ export function handleKeyDown(e: KeyboardEvent, actions: CanvasKeyboardActions):
     return
   }
   if (e.key === 'Escape') {
-    handleEscape(actions)
+    handleEscape(e, actions)
     return
   }
   if (!isTyping(e.target)) handlePlainKey(e, actions)

@@ -1746,6 +1746,13 @@ function CanvasBoard({
     cancelDraft: draft ? () => setDraft(null) : null,
     clearSelection: () => select([]),
     resetTool: tool !== 'select' ? () => chooseTool('select') : null,
+    stopAnswer: (id) => {
+      const card = cardsRef.current.find((item) => item.id === id)
+      const live = { turns, streamingTurnIds: canvas.streamingTurnIds }
+      if (!card || cardContent(card, live).status !== 'streaming') return false
+      stopCard(id)
+      return true
+    },
     escapeIdle: onEscapeIdle ?? null,
     toggleHelp: () => setHelpOpen((open) => !open),
     holdSpace: setSpaceHeld,

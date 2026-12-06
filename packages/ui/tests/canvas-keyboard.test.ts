@@ -123,9 +123,8 @@ describe('canvas keys', () => {
     expect(actions.clearSelection).toHaveBeenCalledOnce()
   })
 
-  // A focused card that is still answering takes Escape as Stop first (`CanvasCardView`), so the
-  // board must not also clear the selection or close the extension's overlay.
-  it('leaves an Escape the focused card already took', () => {
+  // An Escape something else already took (a menu, a field) is not the board's.
+  it('leaves an Escape something else already took', () => {
     const actions = actionsWith(['card'])
     const e = {
       key: 'Escape',
@@ -140,4 +139,56 @@ describe('canvas keys', () => {
     expect(actions.clearSelection).not.toHaveBeenCalled()
     expect(actions.escapeIdle).not.toHaveBeenCalled()
   })
+
+  /** Escape on a focused card (the card itself, not a field in it). */
+  function escapeOnCard(id: string, actions: CanvasKeyboardActions): KeyboardEvent {
+    const card = new (globalThis.Element as unknown as new () => Element)()
+    Object.assign(card, {
+      getAttribute: (name: string) => (name === 'data-canvas-card' ? id : null)
+    })
+    const e = {
+      key: 'Escape',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      defaultPrevented: false,
+      target: card,
+      preventDefault: vi.fn()
+    } as unknown as KeyboardEvent
+    handleKeyDown(e, actions)
+    return e
+  }
+
+  // As in chat, Escape stops the focused answer while it is written, before it clears the selection.
+  it('stops the focused card while it answers', () => {
+    const actions = actionsWith(['card'])
+    vi.mocked(actions.stopAnswer!).mockReturnValue(true)
+    const e = escapeOnCard('card', actions)
+    expect(actions.stopAnswer).toHaveBeenCalledWith('card')
+    expect(e.preventDefault).toHaveBeenCalled()
+    expect(actions.clearSelection).not.toHaveBeenCalled()
+  })
+
+  it('clears the selection when the focused card is not answering', () => {
+    const actions = actionsWith(['card'])
+    vi.mocked(actions.stopAnswer!).mockReturnValue(false)
+    escapeOnCard('card', actions)
+    expect(actions.clearSelection).toHaveBeenCalledOnce()
+  })
+
+  // The shortcut list, a drag or a placement opened over a streaming card is let go first;
+  // the answer keeps going.
+  it.each(['clearGesture', 'closeHelp', 'cancelPlacing', 'cancelDraft'] as const)(
+    'lets %s go before it stops an answer',
+    (name) => {
+      const actions = actionsWith(['card'])
+      const cancel = vi.fn()
+      Object.assign(actions, { [name]: cancel })
+      vi.mocked(actions.stopAnswer!).mockReturnValue(true)
+      escapeOnCard('card', actions)
+      expect(cancel).toHaveBeenCalledOnce()
+      expect(actions.stopAnswer).not.toHaveBeenCalled()
+    }
+  )
 })
