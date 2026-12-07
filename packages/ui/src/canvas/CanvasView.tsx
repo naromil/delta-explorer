@@ -82,7 +82,7 @@ import { contextExcerpts, sessionContextLinks } from '@delta/core/canvas-context
 import { guidanceCardRect } from '@delta/core/canvas-spawn'
 import { estimateTokens } from '@delta/core/context-budget'
 import type { ExpansionTarget, GuidanceMark } from '@delta/core/rich-text'
-import { flattenMarkdown } from '@delta/core/rich-text'
+import { findExpansionInTurns, flattenMarkdown } from '@delta/core/rich-text'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
 import ExpandPrompt from '../conversation/ExpandPrompt'
@@ -194,6 +194,11 @@ export interface CanvasViewProps {
   historyExtras?: ContextMenuItem[]
   /** Esc with nothing left to cancel. */
   onEscapeIdle?: () => void
+  /**
+   * Brings an expansion's card into view once `canvasId` is the open canvas (the desktop's
+   * Explored view opens a term there, as a chat opens at the term). A new `key` asks again.
+   */
+  focusExpansion?: { canvasId: string; expansionId: number; key: number } | null
 }
 
 function CanvasBoard({
@@ -201,7 +206,8 @@ function CanvasBoard({
   onOpenSearch,
   toolbarExtras,
   historyExtras,
-  onEscapeIdle
+  onEscapeIdle,
+  focusExpansion
 }: CanvasViewProps): React.JSX.Element {
   const host = useUiHost()
   const { cards, frames, links, stack, viewport, turns, setViewport, moveItems, raiseCards } =
@@ -1308,6 +1314,21 @@ function CanvasBoard({
     pointerInWorld,
     select
   })
+
+  // An expansion asked for from outside (Explored): its card, or the card whose answer holds it.
+  const focusedExpansionKeyRef = useRef<number | null>(null)
+  useEffect(() => {
+    if (!focusExpansion || focusExpansion.canvasId !== canvas.canvasId) return
+    if (focusedExpansionKeyRef.current === focusExpansion.key) return
+    const { expansionId } = focusExpansion
+    const hostTurnId = findExpansionInTurns(turns, expansionId)?.turn.id
+    const card =
+      cards.find((item) => item.kind === 'expansion' && item.expansionId === expansionId) ??
+      cards.find((item) => item.kind === 'message' && item.turnId === hostTurnId)
+    if (!card) return
+    focusedExpansionKeyRef.current = focusExpansion.key
+    focusCard(card.id, true)
+  }, [focusExpansion, canvas.canvasId, cards, turns, focusCard])
 
   /* ---- The composer: drafts, and the conversation they follow ---- */
 

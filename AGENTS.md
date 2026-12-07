@@ -170,7 +170,8 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 - The extension renders the same canvas: `apps/extension/canvas/canvas.jsx` mounts `CanvasView` with its
   own host (`src/ui/ui-host.js`, Ports), which also reports Ctrl+E through `onExpandShortcut` because
   Firefox takes the key as a command. `CanvasView`'s optional props (`toolbarExtras`, `historyExtras`,
-  `onEscapeIdle`, an optional `onOpenSearch`) and `useCanvas`'s `startFromPage`/`addPage` exist for it.
+  `onEscapeIdle`, an optional `onOpenSearch`) and `useCanvas`'s `startFromPage`/`addPage` exist for it;
+  `focusExpansion` is the desktop's (Explored opens a term at its card).
   Test a change here in both apps (see `apps/extension/AGENTS.md` for driving Firefox).
 - The canvas has its own guide, `packages/ui/AGENTS.md`: its files, what to touch when, and its conventions.
 - `@delta/ui` follows `@delta/core`'s rules: no Electron or `browser.*` APIs, no imports from an app,
@@ -886,7 +887,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `expansionTermKey`: how often, in which conversations, and which terms were expanded inside which
   answers (`ledTo`/`cameFrom`, through any passage between them). Repeats come first. Opening a
   place goes through the same path as a search result, with the term as the find query, so a chat
-  or look-up opens at it; a canvas just opens. Nothing is stored and no IPC was added.
+  or look-up opens at it; a canvas opens at the term's card (`TermPlace.expansionId`, the newest
+  there, handed to `CanvasView`'s `focusExpansion` once main answers `conversation-open`, then
+  `focusCard`). Nothing is stored and no IPC was added.
 - **Expanding has several entry points, all through `submit`.** The context menu, the selection
   bar, Ctrl/Cmd+E (Expand) and Ctrl/Cmd+Shift+E (Expand on…) resolve and validate the same way.
   `EXPAND_INTENTS` store their text in `prompt`, so frames, export and the curator treat them as a

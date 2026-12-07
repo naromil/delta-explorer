@@ -23,6 +23,8 @@ export interface TermPlace {
   updatedAt: string
   /** Finished expansions of the term there. */
   count: number
+  /** The newest of them, so a canvas can open at its card. */
+  expansionId: number
 }
 
 export interface ExpandedTerm {
@@ -99,14 +101,17 @@ function visitNodes(
       const draft = draftFor(terms, key)
       draft.count += 1
       const place = draft.places.get(conversation.id)
-      if (place) place.count += 1
-      else
+      if (place) {
+        place.count += 1
+        place.expansionId = Math.max(place.expansionId, node.id)
+      } else
         draft.places.set(conversation.id, {
           id: conversation.id,
           source: conversation.source,
           title: conversation.title,
           updatedAt: conversation.updatedAt,
-          count: 1
+          count: 1,
+          expansionId: node.id
         })
       if (newerThan(conversation.updatedAt, node.id, draft)) {
         draft.label = expansionTermLabel(node.originalText)

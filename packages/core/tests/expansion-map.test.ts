@@ -63,6 +63,8 @@ describe('buildExpansionMap', () => {
       ['b', 1, 'canvas'],
       ['a', 2, 'chat']
     ])
+    // The newest expansion of each place, so a canvas can open at its card.
+    expect(map[0].places.map((place) => place.expansionId)).toEqual([5, 2])
   })
 
   it('leaves out passages, failed, streaming and blank answers', () => {

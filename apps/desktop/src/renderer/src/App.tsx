@@ -15,6 +15,7 @@ import { ShortcutsDialog } from './components/KeyboardShortcuts'
 import type { FindRequest } from './components/conversation/find-text'
 import type { ImageAttachment } from '@delta/core/attachments'
 import type { ConversationTarget } from '@delta/core/conversation'
+import type { TermPlace } from '@delta/core/expansion-map'
 import { hasNoConnections } from '../../shared/models'
 
 type View = 'home' | 'chat' | 'canvas' | 'explored' | 'knowledge' | 'lookup-guide' | 'settings'
@@ -143,6 +144,14 @@ function App(): React.JSX.Element {
   const pendingFindRef = useRef<{ id: string; query: string } | null>(null)
   const findKeyRef = useRef(0)
   const [findRequest, setFindRequest] = useState<FindRequest | null>(null)
+  /** A canvas term from Explored, kept until main answers `conversation-open` for it. */
+  const pendingCanvasFocusRef = useRef<{ id: string; expansionId: number } | null>(null)
+  const canvasFocusKeyRef = useRef(0)
+  const [canvasFocus, setCanvasFocus] = useState<{
+    canvasId: string
+    expansionId: number
+    key: number
+  } | null>(null)
   const {
     state,
     toolActivity,
@@ -207,6 +216,13 @@ function App(): React.JSX.Element {
     return window.api.onConversationOpen(({ id, source }) => {
       const pending = pendingFindRef.current
       pendingFindRef.current = null
+      const focus = pendingCanvasFocusRef.current
+      pendingCanvasFocusRef.current = null
+      setCanvasFocus(
+        focus?.id === id && source === 'canvas'
+          ? { canvasId: id, expansionId: focus.expansionId, key: ++canvasFocusKeyRef.current }
+          : null
+      )
       setFindRequest(
         pending?.id === id && source !== 'canvas'
           ? { conversationId: id, query: pending.query, key: ++findKeyRef.current }
@@ -235,12 +251,16 @@ function App(): React.JSX.Element {
     window.api.openConversation(target)
   }, [])
 
+  /** A chat or look-up opens at the term through the find bar, a canvas at the term's card. */
   const openExploredTerm = useCallback(
-    (place: ConversationTarget, label: string) => {
-      openWithFind(
-        { id: place.id, source: place.source },
-        place.source === 'canvas' ? undefined : label
-      )
+    (place: TermPlace, label: string) => {
+      if (place.source !== 'canvas') {
+        openWithFind({ id: place.id, source: place.source }, label)
+        return
+      }
+      pendingFindRef.current = null
+      pendingCanvasFocusRef.current = { id: place.id, expansionId: place.expansionId }
+      window.api.openConversation({ id: place.id, source: place.source })
     },
     [openWithFind]
   )
@@ -372,7 +392,9 @@ function App(): React.JSX.Element {
             </ExpansionHistoryContext.Provider>
           </ToolActivityContext.Provider>
         )}
-        {view === 'canvas' && <CanvasView canvas={canvas} onOpenSearch={openSearch} />}
+        {view === 'canvas' && (
+          <CanvasView canvas={canvas} onOpenSearch={openSearch} focusExpansion={canvasFocus} />
+        )}
         {view === 'explored' && <ExploredView onOpenTerm={openExploredTerm} />}
         {view === 'knowledge' && <KnowledgeView />}
         {view === 'lookup-guide' && <LookupGuideView />}

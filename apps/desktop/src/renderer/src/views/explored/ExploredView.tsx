@@ -172,7 +172,7 @@ function ExploredView({ onOpenTerm }: ExploredViewProps): React.JSX.Element {
                     className="explored-place"
                     title={
                       place.source === 'canvas'
-                        ? 'Open this canvas'
+                        ? 'Open this canvas at the term'
                         : 'Open this conversation at the term'
                     }
                     onClick={() => onOpenTerm(place, term.label)}
