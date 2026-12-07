@@ -313,3 +313,46 @@ export function guidanceOutcomes(
     return passage ? [{ passage, kind: mark.kind, status: mark.status, ...belief }] : []
   })
 }
+
+/** What Expand or Silence on a Delta mark tells the belief note it named (#129). */
+export interface BeliefFeedback {
+  ref: string
+  outcome: Exclude<GuidanceStatus, 'open'>
+  /** The marked passage as the reader saw it. */
+  passage: string
+}
+
+/**
+ * The feedback for answering the mark starting at `start` in `scope`, if it is still open and
+ * names a belief; `null` otherwise, so a mark answered twice writes once.
+ */
+export function beliefFeedbackFor(
+  turns: RichTextTurn[],
+  scope: GuidanceScope,
+  start: number,
+  outcome: Exclude<GuidanceStatus, 'open'>
+): BeliefFeedback | null {
+  const turn = turns.find((item) => item.id === scope.turnId)
+  if (!turn) return null
+  let source = turn.content
+  let marks = turn.marks
+  if (scope.expansionId !== undefined) {
+    const node = findNode(turn.expansions, scope.expansionId)
+    if (!node) return null
+    source = node.answer
+    marks = node.marks
+  }
+  const mark = (marks ?? []).find((item) => item.start === start)
+  if (!mark || mark.status !== 'open' || mark.kind !== 'conflict' || !mark.belief) return null
+  const passage = flattenMarkdown(source.slice(mark.start, mark.end)).replace(/\s+/g, ' ').trim()
+  return { ref: mark.belief.ref, outcome, passage }
+}
+
+function findNode(nodes: ExpansionNode[], id: number): ExpansionNode | undefined {
+  for (const node of nodes) {
+    if (node.id === id) return node
+    const found = findNode(node.children, id)
+    if (found) return found
+  }
+  return undefined
+}

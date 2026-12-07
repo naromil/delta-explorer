@@ -84,7 +84,24 @@ declare global {
           content: string
           images?: Array<{ mediaType: string; data: string }>
         }>
-      ) => Promise<Array<{ quote: string; kind: 'gray-area' | 'conflict'; question: string }>>
+      ) => Promise<
+        Array<{
+          quote: string
+          kind: 'gray-area' | 'conflict'
+          question: string
+          /** A conflict's belief, copied from a belief note (belief notes switched on). */
+          belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
+        }>
+      >
+      /**
+       * Expand or Silence on a Delta mark that named a belief: main adds a dated line to that
+       * belief note. `false` when belief notes are off or the belief is gone.
+       */
+      beliefFeedback: (payload: {
+        ref: string
+        outcome: 'expanded' | 'silenced'
+        passage: string
+      }) => Promise<boolean>
       chatExpand: (payload: {
         messages: Array<{ role: string; content: string }>
         requestId: string

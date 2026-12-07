@@ -87,8 +87,19 @@ const api = {
       content: string
       images?: Array<{ mediaType: string; data: string }>
     }>
-  ): Promise<Array<{ quote: string; kind: 'gray-area' | 'conflict'; question: string }>> =>
-    ipcRenderer.invoke('chat-guidance', messages),
+  ): Promise<
+    Array<{
+      quote: string
+      kind: 'gray-area' | 'conflict'
+      question: string
+      belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
+    }>
+  > => ipcRenderer.invoke('chat-guidance', messages),
+  beliefFeedback: (payload: {
+    ref: string
+    outcome: 'expanded' | 'silenced'
+    passage: string
+  }): Promise<boolean> => ipcRenderer.invoke('belief-feedback', payload),
   chatExpand: (payload: {
     messages: Array<{ role: string; content: string }>
     requestId: string

@@ -12,7 +12,8 @@ import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
   setGuidanceMarksInTurns,
-  setGuidanceStatusInTurns
+  setGuidanceStatusInTurns,
+  beliefFeedbackFor
 } from '@delta/core/guidance'
 import { guidanceMarkLimit } from '@delta/core/prompts'
 import {
@@ -681,6 +682,13 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         if (!expand(scope.turnId, target, mark.question).ok) return
       }
       const status = action === 'expand' ? 'expanded' : 'silenced'
+      // A Delta mark that named the user's belief tells that note how the push went.
+      const feedback = beliefFeedbackFor(stateRef.current.turns, scope, mark.start, status)
+      if (feedback) {
+        void window.api
+          .beliefFeedback(feedback)
+          .catch((err: unknown) => console.warn('Could not update the belief note:', err))
+      }
       setState((prev) => ({
         ...prev,
         turns: setGuidanceStatusInTurns(prev.turns, scope, mark.start, status)

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  beliefFeedbackFor,
   guidanceOutcomes,
   locateQuote,
   openGuidanceMarks,
@@ -303,5 +304,52 @@ describe('Delta marks that name a belief (#129)', () => {
         belief: 'beliefs/biology.md#enzymes-are-rigid'
       }
     ])
+  })
+})
+
+describe('feedback for a belief note', () => {
+  const belief = {
+    ref: 'beliefs/biology.md#enzymes-are-rigid',
+    quote: 'an enzyme is basically a rigid lock',
+    date: '2026-11-28',
+    kind: 'said' as const
+  }
+  const start = answer.indexOf('a lock')
+  const turns: RichTextTurn[] = [
+    {
+      id: 1,
+      content: answer,
+      marks: [
+        mark(start, start + 18, { kind: 'conflict', belief }),
+        mark(answer.indexOf('loses'), answer.indexOf('loses') + 5)
+      ],
+      expansions: [
+        {
+          ...node(5, 0, 7, 'Rigid **lock** here.'),
+          marks: [mark(6, 19, { kind: 'conflict', belief })]
+        }
+      ]
+    }
+  ]
+
+  it('is the belief, the outcome and the passage of an open Delta mark that names one', () => {
+    expect(beliefFeedbackFor(turns, { turnId: 1 }, start, 'expanded')).toEqual({
+      ref: belief.ref,
+      outcome: 'expanded',
+      passage: 'a lock and its key'
+    })
+    expect(beliefFeedbackFor(turns, { turnId: 1, expansionId: 5 }, 6, 'silenced')).toEqual({
+      ref: belief.ref,
+      outcome: 'silenced',
+      passage: 'lock here'
+    })
+  })
+
+  it('is none for a mark without a belief, an answered mark, or a missing one', () => {
+    expect(beliefFeedbackFor(turns, { turnId: 1 }, answer.indexOf('loses'), 'silenced')).toBeNull()
+    const answered = setGuidanceStatusInTurns(turns, { turnId: 1 }, start, 'silenced')
+    expect(beliefFeedbackFor(answered, { turnId: 1 }, start, 'silenced')).toBeNull()
+    expect(beliefFeedbackFor(turns, { turnId: 2 }, start, 'silenced')).toBeNull()
+    expect(beliefFeedbackFor(turns, { turnId: 1, expansionId: 9 }, 6, 'silenced')).toBeNull()
   })
 })

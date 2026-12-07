@@ -3,6 +3,8 @@ import type { RoleId } from '../shared/models'
 import type { GuidanceProposal } from '@delta/core/guidance'
 import { parseGuidanceReply } from '@delta/core/guidance'
 import { buildGuidanceInstruction, guidanceMarkLimit } from '@delta/core/prompts'
+import { resolveProposalBeliefs } from '@delta/core/beliefs'
+import { beliefsForGuidance } from './beliefs'
 import { loadAppSettings } from './config'
 import { applyContextBudget } from './context-budget'
 import { fitImagesToSupport, modelImageSupport } from './image-support'
@@ -30,15 +32,21 @@ function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
  * is optional, so a failure, a timeout or the setting being off is simply no marks.
  */
 export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]> {
-  if (!loadAppSettings().guidanceMarks) return []
+  const settings = loadAppSettings()
+  if (!settings.guidanceMarks) return []
   const messages = parseProviderMessages(raw)
   if (!messages || messages.at(-1)?.role !== 'assistant') return []
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
   if (!fitted) return []
   const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '')
+  // Belief notes (#129): what this user said on the answer's subjects, so a Delta mark can
+  // push against it. Switched off, or with none on these subjects, the request is as before.
+  const beliefs = settings.beliefNotes
+    ? await beliefsForGuidance(fitted)
+    : { text: '', offered: [] }
   const request: ProviderMessage[] = [
     ...fitted,
-    { role: 'user', content: buildGuidanceInstruction(limit, autoLoadedNotes()) }
+    { role: 'user', content: buildGuidanceInstruction(limit, autoLoadedNotes(), beliefs.text) }
   ]
   try {
     let reply = ''
@@ -50,7 +58,7 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]
     )) {
       reply += chunk
     }
-    return parseGuidanceReply(reply).slice(0, limit * 2)
+    return resolveProposalBeliefs(parseGuidanceReply(reply), beliefs.offered).slice(0, limit * 2)
   } catch (err) {
     console.warn('Could not mark guidance:', err)
     return []

@@ -9,6 +9,7 @@
  * copied from the note by the app; the model that places marks names a belief by its id alone.
  */
 import type { GuidanceBelief } from './rich-text'
+import type { GuidanceProposal } from './guidance'
 import { estimateTokens } from './context-budget'
 
 /** The folder of the document base that holds belief notes. */
@@ -242,6 +243,25 @@ export function beliefExcerpts(
 export function guidanceBeliefOf(note: BeliefNote): GuidanceBelief {
   const [newest] = note.evidence
   return { ref: note.ref, quote: newest.quote, date: newest.date, kind: newest.kind }
+}
+
+/**
+ * Proposals as the renderer receives them: a conflict that named an offered belief carries its
+ * quote and date copied from the note; any other id, or one on a gray area, is dropped.
+ */
+export function resolveProposalBeliefs(
+  proposals: GuidanceProposal[],
+  offered: BeliefNote[]
+): GuidanceProposal[] {
+  return proposals.map((proposal) => {
+    const { beliefId, ...rest } = proposal
+    delete rest.belief
+    const note =
+      proposal.kind === 'conflict' && beliefId
+        ? offered.find((item) => item.id === beliefId)
+        : undefined
+    return note ? { ...rest, belief: guidanceBeliefOf(note) } : rest
+  })
 }
 
 /** A stored or received belief on a mark, if every field is sound; anything else is none. */

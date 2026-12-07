@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { GuidanceKind, GuidanceMark } from '@delta/core/rich-text'
+import { beliefHoverLine } from '@delta/core/beliefs'
 
 export type GuidanceAction = 'expand' | 'silence'
 /** Expand or Silence on one mark of the answer a `Markdown` renders. */
@@ -20,6 +21,8 @@ const EDGE = 8
 /** Room the bar needs at the window's right and bottom edges (its max width, about its height). */
 const BAR_WIDTH = 320
 const BAR_HEIGHT = 84
+/** The extra line a Delta mark's belief adds (two lines of quote, at most, before it wraps on). */
+const BELIEF_LINE_HEIGHT = 34
 
 interface Hovered {
   mark: GuidanceMark
@@ -161,7 +164,10 @@ export function useGuidanceHover(
       setHovered({
         mark,
         left: Math.max(EDGE, Math.min(line.left, window.innerWidth - BAR_WIDTH - EDGE)),
-        top: Math.min(line.bottom + BAR_GAP, window.innerHeight - BAR_HEIGHT - EDGE)
+        top: Math.min(
+          line.bottom + BAR_GAP,
+          window.innerHeight - BAR_HEIGHT - (mark.belief ? BELIEF_LINE_HEIGHT : 0) - EDGE
+        )
       })
     },
     [scope, marks, onGuidance, hovered, cancelHide, scheduleHide, setHovered]
@@ -231,6 +237,10 @@ export function useGuidanceHover(
             onContextMenu={stopPropagation}
           >
             <p className="guidance-bar-question">{visible.mark.question}</p>
+            {/* The user's own words the Delta mark pushes against, as the note quotes them. */}
+            {visible.mark.belief && (
+              <p className="guidance-bar-belief">{beliefHoverLine(visible.mark.belief)}</p>
+            )}
             <div className="guidance-bar-actions">
               <span className="guidance-bar-kind">{KIND_LABELS[visible.mark.kind]}</span>
               {/* Equal choices, neither styled as the default (the user, T66). */}

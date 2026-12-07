@@ -14,7 +14,7 @@ import type {
   ConversationTarget,
   ProviderMessage
 } from '@delta/core/conversation'
-import type { GuidanceProposal } from '@delta/core/guidance'
+import type { BeliefFeedback, GuidanceProposal } from '@delta/core/guidance'
 
 export type ImageSupport = 'yes' | 'no' | 'unknown'
 
@@ -72,6 +72,11 @@ export interface UiHost {
    * `[]` when guidance is off or failed. A host without it shows no guidance marks.
    */
   guidance?: (messages: ProviderMessage[]) => Promise<GuidanceProposal[]>
+  /**
+   * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to
+   * that belief note. A host without it keeps no belief notes.
+   */
+  beliefFeedback?: (feedback: BeliefFeedback) => Promise<boolean>
   /**
    * The host gives a canvas answer the canvas tools (`canvas: { explore }`), so a request says
    * where a card beside it would land (`withSpawnDistances`). A host without them hears nothing.

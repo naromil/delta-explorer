@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { callProviderStream, settings } = vi.hoisted(() => ({
+const { callProviderStream, settings, beliefsForGuidance } = vi.hoisted(() => ({
   callProviderStream: vi.fn(),
-  settings: { guidanceMarks: true }
+  settings: { guidanceMarks: true, beliefNotes: false },
+  beliefsForGuidance: vi.fn()
 }))
 
 vi.mock('../../src/main/provider', () => ({ callProviderStream }))
@@ -14,6 +15,7 @@ vi.mock('../../src/main/image-support', () => ({
 vi.mock('../../src/main/context-budget', () => ({
   applyContextBudget: (messages: unknown) => messages
 }))
+vi.mock('../../src/main/beliefs', () => ({ beliefsForGuidance }))
 vi.mock('../../src/main/memory/store', () => ({
   memoriesDir: () => '/memories',
   readAutoLoadedMemories: () => [{ path: 'index-learning.md', content: 'Knows enzymes well.' }]
@@ -34,7 +36,9 @@ const conversation = [
 describe('generateGuidance', () => {
   beforeEach(() => {
     callProviderStream.mockReset()
+    beliefsForGuidance.mockReset()
     settings.guidanceMarks = true
+    settings.beliefNotes = false
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
@@ -72,5 +76,68 @@ describe('generateGuidance', () => {
       throw new Error('connection reset')
     })
     await expect(generateGuidance(conversation)).resolves.toEqual([])
+  })
+
+  describe('with belief notes switched on (#129)', () => {
+    const note = {
+      ref: 'beliefs/biology.md#enzymes-are-rigid',
+      path: 'beliefs/biology.md',
+      id: 'enzymes-are-rigid',
+      inferred: 'Expects an enzyme to keep one fixed shape.',
+      subjects: ['enzymes'],
+      evidence: [
+        {
+          date: '2026-11-28',
+          kind: 'said' as const,
+          quote: 'an enzyme is basically a rigid lock',
+          conversationId: 'c1'
+        }
+      ]
+    }
+
+    it('reads no belief note while the switch is off', async () => {
+      callProviderStream.mockReturnValue(streamOf('[]'))
+      await generateGuidance(conversation)
+      expect(beliefsForGuidance).not.toHaveBeenCalled()
+      expect(callProviderStream.mock.calls[0][0][3].content).not.toMatch(/belief/)
+    })
+
+    it('offers the beliefs on the subject and gives a conflict the quote from the note', async () => {
+      settings.beliefNotes = true
+      beliefsForGuidance.mockResolvedValue({ text: '- id: enzymes-are-rigid', offered: [note] })
+      callProviderStream.mockReturnValue(
+        streamOf(
+          '[{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?", "belief": "enzymes-are-rigid"},',
+          ' {"quote": "fit", "kind": "conflict", "question": "How?", "belief": "made-up"}]'
+        )
+      )
+      await expect(generateGuidance(conversation)).resolves.toEqual([
+        {
+          quote: 'a lock and its key',
+          kind: 'conflict',
+          question: 'Rigid?',
+          belief: {
+            ref: 'beliefs/biology.md#enzymes-are-rigid',
+            quote: 'an enzyme is basically a rigid lock',
+            date: '2026-11-28',
+            kind: 'said'
+          }
+        },
+        { quote: 'fit', kind: 'conflict', question: 'How?' }
+      ])
+      expect(beliefsForGuidance.mock.calls[0][0]).toEqual(conversation)
+      expect(callProviderStream.mock.calls[0][0][3].content).toContain('- id: enzymes-are-rigid')
+    })
+
+    it('asks as before when no belief is on the subject', async () => {
+      callProviderStream.mockReturnValue(streamOf('[]'))
+      await generateGuidance(conversation)
+      const before = callProviderStream.mock.calls[0][0][3].content
+      settings.beliefNotes = true
+      beliefsForGuidance.mockResolvedValue({ text: '', offered: [] })
+      callProviderStream.mockReturnValue(streamOf('[]'))
+      await generateGuidance(conversation)
+      expect(callProviderStream.mock.calls[1][0][3].content).toBe(before)
+    })
   })
 })

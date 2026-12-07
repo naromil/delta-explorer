@@ -1661,6 +1661,15 @@
   overflow-wrap: anywhere;
 }
 
+/* A Delta mark's belief: the user's own words it pushes against, quieter than the question. */
+.guidance-bar-belief {
+  margin: 0;
+  padding: 0 7px 2px;
+  color: var(--text-3);
+  font-style: italic;
+  overflow-wrap: anywhere;
+}
+
 .guidance-bar-actions {
   display: flex;
   align-items: center;

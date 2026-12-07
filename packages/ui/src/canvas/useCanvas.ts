@@ -41,7 +41,8 @@ import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
   setGuidanceMarksInTurns,
-  setGuidanceStatusInTurns
+  setGuidanceStatusInTurns,
+  beliefFeedbackFor
 } from '@delta/core/guidance'
 import { guidanceMarkLimit } from '@delta/core/prompts'
 import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/core/rich-text'
@@ -545,13 +546,21 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
   /** Expand or Silence on a guidance mark; either is a signal for the curator. */
   const setGuidanceStatus = useCallback(
     (scope: GuidanceScope, start: number, status: GuidanceStatus): void => {
+      // A Delta mark that named the user's belief tells that note how the push went.
+      const feedback =
+        status === 'open' ? null : beliefFeedbackFor(docRef.current.turns, scope, start, status)
+      if (feedback && host.beliefFeedback) {
+        void host
+          .beliefFeedback(feedback)
+          .catch((err: unknown) => console.warn('Could not update the belief note:', err))
+      }
       updateDoc((prev) => ({
         ...prev,
         turns: setGuidanceStatusInTurns(prev.turns, scope, start, status)
       }))
       requestSave(true)
     },
-    [requestSave, updateDoc]
+    [host, requestSave, updateDoc]
   )
 
   /** A highlight is content for the curator; like an expansion it is not an undo step. */
