@@ -7,6 +7,7 @@ import {
   ExpandPrompt,
   ExpandSelectionBar,
   ToolActivityContext,
+  confirmAction,
   useExpansionContextMenu
 } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
@@ -50,6 +51,10 @@ function LookupApp(): React.JSX.Element {
     loading,
     contextReady,
     send,
+    stop,
+    retry,
+    regenerate,
+    editMessage,
     expand,
     retryExpansion,
     editExpansion,
@@ -164,12 +169,20 @@ function LookupApp(): React.JSX.Element {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') {
+        // A message editor claimed the key (it closes itself); the popup stays.
+        if (e.defaultPrevented) return
         if (ctxMenu) {
           closeContextMenu()
           return
         }
         if (expandPrompt) {
           closeExpandPrompt()
+          return
+        }
+        // As in chat and on a canvas card, Esc stops an answer first; the next one closes.
+        if (loading) {
+          e.preventDefault()
+          stop()
           return
         }
         if (input.length > 0) {
@@ -183,7 +196,7 @@ function LookupApp(): React.JSX.Element {
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [ctxMenu, expandPrompt, closeContextMenu, closeExpandPrompt, input])
+  }, [ctxMenu, expandPrompt, closeContextMenu, closeExpandPrompt, input, loading, stop])
 
   useUndoKeys(undo, redo, !ctxMenu && !expandPrompt)
 
@@ -288,6 +301,61 @@ function LookupApp(): React.JSX.Element {
     send(text)
   }, [input, loading, contextReady, state.context, send, flashHint, pin])
 
+  /* ---- Retry / regenerate / edit, confirmed as in chat when later turns would go ---- */
+  const handleRetry = useCallback(
+    (turnId: number): void => {
+      pin()
+      retry(turnId)
+    },
+    [retry, pin]
+  )
+
+  const handleRegenerate = useCallback(
+    (turnId: number): void => {
+      const turns = state.turns
+      const index = turns.findIndex((turn) => turn.id === turnId)
+      if (index < 0) return
+      const removed = turns.length - index - 1
+      if (removed === 0) {
+        pin()
+        regenerate(turnId)
+        return
+      }
+      void confirmAction({
+        message: 'Regenerate this answer?',
+        detail: `${removed} later message${removed === 1 ? '' : 's'} will be removed.`,
+        confirmLabel: 'Regenerate'
+      }).then((confirmed) => {
+        if (!confirmed) return
+        pin()
+        regenerate(turnId)
+      })
+    },
+    [state.turns, regenerate, pin]
+  )
+
+  const handleEditMessage = useCallback(
+    async (turnId: number, content: string): Promise<boolean> => {
+      const turns = state.turns
+      const index = turns.findIndex((turn) => turn.id === turnId)
+      if (index < 0) return false
+      // The answer right after the edited message is always replaced; only a longer tail asks.
+      const removed = turns.length - index - 1
+      if (removed > 1) {
+        const confirmed = await confirmAction({
+          message: 'Resend this message?',
+          detail: `${removed} later messages will be removed.`,
+          confirmLabel: 'Resend'
+        })
+        if (!confirmed) return false
+      }
+      pin()
+      editMessage(turnId, content)
+      return true
+    },
+    [state.turns, editMessage, pin]
+  )
+
   /* ---- Transfer to chat ---- */
   const handleTransfer = useCallback((): void => {
     window.api.lookupTransferToChat(state, conversationId ?? undefined)
@@ -313,6 +381,19 @@ function LookupApp(): React.JSX.Element {
       <div className="lookup-header">
         <span>Delta Explorer</span>
         <div className="lookup-header-actions">
+          {loading && (
+            <button
+              type="button"
+              className="lookup-transfer-btn"
+              onClick={stop}
+              title="Stop (Esc)"
+              aria-label="Stop (Esc)"
+            >
+              <svg viewBox="0 0 24 24" width="12" height="12" aria-hidden="true">
+                <rect x="6" y="6" width="12" height="12" rx="2" fill="currentColor" />
+              </svg>
+            </button>
+          )}
           <button
             type="button"
             className="lookup-transfer-btn"
@@ -412,6 +493,9 @@ function LookupApp(): React.JSX.Element {
                   loading={loading}
                   onFold={fold}
                   onUnfold={unfold}
+                  onRetry={handleRetry}
+                  onRegenerate={handleRegenerate}
+                  onEdit={handleEditMessage}
                   onRetryExpansion={regenerateExpansion}
                   onEditExpansion={startEditingExpansion}
                   onDismissExpansion={removeExpansion}

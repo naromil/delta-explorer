@@ -711,7 +711,7 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   turns are persisted for Retry. A failed save resolves to `{ ok: false, error }` (never rejects): the
   chat shows it above the composer until the next successful save, and opening another
   conversation stays on the unsaved one when its pre-switch save fails.
-- **Stop/retry/regenerate live in the chat window**: while loading, the composer send button
+- **Stop/retry/regenerate live in the chat window and the look-up popup**: while loading, the composer send button
   becomes a Stop button wired to `stop()` (Escape triggers it too, unless a menu, prompt, search
   or editor claims the key first), which cancels in-flight expands first and then the
   active send. An assistant turn with `error: true` renders Retry; `retry(turnId)` and
@@ -722,7 +722,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   (`truncateAndResend`): the edited turn and everything after it are replaced by the new text and
   a fresh answer; the UI confirms only when more than that one answer would be dropped.
   Up in an empty composer opens that editor on the newest user message (`lastUserTurnId`), through
-  `Turn`'s `editRequest` key, so it is the same path as the Edit button.
+  `Turn`'s `editRequest` key, so it is the same path as the Edit button. The look-up popup gives its
+  turns the same Retry, Regenerate and Edit (same confirmations), shows a Stop button in its header
+  while loading, and its Escape stops an answer before it clears the Ask field or closes the window.
   `serializeForChat` omits assistant turns that are `error: true` or have blank/whitespace
   content (in-flight/legacy placeholders), so neither error text nor empty placeholders are
   replayed to the model; error turns stay on disk so Retry survives a reload.

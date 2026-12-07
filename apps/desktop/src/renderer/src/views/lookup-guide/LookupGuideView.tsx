@@ -39,7 +39,8 @@ const GUIDE_SECTIONS = [
       'AI responses appear below the input in a conversation view.',
       'Right-click a word or selection and choose Expand to have it defined or explained in place.',
       'Use "Expand on\u2026" to ask your own question about the selection, or pick a quick question.',
-      'Press Escape to dismiss menus or to close the window when the Ask field is empty.'
+      'As in the chat, Retry, Regenerate and Edit work on its messages, and the Stop button or Escape stops an answer.',
+      'Otherwise Escape dismisses menus, clears the Ask field, or closes the window when the field is empty.'
     ]
   },
   {
