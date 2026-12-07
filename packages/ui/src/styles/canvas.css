@@ -321,8 +321,8 @@
 
 /*
  * A narrow card shows fewer buttons, so they leave its title readable (T55). The least needed
- * go first, each still reachable another way: copy (menu, Ctrl+C), regenerate, edit (E) and
- * Ask…, then back (B) and the page link. Stop, Retry, collapse and delete always stay.
+ * go first, each still reachable another way: copy (menu, Ctrl+C), regenerate (Shift+R), edit
+ * (E), then back (B) and the page link. Stop, Retry, collapse and delete always stay.
  */
 @container canvas-card (max-width: 420px) {
   .canvas-card-actions [data-drop='4'] {

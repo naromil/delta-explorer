@@ -27,28 +27,28 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 
 ## What to touch when
 
-| Task                                   | File(s)                                                                                                                              |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| Canvas geometry, sessions              | `shared/canvas.ts`                                                                                                                   |
-| Canvas gestures, tools, expansion flow | `ui/canvas/CanvasView.tsx`                                                                                                           |
-| Canvas card size and pushing           | `shared/canvas.ts` (`resizeCard`, `resizeCardKeepingClear`, `fitCardToAnswer`), measured by `cardHeightAt` in `CanvasView.tsx`       |
-| Canvas stacking (which card is on top) | `shared/canvas.ts` (`cardStackRanks`, `raisedStack`), `raiseCards` in `ui/canvas/useCanvasLayout.ts`, z-index scale in `canvas.css`  |
-| Canvas card buttons                    | `ui/canvas/CanvasCardView.tsx`, `ui/canvas/useCanvas.ts` (`regenerateCard`, `editCard`)                                              |
-| Canvas streaming and saving            | `ui/canvas/useCanvas.ts`                                                                                                             |
-| Cards the model adds (canvas tools)    | `main/canvas-tools.ts`, `shared/canvas-spawn.ts`, `card` in `useCanvas.ts`'s listener, `buildCanvasToolInstructions`                 |
-| Canvas composer, follow, links         | `ui/canvas/CanvasView.tsx` (+ `nearestCardInDirection` in `canvas.ts`)                                                               |
-| Canvas session links and seams         | `shared/canvas.ts` (`canvasContinuations`) + `ui/canvas/CanvasLinks.tsx`                                                             |
-| Canvas keys                            | `ui/canvas/useCanvasKeyboard.ts` + `CanvasShortcuts.tsx` (the list); a focused card's own keys in `handleCardKeyDown`                |
-| Canvas tools                           | `ui/canvas/CanvasToolRail.tsx` (+ `handleSurfaceDown` and `finishDraw` in `CanvasView.tsx`)                                          |
-| Canvas selection and what it moves     | `shared/canvas-selection.ts`, `handleDragStart` in `CanvasView.tsx`                                                                  |
-| Canvas align, duplicate                | `shared/canvas-arrange.ts`, `CanvasSelectionBar.tsx`                                                                                 |
-| Canvas tidy layout                     | `shared/canvas-tidy.ts` (`tidySelection`)                                                                                            |
-| Canvas undo                            | `shared/canvas-history.ts`, `recorded` in `ui/canvas/useCanvas.ts`                                                                   |
-| Canvas notes, frames, connections      | `shared/canvas.ts` (types, `normalizeCanvasLayout`), `ui/canvas/useCanvasLayout.ts`, `CanvasNoteView`, `CanvasFrames`, `CanvasLinks` |
-| Asking about selected cards            | `shared/canvas-selection.ts` (`sourceExcerpts`), `shared/prompts.ts` (`buildCanvasSourcesNote`), `askAboutSelection`                 |
-| Canvas map, outline and search         | `CanvasMinimap.tsx`, `CanvasOutline.tsx`, `shared/canvas-outline.ts`                                                                 |
-| Context links, composer attachments    | `shared/canvas-context.ts`, `shared/prompts.ts` (`buildCanvasContextNote`), `CanvasDraft.tsx`, `linkMenuItems`                       |
-| Resizing a draft                       | `shared/canvas.ts` (`resizeDraftRect`), `draftResize` gesture in `CanvasView.tsx`                                                    |
+| Task                                   | File(s)                                                                                                                                                    |
+| -------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Canvas geometry, sessions              | `shared/canvas.ts`                                                                                                                                         |
+| Canvas gestures, tools, expansion flow | `ui/canvas/CanvasView.tsx`                                                                                                                                 |
+| Canvas card size and pushing           | `shared/canvas.ts` (`resizeCard`, `resizeCardKeepingClear`, `fitCardToAnswer`), measured by `cardHeightAt` in `CanvasView.tsx`                             |
+| Canvas stacking (which card is on top) | `shared/canvas.ts` (`cardStackRanks`, `raisedStack`), `raiseCards` in `ui/canvas/useCanvasLayout.ts`, z-index scale in `canvas.css`                        |
+| Canvas card buttons                    | `ui/canvas/CanvasCardView.tsx`, `ui/canvas/useCanvas.ts` (`regenerateCard`, `editCard`)                                                                    |
+| Canvas streaming and saving            | `ui/canvas/useCanvas.ts`                                                                                                                                   |
+| Cards the model adds (canvas tools)    | `main/canvas-tools.ts`, `shared/canvas-spawn.ts`, `card` in `useCanvas.ts`'s listener, `buildCanvasToolInstructions`                                       |
+| Canvas composer, follow, links         | `ui/canvas/CanvasView.tsx` (+ `nearestCardInDirection` in `canvas.ts`)                                                                                     |
+| Canvas session links and seams         | `shared/canvas.ts` (`canvasContinuations`) + `ui/canvas/CanvasLinks.tsx`                                                                                   |
+| Canvas keys                            | `ui/canvas/useCanvasKeyboard.ts` + `CanvasShortcuts.tsx` (the list); a focused card's own keys in `handleCardKeyDown`, its E and Shift+R in `card-keys.ts` |
+| Canvas tools                           | `ui/canvas/CanvasToolRail.tsx` (+ `handleSurfaceDown` and `finishDraw` in `CanvasView.tsx`)                                                                |
+| Canvas selection and what it moves     | `shared/canvas-selection.ts`, `handleDragStart` in `CanvasView.tsx`                                                                                        |
+| Canvas align, duplicate                | `shared/canvas-arrange.ts`, `CanvasSelectionBar.tsx`                                                                                                       |
+| Canvas tidy layout                     | `shared/canvas-tidy.ts` (`tidySelection`)                                                                                                                  |
+| Canvas undo                            | `shared/canvas-history.ts`, `recorded` in `ui/canvas/useCanvas.ts`                                                                                         |
+| Canvas notes, frames, connections      | `shared/canvas.ts` (types, `normalizeCanvasLayout`), `ui/canvas/useCanvasLayout.ts`, `CanvasNoteView`, `CanvasFrames`, `CanvasLinks`                       |
+| Asking about selected cards            | `shared/canvas-selection.ts` (`sourceExcerpts`), `shared/prompts.ts` (`buildCanvasSourcesNote`), `askAboutSelection`                                       |
+| Canvas map, outline and search         | `CanvasMinimap.tsx`, `CanvasOutline.tsx`, `shared/canvas-outline.ts`                                                                                       |
+| Context links, composer attachments    | `shared/canvas-context.ts`, `shared/prompts.ts` (`buildCanvasContextNote`), `CanvasDraft.tsx`, `linkMenuItems`                                             |
+| Resizing a draft                       | `shared/canvas.ts` (`resizeDraftRect`), `draftResize` gesture in `CanvasView.tsx`                                                                          |
 
 ## Conventions
 

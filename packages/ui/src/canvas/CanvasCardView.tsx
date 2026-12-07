@@ -17,6 +17,7 @@ import { useToolActivity } from '../lib/tool-activity'
 import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
 import type { CornerName } from './board-helpers'
+import { cardKeyAction } from './card-keys'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
@@ -317,9 +318,12 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       onClick={(e) => onCardClick(e, card.id)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return
-        if ((e.key === 'e' || e.key === 'E') && answered && status !== 'streaming' && !collapsed) {
+        const action = cardKeyAction(e, { answered, status, collapsed, editing })
+        if (action !== null) {
           e.preventDefault()
-          setEditing(true)
+          if (action === 'edit') setEditing(true)
+          // Regenerate's own button path, so it asks the same question when later cards would go.
+          else if (action === 'regenerate') onRegenerate(card.id)
           return
         }
         // Arrows move between cards, so paging is how a long answer is read.
@@ -439,8 +443,8 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                 type="button"
                 className="canvas-icon-btn"
                 data-drop="3"
-                aria-label="Regenerate at this size"
-                title="Regenerate at this size"
+                aria-label="Regenerate at this size (Shift+R)"
+                title="Regenerate at this size (Shift+R)"
                 onClick={() => onRegenerate(card.id)}
               >
                 <ActionIcon>
