@@ -30,6 +30,7 @@ declare global {
         lookupContextMode: string
         kbAutoMaintain: boolean
         guidanceMarks: boolean
+        beliefNotes: boolean
         theme: string
         materialsDir: string
       }>
@@ -40,6 +41,7 @@ declare global {
         lookupContextMode?: string
         kbAutoMaintain?: boolean
         guidanceMarks?: boolean
+        beliefNotes?: boolean
         theme?: string
       }) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
       /** Opens the system folder dialog; main stores the choice. Cancel is `'Canceled.'`. */

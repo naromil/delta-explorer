@@ -40,6 +40,11 @@ function locate(root: string, input: string): MemoryPath {
   return confinePath(root, input, 'the memories directory', (message) => new MemoryError(message))
 }
 
+/** Where a model-written path points, relative to the root; throws `MemoryError` as the ops do. */
+export function memoryRelativePath(root: string, input: string): string {
+  return locate(root, input).relative
+}
+
 function locateMarkdown(root: string, input: string): MemoryPath {
   const located = locate(root, input)
   if (!isMarkdownName(located.relative)) {

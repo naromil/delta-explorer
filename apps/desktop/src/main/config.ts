@@ -48,6 +48,11 @@ interface AppSettings {
   kbAutoMaintain: boolean
   /** Mark a few passages of each answer worth exploring; see `guidance.ts`. */
   guidanceMarks: boolean
+  /**
+   * Belief notes (experiment, #129): the curator records what the user said they believe, and
+   * Delta marks push against it. Off: none are written or read.
+   */
+  beliefNotes: boolean
   theme: ThemeMode
   /** The learning-materials folder the assistant may read; empty when none is chosen. */
   materialsDir: string
@@ -185,6 +190,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   lookupContextMode: 'none',
   kbAutoMaintain: true,
   guidanceMarks: true,
+  beliefNotes: false,
   theme: 'dark',
   materialsDir: ''
 }
@@ -215,6 +221,8 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       typeof record.guidanceMarks === 'boolean'
         ? record.guidanceMarks
         : DEFAULT_SETTINGS.guidanceMarks,
+    beliefNotes:
+      typeof record.beliefNotes === 'boolean' ? record.beliefNotes : DEFAULT_SETTINGS.beliefNotes,
     theme:
       record.theme === 'system' || record.theme === 'light' || record.theme === 'dark'
         ? record.theme

@@ -2,6 +2,7 @@ import { BrowserWindow } from 'electron'
 import { tool } from 'ai'
 import type { ToolSet } from 'ai'
 import { z } from 'zod'
+import { isBeliefPath } from '@delta/core/beliefs'
 import {
   buildExpandMemoryPrompt,
   buildMemoryPrompt,
@@ -9,7 +10,7 @@ import {
   MEMORY_TOOL_DESCRIPTIONS
 } from '@delta/core/prompts'
 import type { RoleId } from '../../shared/models'
-import { resolveRole } from '../config'
+import { loadAppSettings, resolveRole } from '../config'
 import type { AgentTools, ProviderMessage } from '../provider'
 import { getCachedModel } from '../services/model-catalog'
 import { withInstructions } from '../streaming'
@@ -19,6 +20,7 @@ import {
   listMemories,
   makeMemoryDirectory,
   memoriesDir,
+  memoryRelativePath,
   MemoryError,
   moveMemory,
   readAutoLoadedMemories,
@@ -44,55 +46,106 @@ function report(operation: () => string): string {
   }
 }
 
-export function createMemoryTools(root: string, onChange: () => void): ToolSet {
-  const mutate = (operation: () => string): string =>
-    report(() => {
-      const result = operation()
-      onChange()
-      return result
-    })
+/**
+ * What the tools can see of `beliefs/` (#129): only the curator, and only while belief notes
+ * are switched on, reads or writes there. Hidden, the folder is as if it did not exist.
+ */
+export interface MemoryToolOptions {
+  hideBeliefs?: boolean
+}
+
+function withoutBeliefLines(listing: string, empty: string): string {
+  const lines = listing.split('\n').filter((line) => !isBeliefPath(line))
+  return lines.length > 0 ? lines.join('\n') : empty
+}
+
+/** The layout the prompt shows, without `beliefs/` when it is hidden. */
+export function memoryLayout(root: string, hideBeliefs: boolean): string {
+  const layout = listMemories(root)
+  return hideBeliefs ? withoutBeliefLines(layout, '(empty)') : layout
+}
+
+export function createMemoryTools(
+  root: string,
+  onChange: () => void,
+  options: MemoryToolOptions = {}
+): ToolSet {
+  const hidden = (path: string): boolean => {
+    if (!options.hideBeliefs) return false
+    try {
+      return isBeliefPath(memoryRelativePath(root, path))
+    } catch {
+      return false
+    }
+  }
+  /** A hidden path reads as missing, worded like the store's own refusal. */
+  const guard = (operation: () => string, ...paths: string[]): string => {
+    const blocked = paths.find(hidden)
+    return blocked ? `Error: No such file or directory: ${blocked}` : operation()
+  }
+  const mutate = (operation: () => string, ...paths: string[]): string =>
+    report(() =>
+      guard(
+        () => {
+          const result = operation()
+          onChange()
+          return result
+        },
+        ...paths
+      )
+    )
+  const read = (operation: () => string, empty: string, ...paths: string[]): string =>
+    report(() =>
+      guard(
+        () => {
+          const result = operation()
+          return options.hideBeliefs ? withoutBeliefLines(result, empty) : result
+        },
+        ...paths
+      )
+    )
 
   return {
     memory_ls: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.ls,
       inputSchema: z.object({ path: pathInput }),
-      execute: ({ path }) => report(() => listMemories(root, path))
+      execute: ({ path }) => read(() => listMemories(root, path), '(empty)', path)
     }),
     memory_cat: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.cat,
       inputSchema: z.object({ path: pathInput }),
-      execute: ({ path }) => report(() => readMemory(root, path))
+      execute: ({ path }) => report(() => guard(() => readMemory(root, path), path))
     }),
     memory_grep: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.grep,
       inputSchema: z.object({ text: z.string(), path: pathInput }),
-      execute: ({ text, path }) => report(() => grepMemories(root, text, path))
+      execute: ({ text, path }) => read(() => grepMemories(root, text, path), '(no matches)', path)
     }),
     memory_write: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.write,
       inputSchema: z.object({ path: pathInput, content: z.string() }),
-      execute: ({ path, content }) => mutate(() => writeMemory(root, path, content))
+      execute: ({ path, content }) => mutate(() => writeMemory(root, path, content), path)
     }),
     memory_edit: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.edit,
       inputSchema: z.object({ path: pathInput, old_text: z.string(), new_text: z.string() }),
       execute: ({ path, old_text, new_text }) =>
-        mutate(() => editMemory(root, path, old_text, new_text))
+        mutate(() => editMemory(root, path, old_text, new_text), path)
     }),
     memory_mkdir: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.mkdir,
       inputSchema: z.object({ path: pathInput }),
-      execute: ({ path }) => mutate(() => makeMemoryDirectory(root, path))
+      execute: ({ path }) => mutate(() => makeMemoryDirectory(root, path), path)
     }),
     memory_mv: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.mv,
       inputSchema: z.object({ from: pathInput, to: pathInput }),
-      execute: ({ from, to }) => mutate(() => moveMemory(root, from, to))
+      execute: ({ from, to }) => mutate(() => moveMemory(root, from, to), from, to)
     }),
     memory_rm: tool({
       description: MEMORY_TOOL_DESCRIPTIONS.rm,
       inputSchema: z.object({ path: pathInput, recursive: z.boolean() }),
-      execute: ({ path, recursive }) => mutate(() => removeMemory(root, path, recursive))
+      execute: ({ path, recursive }) => mutate(() => removeMemory(root, path, recursive), path)
     })
   }
 }
@@ -125,10 +178,12 @@ export function memoryAgentFor(role: RoleId): AgentTools | undefined {
     if (catalogSaysNoTools(role)) return undefined
     const root = memoriesDir()
     const curating = role === 'kb-maintenance'
+    // Belief notes are the curator's to write and the guidance pass's to read, never the chat's.
+    const hideBeliefs = !(curating && loadAppSettings().beliefNotes)
     return {
-      tools: createMemoryTools(root, broadcastMemoryUpdated),
+      tools: createMemoryTools(root, broadcastMemoryUpdated, { hideBeliefs }),
       instructions: buildMemoryPrompt(
-        listMemories(root),
+        memoryLayout(root, hideBeliefs),
         readAutoLoadedMemories(root),
         curating ? 'curator' : 'assistant'
       ),

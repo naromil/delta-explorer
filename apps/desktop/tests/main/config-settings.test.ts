@@ -39,6 +39,7 @@ const DEFAULTS = {
   lookupContextMode: 'none',
   kbAutoMaintain: true,
   guidanceMarks: true,
+  beliefNotes: false,
   theme: 'dark',
   materialsDir: ''
 }
@@ -98,6 +99,12 @@ describe('normalizeAppSettings', () => {
     expect(normalizeAppSettings({ guidanceMarks: false }).guidanceMarks).toBe(false)
     expect(normalizeAppSettings({ guidanceMarks: 'no' }).guidanceMarks).toBe(true)
   })
+
+  it('defaults belief notes off, an experiment the user switches on (#129)', () => {
+    expect(normalizeAppSettings({}).beliefNotes).toBe(false)
+    expect(normalizeAppSettings({ beliefNotes: true }).beliefNotes).toBe(true)
+    expect(normalizeAppSettings({ beliefNotes: 'yes' }).beliefNotes).toBe(false)
+  })
 })
 
 describe('mergeAppSettings', () => {
@@ -107,6 +114,7 @@ describe('mergeAppSettings', () => {
     lookupContextMode: 'clipboard' as const,
     kbAutoMaintain: false,
     guidanceMarks: false,
+    beliefNotes: true,
     theme: 'dark',
     materialsDir: ''
   }

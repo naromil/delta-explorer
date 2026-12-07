@@ -3,10 +3,11 @@ import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { resolveRole, getCachedModel, paths, windows, send } = vi.hoisted(() => {
+const { resolveRole, getCachedModel, paths, windows, send, settings } = vi.hoisted(() => {
   const send = vi.fn()
   return {
     resolveRole: vi.fn(),
+    settings: { beliefNotes: false },
     getCachedModel: vi.fn(),
     paths: { userData: '' },
     send,
@@ -20,6 +21,7 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../src/main/config', () => ({
   resolveRole,
+  loadAppSettings: () => settings,
   RoleUnassignedError: class RoleUnassignedError extends Error {}
 }))
 vi.mock('../../src/main/services/model-catalog', () => ({ getCachedModel }))
@@ -408,5 +410,63 @@ describe('tool rejection', () => {
     const bodies = stubFetch([() => new Response('bad key', { status: 401 })])
     await expect(callProvider(MESSAGES, 'chat', undefined, agent)).rejects.toThrow('API error 401')
     expect(bodies).toHaveLength(1)
+  })
+})
+
+describe('belief notes (#129)', () => {
+  type Run = (input: Record<string, unknown>) => Promise<string>
+  const run = (role: RoleId, name: string): Run => {
+    const entry = agentFor(role).tools[name] as unknown as {
+      execute: (input: Record<string, unknown>, options: unknown) => Promise<string> | string
+    }
+    return async (input) => await entry.execute(input, { toolCallId: 't', messages: [] })
+  }
+
+  beforeEach(() => {
+    settings.beliefNotes = false
+    const root = memoriesDir()
+    mkdirSync(join(root, 'beliefs'), { recursive: true })
+    writeFileSync(join(root, 'beliefs', 'biology.md'), '## belief: rigid\nenzyme quote')
+    writeFileSync(join(root, 'enzymes.md'), 'enzyme notes')
+  })
+
+  it('hides the beliefs folder from the chat assistant, even while switched on', async () => {
+    settings.beliefNotes = true
+    expect(agentFor('chat').instructions).not.toContain('beliefs/')
+    await expect(run('chat', 'memory_ls')({ path: '.' })).resolves.not.toContain('beliefs')
+    await expect(run('chat', 'memory_grep')({ text: 'enzyme', path: '.' })).resolves.toBe(
+      'enzymes.md:1: enzyme notes'
+    )
+    await expect(run('chat', 'memory_cat')({ path: 'beliefs/biology.md' })).resolves.toMatch(
+      /^Error: No such file/
+    )
+    await expect(
+      run('chat', 'memory_write')({ path: 'Beliefs/x.md', content: 'x' })
+    ).resolves.toMatch(/^Error: No such file/)
+    await expect(run('chat', 'memory_rm')({ path: 'beliefs', recursive: true })).resolves.toMatch(
+      /^Error: No such file/
+    )
+    await expect(
+      run('chat', 'memory_mv')({ from: 'enzymes.md', to: './beliefs/enzymes.md' })
+    ).resolves.toMatch(/^Error: No such file/)
+    expect(readFileSync(join(memoriesDir(), 'beliefs', 'biology.md'), 'utf-8')).toContain('rigid')
+  })
+
+  it('hides it from the curator while switched off, so a tidy-up cannot touch it', async () => {
+    expect(agentFor('kb-maintenance').instructions).not.toContain('beliefs/')
+    await expect(
+      run('kb-maintenance', 'memory_cat')({ path: 'beliefs/biology.md' })
+    ).resolves.toMatch(/^Error: No such file/)
+  })
+
+  it('lets the curator read and write it while switched on', async () => {
+    settings.beliefNotes = true
+    expect(agentFor('kb-maintenance').instructions).toContain('beliefs/biology.md')
+    await expect(
+      run('kb-maintenance', 'memory_cat')({ path: 'beliefs/biology.md' })
+    ).resolves.toContain('## belief: rigid')
+    await expect(
+      run('kb-maintenance', 'memory_write')({ path: 'beliefs/index.md', content: '# Beliefs' })
+    ).resolves.toBe('Wrote beliefs/index.md')
   })
 })

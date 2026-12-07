@@ -1,4 +1,4 @@
-import { KB_MEMORY_SYSTEM_PROMPT } from '@delta/core/prompts'
+import { buildKbMemorySystemPrompt } from '@delta/core/prompts'
 import { normalizeCanvasLayout } from '@delta/core/canvas'
 import type { CanvasRecord, ConversationRecord, Turn } from '@delta/core/conversation'
 import type { ExpansionNode } from '@delta/core/rich-text'
@@ -77,6 +77,8 @@ interface GuidanceSummary {
   passage: string
   kind: 'gray-area' | 'conflict'
   status: 'expanded' | 'silenced'
+  /** The belief note a Delta mark pushed against (#129). */
+  belief?: string
 }
 
 function collectGuidance(
@@ -187,11 +189,16 @@ function threadHeader(thread: Thread): string {
   return `Thread ${thread.number}${continues}:`
 }
 
-export function buildSingleMaterial(record: ConversationRecord): string {
+export function buildSingleMaterial(
+  record: ConversationRecord,
+  options: { beliefs?: boolean } = {}
+): string {
   const parts: string[] = [
     `Title: ${record.title}`,
     `Date: ${record.updatedAt}`,
     `Source: ${record.source}`,
+    // Belief notes cite the conversation each quote comes from.
+    ...(options.beliefs ? [`Conversation id: ${record.id}`] : []),
     '---'
   ]
 
@@ -239,8 +246,9 @@ export function buildSingleMaterial(record: ConversationRecord): string {
     parts.push('Guidance marks the user answered:')
     for (const item of guidance) {
       const kind = item.kind === 'gray-area' ? 'gray area' : 'conflict'
+      const belief = item.belief ? `, pushing against belief ${item.belief}` : ''
       parts.push(
-        `- ${item.status === 'expanded' ? 'Expanded' : 'Silenced'} (${kind}): "${item.passage}"`
+        `- ${item.status === 'expanded' ? 'Expanded' : 'Silenced'} (${kind}${belief}): "${item.passage}"`
       )
     }
     parts.push('')
@@ -264,9 +272,9 @@ export function buildSingleMaterial(record: ConversationRecord): string {
   return parts.join('\n')
 }
 
-export function buildKbMemoryMessages(materialsText: string): ProviderMessage[] {
+export function buildKbMemoryMessages(materialsText: string, beliefs = false): ProviderMessage[] {
   return [
-    { role: 'system', content: KB_MEMORY_SYSTEM_PROMPT },
+    { role: 'system', content: buildKbMemorySystemPrompt(beliefs) },
     {
       role: 'user',
       content: `Update the document base from this conversation:\n\n${materialsText}`

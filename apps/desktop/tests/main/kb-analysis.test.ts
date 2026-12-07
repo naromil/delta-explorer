@@ -157,6 +157,42 @@ describe('buildSingleMaterial', () => {
     expect(buildSingleMaterial(chatRecord(exchangeTurns(1)))).not.toContain('Guidance marks')
   })
 
+  it('names the belief a Delta mark pushed against, for the curator (#129)', () => {
+    const content = 'Enzymes fit like a lock and its key.'
+    const start = content.indexOf('a lock')
+    const material = buildSingleMaterial(
+      chatRecord([
+        {
+          id: 1,
+          role: 'assistant',
+          content,
+          expansions: [],
+          marks: [
+            {
+              start,
+              end: start + 6,
+              kind: 'conflict',
+              question: 'Rigid?',
+              status: 'silenced',
+              belief: {
+                ref: 'beliefs/biology.md#enzymes-are-rigid',
+                quote: 'an enzyme is a rigid lock',
+                date: '2026-11-28',
+                kind: 'said'
+              }
+            }
+          ]
+        }
+      ])
+    )
+    expect(material).toContain(
+      '- Silenced (conflict, pushing against belief beliefs/biology.md#enzymes-are-rigid): "a lock"'
+    )
+
+    expect(material).not.toContain('Conversation id')
+    expect(buildSingleMaterial(chatRecord([]), { beliefs: true })).toContain('Conversation id: kb2')
+  })
+
   it('omits the highlight section when nothing is highlighted', () => {
     expect(buildSingleMaterial(chatRecord(exchangeTurns(1)))).not.toContain('Highlighted')
   })

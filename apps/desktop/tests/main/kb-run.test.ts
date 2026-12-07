@@ -1,18 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationRecord } from '@delta/core/conversation'
 
-const { callProvider, loadConversation, markConversationKbFed, memoryAgentFor } = vi.hoisted(
-  () => ({
+const { callProvider, loadConversation, markConversationKbFed, memoryAgentFor, settings } =
+  vi.hoisted(() => ({
+    settings: { beliefNotes: false },
     memoryAgentFor: vi.fn(),
     callProvider: vi.fn(),
     loadConversation: vi.fn(),
     markConversationKbFed: vi.fn()
-  })
-)
+  }))
 
 vi.mock('../../src/main/provider', () => ({ callProvider }))
 vi.mock('../../src/main/memory/tools', () => ({ memoryAgentFor }))
 vi.mock('../../src/main/conversations', () => ({ loadConversation, markConversationKbFed }))
+vi.mock('../../src/main/config', () => ({ loadAppSettings: () => settings }))
 
 import { CURATOR_UNAVAILABLE_ERROR, runKbAnalysis } from '../../src/main/kb/run'
 
@@ -72,6 +73,19 @@ describe('runKbAnalysis', () => {
       ['chat_a', '2026-01-02T00:00:00.000Z'],
       ['chat_b', '2026-01-02T00:00:00.000Z']
     ])
+  })
+
+  it('adds the fifth step and the conversation id only while belief notes are on (#129)', async () => {
+    loadConversation.mockImplementation(async (id: string) => record(id))
+    await runKbAnalysis([{ id: 'chat_a' }], { markFed: false })
+    settings.beliefNotes = true
+    await runKbAnalysis([{ id: 'chat_a' }], { markFed: false })
+    settings.beliefNotes = false
+    const [off, on] = callProvider.mock.calls.map(([messages]) => messages)
+    expect(off[0].content).toContain('Work in four steps.')
+    expect(off[1].content).not.toContain('Conversation id')
+    expect(on[0].content).toContain('5. Positions.')
+    expect(on[1].content).toContain('Conversation id: chat_a')
   })
 
   it('marks empty conversations fed without spending a model call', async () => {

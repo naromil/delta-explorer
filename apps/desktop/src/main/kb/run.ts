@@ -4,6 +4,7 @@ import type { KbChange, KbRunResult } from '../../shared/kb'
 import { callProvider } from '../provider'
 import { loadConversation, markConversationKbFed } from '../conversations'
 import { memoryAgentFor } from '../memory/tools'
+import { loadAppSettings } from '../config'
 import { buildKbMemoryMessages, buildSingleMaterial } from './analysis'
 
 export const CURATOR_UNAVAILABLE_ERROR =
@@ -30,10 +31,19 @@ function hasLearningMaterial(record: ConversationRecord): boolean {
  * for the Knowledge view. Without tools nothing can be saved, so this throws and the
  * conversation stays unfed.
  */
-async function updateMemories(material: string, signal?: AbortSignal): Promise<string> {
+async function updateMemories(
+  material: string,
+  beliefs: boolean,
+  signal?: AbortSignal
+): Promise<string> {
   const agent = memoryAgentFor('kb-maintenance')
   if (!agent) throw new Error(CURATOR_UNAVAILABLE_ERROR)
-  return await callProvider(buildKbMemoryMessages(material), 'kb-maintenance', signal, agent)
+  return await callProvider(
+    buildKbMemoryMessages(material, beliefs),
+    'kb-maintenance',
+    signal,
+    agent
+  )
 }
 
 /**
@@ -63,7 +73,13 @@ export async function runKbAnalysis(
       continue
     }
 
-    const summary = await updateMemories(buildSingleMaterial(record), options.signal)
+    // Belief notes (#129): the fifth step, and the conversation id its quotes cite.
+    const beliefs = loadAppSettings().beliefNotes
+    const summary = await updateMemories(
+      buildSingleMaterial(record, { beliefs }),
+      beliefs,
+      options.signal
+    )
     changes.push({ title: record.title, summary })
     if (options.markFed) await markConversationKbFed(meta.id, record.updatedAt)
     analyzed++
