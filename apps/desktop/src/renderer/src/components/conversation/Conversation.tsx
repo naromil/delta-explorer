@@ -16,8 +16,11 @@ import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
 import Turn from './Turn'
 import type { GuidanceHandler } from '../../hooks/useChatStreaming'
+import { useUndoKeys } from '../../hooks/useUndoKeys'
 import FindBar from './FindBar'
 import type { FindRequest } from './find-text'
+
+const NOTHING_TO_UNDO = (): boolean => false
 
 interface ConversationProps {
   state: ConversationState
@@ -43,6 +46,9 @@ interface ConversationProps {
   onRetryExpansion?: (expansionId: number) => void
   onEditExpansion?: (expansionId: number, prompt: string) => void
   onDismissExpansion?: (expansionId: number) => void
+  /** Ctrl/Cmd+Z brings back a removed answer; Shift or Y removes it again. */
+  onUndo?: () => boolean
+  onRedo?: () => boolean
   onHighlight?: HighlightRequest
   onGuidance?: GuidanceHandler
   hideToolbar?: boolean
@@ -84,6 +90,8 @@ function Conversation({
   onRetryExpansion,
   onEditExpansion,
   onDismissExpansion,
+  onUndo,
+  onRedo,
   onHighlight,
   onGuidance,
   hideToolbar = false,
@@ -232,6 +240,12 @@ function Conversation({
     window.addEventListener('keydown', handleEscape)
     return () => window.removeEventListener('keydown', handleEscape)
   }, [loading, ctxMenu, expandPrompt, searchOpen, onStop])
+
+  useUndoKeys(
+    onUndo ?? NOTHING_TO_UNDO,
+    onRedo ?? NOTHING_TO_UNDO,
+    !!onUndo && !ctxMenu && !expandPrompt && !searchOpen
+  )
 
   const editLastMessage = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return

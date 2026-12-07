@@ -852,6 +852,13 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `activeExpansion`, and `Markdown` hands `renderExpansion` the whole group. With several answers,
   the pill and the frame's "N answers" button open a list (`ContextMenu` `items`). Right-clicking a
   pill or pressing "Ask…" adds another answer; regenerate replaces one in place.
+- **Removing an answer is an undo step, as deleting is on the canvas.** `dismissExpansion` in
+  `useChatStreaming` takes the subtree out with `takeExpansionFromTurns` (a dropped stream ends as
+  interrupted) and keeps it on a stack per open conversation, in memory only; Ctrl/Cmd+Z
+  (`useUndoKeys`, chat and look-up, not inside a text field) puts it back with
+  `restoreExpansionInTurns`, which refuses once its text changed or a newer expansion overlaps, and
+  Shift or Y removes it again. The Remove confirmation for nested answers says Ctrl+Z works, as the
+  canvas's does. Regenerate and edit are still not undoable.
 - **Regenerating or removing a frame stops its streams first.** `discardExpandsForExpansions` drops
   the node and its subtree from the request book, and `restartExpansion` clears `children` with the
   answer, since their offsets point into the old text. The UI confirms when nested frames would go.

@@ -21,7 +21,9 @@ import {
   migrateLegacyTurn,
   removeExpansionInTurns,
   restartExpansion,
+  restoreExpansionInTurns,
   setExpansionFolded,
+  takeExpansionFromTurns,
   updateExpansion,
   validateExpansionTarget,
   validateInsertion
@@ -524,6 +526,83 @@ describe('removeExpansionInTurns', () => {
   it('returns the same array for an absent id', () => {
     const turns = [turn({ id: 1, content: 'x', expansions: [node(1)] })]
     expect(removeExpansionInTurns(turns, 99)).toBe(turns)
+  })
+})
+
+describe('takeExpansionFromTurns / restoreExpansionInTurns', () => {
+  const content = 'term and more'
+  const nested = (): TestTurn[] => [
+    turn({
+      id: 1,
+      content,
+      expansions: [
+        node(1, {
+          answer: 'inner text',
+          status: 'done',
+          children: [node(2, { originalText: 'inne' })]
+        })
+      ]
+    })
+  ]
+
+  it('puts a nested expansion back where it was', () => {
+    const turns = nested()
+    const taken = takeExpansionFromTurns(turns, 2)
+    expect(taken?.removed).toMatchObject({ turnId: 1, parentId: 1 })
+    expect(taken?.turns[0].expansions[0].children).toEqual([])
+    const restored = restoreExpansionInTurns(taken!.turns, taken!.removed)
+    expect(restored?.[0].expansions[0].children.map((n) => n.id)).toEqual([2])
+  })
+
+  it('puts a top-level expansion back with its subtree', () => {
+    const taken = takeExpansionFromTurns(nested(), 1)
+    expect(taken?.removed.parentId).toBeUndefined()
+    const restored = restoreExpansionInTurns(taken!.turns, taken!.removed)
+    expect(restored?.[0].expansions[0].children[0].id).toBe(2)
+  })
+
+  it('ends a stream the removal dropped', () => {
+    const turns = [
+      turn({ id: 1, content, expansions: [node(1, { answer: 'part', status: 'loading' })] })
+    ]
+    const taken = takeExpansionFromTurns(turns, 1)
+    expect(taken?.removed.node.status).toBe('error')
+    expect(taken?.removed.node.error).toBe(EXPANSION_INTERRUPTED_ERROR)
+  })
+
+  it('unfolds the restored one and folds the answer shown on its range', () => {
+    const turns = [turn({ id: 1, content, expansions: [node(1, { folded: true }), node(3)] })]
+    const taken = takeExpansionFromTurns(turns, 1)
+    const restored = restoreExpansionInTurns(taken!.turns, taken!.removed)
+    const byId = new Map(restored!.flatMap((t) => t.expansions).map((n) => [n.id, n]))
+    expect(byId.get(1)?.folded).toBe(false)
+    expect(byId.get(3)?.folded).toBe(true)
+  })
+
+  it('refuses when the text under it changed, the parent is gone or a newer one overlaps', () => {
+    const taken = takeExpansionFromTurns(nested(), 2)!
+    const edited = taken.turns.map((t) => ({
+      ...t,
+      expansions: t.expansions.map((n) => ({ ...n, answer: 'other text' }))
+    }))
+    expect(restoreExpansionInTurns(edited, taken.removed)).toBeNull()
+    expect(
+      restoreExpansionInTurns(removeExpansionInTurns(taken.turns, 1), taken.removed)
+    ).toBeNull()
+
+    const top = takeExpansionFromTurns(nested(), 1)!
+    const overlapping = top.turns.map((t) => ({
+      ...t,
+      expansions: [node(5, { start: 2, end: 8, originalText: content.slice(2, 8) })]
+    }))
+    expect(restoreExpansionInTurns(overlapping, top.removed)).toBeNull()
+  })
+
+  it('refuses a second restore and an absent id', () => {
+    const taken = takeExpansionFromTurns(nested(), 2)!
+    const restored = restoreExpansionInTurns(taken.turns, taken.removed)!
+    expect(restoreExpansionInTurns(restored, taken.removed)).toBeNull()
+    expect(takeExpansionFromTurns(nested(), 99)).toBeNull()
   })
 })
 

@@ -820,14 +820,15 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   /* ---- Frame actions ---- */
 
   const confirmDroppingNested = useCallback(
-    async (id: number, action: string, confirmLabel: string): Promise<boolean> => {
+    async (
+      id: number,
+      action: string,
+      confirmLabel: string,
+      detail = 'The expansions inside this answer will be removed.'
+    ): Promise<boolean> => {
       const before = findExpansionInTurns(turnsRef.current, id)
       if (!before || before.node.children.length === 0) return true
-      const confirmed = await confirmAction({
-        message: `${action}?`,
-        detail: 'The expansions inside this answer will be removed.',
-        confirmLabel
-      })
+      const confirmed = await confirmAction({ message: `${action}?`, detail, confirmLabel })
       // Another conversation may have opened meanwhile, and expansion ids repeat across them.
       const after = findExpansionInTurns(turnsRef.current, id)
       return (
@@ -872,7 +873,13 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
   const removeExpansion = useCallback(
     (id: number) => {
-      void confirmDroppingNested(id, 'Remove this answer', 'Remove').then((ok) => {
+      void confirmDroppingNested(
+        id,
+        'Remove this answer',
+        'Remove',
+        // As on the canvas: the app's removal is an undo step there and here.
+        'The expansions inside this answer will be removed too. Ctrl+Z brings them back while this conversation stays open.'
+      ).then((ok) => {
         if (ok) onDismissExpansion?.(id)
       })
     },

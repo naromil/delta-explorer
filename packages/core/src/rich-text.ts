@@ -481,6 +481,64 @@ export function removeExpansionInTurns<T extends RichTextTurn>(turns: T[], id: n
   return changed ? next : turns
 }
 
+/** An expansion as it was removed, and where it lived, so an undo can put it back. */
+export interface RemovedExpansion {
+  turnId: number
+  /** The expansion whose answer held it; absent for one on the turn's own text. */
+  parentId?: number
+  /** The subtree with nothing left streaming: its requests were dropped with it. */
+  node: ExpansionNode
+}
+
+/** Takes one expansion (and its subtree) out, and says where it was. First match only. */
+export function takeExpansionFromTurns<T extends RichTextTurn>(
+  turns: T[],
+  id: number
+): { turns: T[]; removed: RemovedExpansion } | null {
+  const location = findExpansionInTurns(turns, id)
+  if (!location) return null
+  const [node] = finalizeExpansions([location.node])
+  return {
+    turns: removeExpansionInTurns(turns, id),
+    removed: {
+      turnId: location.turn.id,
+      ...(location.parent ? { parentId: location.parent.id } : {}),
+      node
+    }
+  }
+}
+
+/**
+ * Puts a removed expansion back where it was, unfolded, folding a sibling on the same range as an
+ * ask does. Returns `null` when it no longer fits: the turn or parent is gone, its text changed
+ * (an edit or regenerate), or a newer expansion now covers part of its range.
+ */
+export function restoreExpansionInTurns<T extends RichTextTurn>(
+  turns: T[],
+  removed: RemovedExpansion
+): T[] | null {
+  const index = turns.findIndex((turn) => turn.id === removed.turnId)
+  if (index < 0) return null
+  const turn = turns[index]
+  if (findExpansionInTurns(turns, removed.node.id)) return null
+  const parent =
+    removed.parentId === undefined ? null : findExpansionInNodes(turn.expansions, removed.parentId)
+  if (removed.parentId !== undefined && !parent) return null
+
+  const source = parent ? parent.node.answer : turn.content
+  const siblings = parent ? parent.node.children : turn.expansions
+  const node = { ...removed.node, folded: false }
+  if (source.slice(node.start, node.end) !== node.originalText) return null
+  if (validateInsertion(source, siblings, { ...node, atomic: true })) return null
+
+  const others = siblings.map((other) =>
+    isSameRange(other, node) && !other.folded ? { ...other, folded: true } : other
+  )
+  const restored = [...others, node].sort((a, b) => a.start - b.start)
+  const expansions = parent ? replaceChildren(turn.expansions, parent.node.id, restored) : restored
+  return turns.map((item, i) => (i === index ? { ...item, expansions } : item))
+}
+
 /* ---- Streaming ---- */
 
 /**

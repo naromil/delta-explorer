@@ -7,7 +7,7 @@ import {
   CONVERSATION_TITLE_MAX_LENGTH
 } from '@delta/core/conversation'
 import type { ImageAttachment } from '@delta/core/attachments'
-import type { ExpansionTarget, GuidanceMark } from '@delta/core/rich-text'
+import type { ExpansionTarget, GuidanceMark, RemovedExpansion } from '@delta/core/rich-text'
 import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
@@ -23,6 +23,8 @@ import {
   insertExpansionInTurns,
   maxExpansionId,
   removeExpansionInTurns,
+  restoreExpansionInTurns,
+  takeExpansionFromTurns,
   toggleHighlightInTurns,
   restartExpansion,
   setExpansionFolded,
@@ -55,6 +57,9 @@ import type { ConversationMeta } from './chat/persistence'
 import { subscribeChatTransport } from './chat/transport'
 
 let nextTurnId = Date.now()
+
+/** Removed answers kept for undo, as many as the canvas keeps steps. */
+const UNDO_LIMIT = 100
 
 /** Expand or Silence a guidance mark in a turn, or in one of its expansions. */
 export type GuidanceHandler = (
@@ -129,6 +134,10 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   retryExpansion: (expansionId: number) => void
   editExpansion: (expansionId: number, prompt: string) => void
   dismissExpansion: (expansionId: number) => void
+  /** Brings back the last removed answer; false when there is none or it no longer fits. */
+  undo: () => boolean
+  /** Removes again what the last undo brought back. */
+  redo: () => boolean
   toggleHighlight: HighlightRequest
   guide: GuidanceHandler
   fold: (id: number) => void
@@ -156,6 +165,9 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   /** Answers that finished and wait for their guidance pass. */
   const answeredRef = useRef<GuidanceScope[]>([])
   const [answeredTick, setAnsweredTick] = useState(0)
+  /** Removed answers, as on the canvas: per open conversation and in memory only. */
+  const undoStackRef = useRef<RemovedExpansion[]>([])
+  const redoStackRef = useRef<number[]>([])
   const stateRef = useRef<ConversationState>({
     context: options?.initial?.context ?? '',
     turns: options?.initial?.turns ?? []
@@ -200,6 +212,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         // The transferred conversation replaces every in-flight request; their
         // late chunks must not land on turns of the imported state.
         cancelAllRequests()
+        undoStackRef.current = []
+        redoStackRef.current = []
         setState({ ...imported.state, turns: finalizeTurns(imported.state.turns) })
         setLoading(false)
         setConversationId(imported.conversationId)
@@ -555,6 +569,11 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   const dismissExpansion = useCallback(
     (expansionId: number) => {
       cancelExpansionStreams(expansionId)
+      const taken = takeExpansionFromTurns(stateRef.current.turns, expansionId)
+      if (!taken) return
+      undoStackRef.current = [...undoStackRef.current, taken.removed].slice(-UNDO_LIMIT)
+      redoStackRef.current = []
+      stateRef.current = { ...stateRef.current, turns: taken.turns }
       setState((prev) => ({
         ...prev,
         turns: removeExpansionInTurns(prev.turns, expansionId)
@@ -563,6 +582,46 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     },
     [cancelExpansionStreams, requestSave]
   )
+
+  /** An entry that no longer fits (its text was edited or regenerated) is dropped. */
+  const undo = useCallback((): boolean => {
+    while (undoStackRef.current.length > 0) {
+      const removed = undoStackRef.current.at(-1) as RemovedExpansion
+      undoStackRef.current = undoStackRef.current.slice(0, -1)
+      const turns = restoreExpansionInTurns(stateRef.current.turns, removed)
+      if (!turns) continue
+      redoStackRef.current = [...redoStackRef.current, removed.node.id]
+      stateRef.current = { ...stateRef.current, turns }
+      setState((prev) => ({
+        ...prev,
+        turns: restoreExpansionInTurns(prev.turns, removed) ?? prev.turns
+      }))
+      requestSave(true)
+      return true
+    }
+    return false
+  }, [requestSave])
+
+  const redo = useCallback((): boolean => {
+    while (redoStackRef.current.length > 0) {
+      const id = redoStackRef.current.at(-1) as number
+      redoStackRef.current = redoStackRef.current.slice(0, -1)
+      const taken = takeExpansionFromTurns(stateRef.current.turns, id)
+      if (!taken) continue
+      cancelExpansionStreams(id)
+      undoStackRef.current = [...undoStackRef.current, taken.removed]
+      stateRef.current = { ...stateRef.current, turns: taken.turns }
+      setState((prev) => ({ ...prev, turns: removeExpansionInTurns(prev.turns, id) }))
+      requestSave(true)
+      return true
+    }
+    return false
+  }, [cancelExpansionStreams, requestSave])
+
+  const forgetHistory = useCallback((): void => {
+    undoStackRef.current = []
+    redoStackRef.current = []
+  }, [])
 
   /** A highlight is content for the curator: it marks the conversation for another pass. */
   const toggleHighlight = useCallback<HighlightRequest>(
@@ -663,6 +722,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
 
   const newChat = useCallback(() => {
     cancelAllRequests()
+    forgetHistory()
     saveSnapshot(stateRef.current, false)
     setState({ context: '', turns: [] })
     setLoading(false)
@@ -670,12 +730,13 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     setConversationTitle('')
     clearSaveError()
     conversationMetaRef.current = null
-  }, [cancelAllRequests, saveSnapshot, clearSaveError])
+  }, [cancelAllRequests, forgetHistory, saveSnapshot, clearSaveError])
 
   const deleteConversation = useCallback(async (): Promise<void> => {
     const meta = conversationMetaRef.current
     if (!meta) return
     cancelAllRequests()
+    forgetHistory()
     // Detach before the delete so no later autosave can recreate the record.
     conversationMetaRef.current = null
     setState({ context: '', turns: [] })
@@ -684,7 +745,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     setConversationTitle('')
     clearSaveError()
     await window.api.deleteConversation(meta.id)
-  }, [cancelAllRequests, clearSaveError])
+  }, [cancelAllRequests, forgetHistory, clearSaveError])
 
   const loadConversation = useCallback(
     async (id: string) => {
@@ -704,6 +765,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       if (!loaded || loaded.source === 'canvas') return
 
       const loadedState = linearStateOf(loaded)
+      forgetHistory()
       setState({ ...loadedState, turns: finalizeTurns(loadedState.turns) })
       setConversationId(loaded.id)
       setConversationTitle(loaded.title)
@@ -718,7 +780,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       clearSaveError()
       expansionIdCounterRef.current = maxExpansionId(loaded.state.turns) + 1
     },
-    [cancelAllRequests, reportSaveOutcome, clearSaveError]
+    [cancelAllRequests, forgetHistory, reportSaveOutcome, clearSaveError]
   )
 
   const toolActivity = useMemo(() => resolveToolActivity(activityLabels), [activityLabels])
@@ -740,6 +802,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     retryExpansion,
     editExpansion,
     dismissExpansion,
+    undo,
+    redo,
     toggleHighlight,
     guide,
     fold,

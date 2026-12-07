@@ -1,5 +1,6 @@
 import { useRef, useState, useEffect, useCallback } from 'react'
 import { useChatStreaming } from './hooks/useChatStreaming'
+import { useUndoKeys } from './hooks/useUndoKeys'
 import MemoryIndicator from './components/MemoryIndicator'
 import {
   ContextMenu,
@@ -53,6 +54,8 @@ function LookupApp(): React.JSX.Element {
     retryExpansion,
     editExpansion,
     dismissExpansion,
+    undo,
+    redo,
     toggleHighlight,
     fold,
     unfold,
@@ -181,6 +184,8 @@ function LookupApp(): React.JSX.Element {
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
   }, [ctxMenu, expandPrompt, closeContextMenu, closeExpandPrompt, input])
+
+  useUndoKeys(undo, redo, !ctxMenu && !expandPrompt)
 
   /* ---- Paste ---- */
   useEffect(() => {

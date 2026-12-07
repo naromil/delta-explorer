@@ -16,6 +16,7 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
     action: 'Silence a guidance mark (a dashed outline in an answer)'
   },
   { keys: ['↑'], action: 'Edit your last message (in an empty chat composer)' },
+  { keys: ['Ctrl/Cmd', 'Z'], action: 'Bring back a removed answer; add Shift to remove it again' },
   { keys: ['Esc'], action: 'Stop a response while it is generating' }
 ]
 

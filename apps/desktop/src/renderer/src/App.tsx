@@ -156,6 +156,8 @@ function App(): React.JSX.Element {
     retryExpansion,
     editExpansion,
     dismissExpansion,
+    undo,
+    redo,
     toggleHighlight,
     guide,
     fold,
@@ -359,6 +361,8 @@ function App(): React.JSX.Element {
                 onRetryExpansion={retryExpansion}
                 onEditExpansion={editExpansion}
                 onDismissExpansion={dismissExpansion}
+                onUndo={undo}
+                onRedo={redo}
                 onHighlight={toggleHighlight}
                 onGuidance={guide}
                 transferKey={transferKey}
