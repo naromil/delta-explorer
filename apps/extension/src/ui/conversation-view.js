@@ -503,7 +503,6 @@ export class ConversationView {
     if (!finished) actions.appendChild(button('Stop', 'Stop this answer', () => this.stopExpansion(node.id)));
     if (finished) actions.appendChild(button(node.status === 'error' ? 'Retry' : 'Regenerate', null, () => this.retryExpansion(node.id)));
     if (finished) actions.appendChild(button('Edit', 'Change the question and get a new answer', (el) => this.editExpansion(node.id, this.pointBelow(el))));
-    if (finished) actions.appendChild(button('Ask…', 'Ask something else about this; this answer stays available', (el) => this.askAnother(node.id, this.pointBelow(el))));
     if (node.answer !== '') {
       actions.appendChild(button('Copy', null, (el) => MD.copyToClipboard(node.answer).then(() => this.flash(el, 'Copied'))));
     }

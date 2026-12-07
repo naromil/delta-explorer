@@ -83,7 +83,6 @@ function LookupApp(): React.JSX.Element {
     handleContextMenu,
     regenerateExpansion,
     removeExpansion,
-    askAnotherExpansion,
     editExpansion: startEditingExpansion,
     pickExpansionAnswer,
     closeContextMenu,
@@ -499,7 +498,6 @@ function LookupApp(): React.JSX.Element {
                   onRetryExpansion={regenerateExpansion}
                   onEditExpansion={startEditingExpansion}
                   onDismissExpansion={removeExpansion}
-                  onAskAnotherExpansion={askAnotherExpansion}
                   onPickExpansionAnswer={pickExpansionAnswer}
                 />
               </div>

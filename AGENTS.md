@@ -854,7 +854,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `setExpansionFolded(…, false)` fold the others on that range, `prepareMarkdownTree` splices only
   `activeExpansion`, and `Markdown` hands `renderExpansion` the whole group. With several answers,
   the pill and the frame's "N answers" button open a list (`ContextMenu` `items`). Right-clicking a
-  pill or pressing "Ask…" adds another answer; regenerate replaces one in place.
+  pill ("Ask another…") adds another answer; regenerate replaces one in place. The frame itself has
+  no "Ask…" button (seldom used, as on canvas cards).
 - **Removing an answer is an undo step, as deleting is on the canvas.** `dismissExpansion` in
   `useChatStreaming` takes the subtree out with `takeExpansionFromTurns` (a dropped stream ends as
   interrupted) and keeps it on a stack per open conversation, in memory only; Ctrl/Cmd+Z
@@ -904,7 +905,7 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   the old renderer had already stripped markdown). Nothing in the renderer knows about
   segments.
 - **Custom expansion prompt ("Expand on…")** opens a floating `ExpandPrompt` input at the
-  right-click position, or below the frame for "Ask…". Edit on a frame or card changes the question and answers again in place (`editExpansion`, `editCard`),
+  right-click position, or below the frame for Edit. Edit on a frame or card changes the question and answers again in place (`editExpansion`, `editCard`),
   dropping nested expansions like Regenerate; blanking it returns to the plain instruction. On submit, the prompt text (defaulting to
   `EXPAND_DEFAULT_PROMPT` if empty) replaces the define/explain instruction via
   `buildExpandPromptedInstruction` in `prompts.ts`, and a non-blank prompt is shown on the frame;

@@ -625,22 +625,23 @@ describe('several expansions on one range', () => {
 })
 
 describe('frame actions and question', () => {
-  it('offers regenerate, ask, copy and remove on a finished frame, with its question', () => {
+  it('offers regenerate, copy and remove on a finished frame, with its question, but no Ask…', () => {
     const markup = renderToStaticMarkup(
       createElement(ExpansionFrame, {
         node: expansion({ id: 1, answer: 'an answer', prompt: 'Why is this so?' }),
         onFold: noop,
         onUnfold: noop,
         onRetry: noop,
-        onDismiss: noop,
-        onAskAnother: noop
+        onDismiss: noop
       })
     )
     expect(markup).toContain('frame-question')
     expect(markup).toContain('Why is this so?')
-    for (const label of ['Regenerate', 'Ask…', 'Copy', 'Remove']) {
+    for (const label of ['Regenerate', 'Copy', 'Remove']) {
       expect(markup).toContain(`>${label}</button>`)
     }
+    // A second question on the range comes from the pill's right-click (Ask another…).
+    expect(markup).not.toContain('Ask…')
   })
 
   it('hides the question for a default expand and offers only Remove while waiting', () => {
@@ -650,8 +651,7 @@ describe('frame actions and question', () => {
         onFold: noop,
         onUnfold: noop,
         onRetry: noop,
-        onDismiss: noop,
-        onAskAnother: noop
+        onDismiss: noop
       })
     )
     expect(markup).not.toContain('frame-question')

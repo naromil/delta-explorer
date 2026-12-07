@@ -147,7 +147,6 @@ function Conversation({
     handleContextMenu,
     regenerateExpansion,
     removeExpansion,
-    askAnotherExpansion,
     editExpansion: startEditingExpansion,
     pickExpansionAnswer,
     closeContextMenu,
@@ -626,7 +625,6 @@ function Conversation({
                   onRetryExpansion={regenerateExpansion}
                   onEditExpansion={startEditingExpansion}
                   onDismissExpansion={removeExpansion}
-                  onAskAnotherExpansion={askAnotherExpansion}
                   onPickExpansionAnswer={pickExpansionAnswer}
                   onGuidance={onGuidance}
                   editRequest={editRequest?.turnId === turn.id ? editRequest.key : undefined}

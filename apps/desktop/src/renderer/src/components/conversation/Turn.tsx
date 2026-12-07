@@ -19,7 +19,6 @@ interface TurnProps {
   onRetryExpansion?: (expansionId: number) => void
   onEditExpansion?: (expansionId: number, at: FramePopupAt) => void
   onDismissExpansion?: (expansionId: number) => void
-  onAskAnotherExpansion?: (expansionId: number, at: FramePopupAt) => void
   onPickExpansionAnswer?: (expansionId: number, at: FramePopupAt) => void
   /** Expand or Silence a guidance mark, in this turn or in one of its expansions. */
   onGuidance?: GuidanceHandler
@@ -40,7 +39,6 @@ function Turn({
   onRetryExpansion,
   onEditExpansion,
   onDismissExpansion,
-  onAskAnotherExpansion,
   onPickExpansionAnswer,
   onGuidance,
   editRequest,
@@ -137,7 +135,6 @@ function Turn({
         onRetry={onRetryExpansion}
         onEdit={onEditExpansion}
         onDismiss={onDismissExpansion}
-        onAskAnother={onAskAnotherExpansion}
         onPickAnswer={onPickExpansionAnswer}
         onGuidance={onGuidance ? handleFrameGuidance : undefined}
       />
@@ -150,7 +147,6 @@ function Turn({
       onRetryExpansion,
       onEditExpansion,
       onDismissExpansion,
-      onAskAnotherExpansion,
       onPickExpansionAnswer
     ]
   )

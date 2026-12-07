@@ -22,8 +22,6 @@ export interface ExpansionFrameActions {
   /** Change the question and get a fresh answer in place. */
   onEdit?: (id: number, at: FramePopupAt) => void
   onDismiss?: (id: number) => void
-  /** Ask a new question about the same range; earlier answers stay in the list. */
-  onAskAnother?: (id: number, at: FramePopupAt) => void
   /** Choose among the answers on this range. */
   onPickAnswer?: (id: number, at: FramePopupAt) => void
   /** Expand or Silence a guidance mark in the answer of expansion `id`. */
@@ -160,7 +158,7 @@ function EarlierAnswer({
  * pill and frame open a list of the answers instead of unfolding directly.
  */
 function ExpansionFrame({ node, group, ...actions }: ExpansionFrameProps): React.JSX.Element {
-  const { onFold, onUnfold, onRetry, onEdit, onDismiss, onAskAnother, onPickAnswer } = actions
+  const { onFold, onUnfold, onRetry, onEdit, onDismiss, onPickAnswer } = actions
   const { onGuidance } = actions
   const nodeId = node.id
   const handleGuidance = useCallback(
@@ -320,13 +318,6 @@ function ExpansionFrame({ node, group, ...actions }: ExpansionFrameProps): React
               label="Edit"
               title="Change the question and get a new answer"
               onClick={(element) => onEdit(node.id, popupPointBelow(element))}
-            />
-          ) : null}
-          {finished && onAskAnother ? (
-            <FrameButton
-              label="Ask…"
-              title="Ask something else about this; this answer stays available"
-              onClick={(element) => onAskAnother(node.id, popupPointBelow(element))}
             />
           ) : null}
           {node.answer !== '' ? (
