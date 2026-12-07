@@ -25,6 +25,8 @@ interface TurnProps {
   onGuidance?: GuidanceHandler
   /** Opens the editor each time it changes to a new number (Up in an empty composer). */
   editRequest?: number
+  /** The last message: Up in an empty composer edits it, and its Edit button says so. */
+  editByKey?: boolean
 }
 
 function Turn({
@@ -41,7 +43,8 @@ function Turn({
   onAskAnotherExpansion,
   onPickExpansionAnswer,
   onGuidance,
-  editRequest
+  editRequest,
+  editByKey = false
 }: TurnProps): React.JSX.Element {
   const isUser = turn.role === 'user'
   const hasAttachments = (turn.attachments?.length ?? 0) > 0
@@ -292,7 +295,7 @@ function Turn({
                 type="button"
                 className="message-edit-button"
                 onClick={beginEdit}
-                title="Edit and resend"
+                title={editByKey ? 'Edit and resend (↑ in an empty composer)' : 'Edit and resend'}
               >
                 <svg
                   viewBox="0 0 24 24"

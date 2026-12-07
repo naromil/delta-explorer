@@ -315,7 +315,7 @@ function App(): React.JSX.Element {
         <nav className="sidebar-nav">
           <button
             className={`sidebar-nav-item${view === settingsNavEntry.view ? ' active' : ''}`}
-            title={settingsNavEntry.label}
+            title={`${settingsNavEntry.label} (Ctrl+,)`}
             aria-current={view === settingsNavEntry.view ? 'page' : undefined}
             onClick={() => setView(settingsNavEntry.view)}
           >

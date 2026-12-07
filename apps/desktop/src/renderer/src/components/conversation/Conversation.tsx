@@ -425,6 +425,7 @@ function Conversation({
     [onEditMessage, pin]
   )
 
+  const lastUserId = lastUserTurnId(state.turns)
   const visibleTurns = state.turns.filter(
     (t) => t.content !== '' || (t.role === 'assistant' && loading)
   )
@@ -433,7 +434,7 @@ function Conversation({
     <main className="chat">
       {!hideToolbar && (
         <div className="chat-toolbar">
-          <button className="new-chat-button" onClick={onNewChat}>
+          <button className="new-chat-button" onClick={onNewChat} title="New chat (Ctrl+N)">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M12 4v16M4 12h16"
@@ -448,6 +449,7 @@ function Conversation({
             className="new-chat-button"
             onClick={onOpenSearch}
             aria-label="Search conversations"
+            title="Search conversations (Ctrl+K)"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="11" cy="11" r="8" stroke="currentColor" strokeWidth="2" fill="none" />
@@ -628,6 +630,7 @@ function Conversation({
                   onPickExpansionAnswer={pickExpansionAnswer}
                   onGuidance={onGuidance}
                   editRequest={editRequest?.turnId === turn.id ? editRequest.key : undefined}
+                  editByKey={turn.id === lastUserId}
                 />
               </div>
             ))}
