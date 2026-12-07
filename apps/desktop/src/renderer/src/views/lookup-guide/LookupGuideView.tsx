@@ -47,7 +47,7 @@ const GUIDE_SECTIONS = [
     description: [
       'Click the + button in the header to send the entire conversation to the main chat window.',
       'The screen context is automatically included as the first user message.',
-      'Once transferred, the conversation is saved: it shows under Recent conversations on Home and in Ctrl/Cmd+K search.'
+      'A look-up is saved as you ask, so it already shows under Recent conversations on Home and in Ctrl/Cmd+K search; transferring turns it into a chat.'
     ]
   }
 ]
@@ -69,6 +69,7 @@ function LookupGuideView(): React.JSX.Element {
   const [contextMode, setContextMode] = useState<LookupContextMode>('none')
   const [modesLoaded, setModesLoaded] = useState(false)
   const [loadError, setLoadError] = useState<string | null>(null)
+  const [saveError, setSaveError] = useState<string | null>(null)
   const [hotkey, setHotkey] = useState(DEFAULT_HOTKEY)
 
   useEffect(() => {
@@ -99,10 +100,23 @@ function LookupGuideView(): React.JSX.Element {
     }
   }, [])
 
-  const handleModeChange = useCallback(async (mode: LookupContextMode) => {
-    setContextMode(mode)
-    await window.api.saveSettings({ lookupContextMode: mode })
-  }, [])
+  // As in Settings, a failed save is shown and the picker keeps the mode that is stored.
+  const handleModeChange = useCallback(
+    async (mode: LookupContextMode) => {
+      const previous = contextMode
+      setContextMode(mode)
+      setSaveError(null)
+      try {
+        const result = await window.api.saveSettings({ lookupContextMode: mode })
+        if (result.success) return
+        setSaveError(result.error ?? 'Could not save the context mode.')
+      } catch (err) {
+        setSaveError(err instanceof Error ? err.message : 'Could not save the context mode.')
+      }
+      setContextMode(previous)
+    },
+    [contextMode]
+  )
 
   return (
     <div className="view-shell">
@@ -144,6 +158,11 @@ function LookupGuideView(): React.JSX.Element {
           {loadError && (
             <p className="settings-error" role="alert">
               {loadError}
+            </p>
+          )}
+          {saveError && (
+            <p className="settings-error" role="alert">
+              {saveError}
             </p>
           )}
           <div className="lookup-guide-mode-toggle">
