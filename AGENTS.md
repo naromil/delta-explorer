@@ -119,6 +119,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-activity`                           | Main → Renderer | A tool call began during a `chat-send`/`chat-expand` (`{requestId, label}`); shown until text      |
 | `conversation-generate-title`             | Renderer → Main | A model-written title from the first message (`string` or `null`, never throws)                    |
 | `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: proposed passages (`[]` when off or failed)         |
+| `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-choose-folder` / `-clear-folder` | Renderer → Main | Pick the learning-materials folder in the system dialog (main stores it) / forget it |
 | `materials-render` / `-render-ready` / `-render-result` | Main ↔ render window | A PDF or image to draw, the hidden window's ready handshake, and its pages (JPEG + text) |
@@ -151,6 +152,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `canvas-outline.ts`    | The canvas as a list: `canvasOutline`, `searchCanvasOutline`                                                                                                                                                                                                                                                 |
 | `canvas-context.ts`    | What links send: `sessionContextLinks`, `contextExcerpts` (limits, shared history once, quoted passages), `requestContext`                                                                                                                                                                                   |
 | `canvas-request.ts`    | What a card sends: `messageCardRequest` (session, sources, links, fit) and `expansionCardRequest` (a page's terms get the page as context)                                                                                                                                                                   |
+| `beliefs.ts`           | Belief notes (#129): `parseBeliefNote` (the format `BELIEF_NOTE_FORMAT` teaches), `matchBeliefs` by subject, `beliefExcerpts` (token budget), `resolveProposalBeliefs`, `quoteIsTheirs`, `appendBeliefFeedback`                                                                                              |
 | `guidance.ts`          | Guidance marks: `parseGuidanceReply`, `locateQuote`, `placeGuidanceMarks` (anchorable, clear of expansions), `soundTurnMarks`, `setGuidanceMarksInTurns` / `setGuidanceStatusInTurns`, `guidanceOutcomes` for the curator                                                                                    |
 | `words.ts`             | `readerWordCount`: words as a reader counts them, Chinese/Japanese by two characters a word (guidance quote cap, `isTermSelection`); `FULL_WIDTH_SENTENCE_END`                                                                                                                                               |
 | `prompts.ts`           | All LLM-facing prompt/instruction strings: system prompts, context template, lookup default, expand instructions                                                                                                                                                                                             |
@@ -186,6 +188,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Conversation store  | `conversations.ts`            | CRUD on `{userData}/conversations/{id}.json` + `{id}.meta.json` sidecars; per-id write chain (`saveConversation`, `mutateConversation`); title+content search, KB-fed mark                                                            |
 | Image support       | `image-support.ts`            | `modelImageSupport(role)` (catalog modalities, fail-open) + `fitImagesToSupport` (refuse current, drop history images)                                                                                                                |
 | Conversation title  | `conversation-title.ts`       | `generateConversationTitle`: names a conversation from its first message with the assistant's model, no tools, `null` on any failure                                                                                                  |
+| Belief notes        | `beliefs.ts`                  | `beliefsForGuidance` (reads `beliefs/`, keeps quotes found in the cited conversation, budget) + `recordBeliefFeedback` (dated line on Expand/Silence); both honour `beliefNotes`                                                      |
 | Guidance pass       | `guidance.ts`                 | `generateGuidance`: after an answer, the assistant's model without tools proposes passages to mark; reads the auto-loaded notes, honours `guidanceMarks`, never throws                                                                |
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                      |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                 |
@@ -319,6 +322,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | "You expanded this before" in a frame    | `shared/expansion-terms.ts`, `ui/lib/expansion-history.ts`, `hooks/useExpansionHistory.ts`, `ExpansionFrame.tsx`                                                                                |
 | The Explored view (every expanded term)  | `shared/expansion-map.ts` (pure), `views/explored/*`, `explored-*` rules in `home.css`                                                                                                          |
 | Memory updated indicator                 | `components/MemoryIndicator.tsx`, `memory/tools.ts` (`broadcastMemoryUpdated`)                                                                                                                  |
+| Belief notes (Delta marks on beliefs)    | `shared/beliefs.ts`, `shared/prompts.ts` (`BELIEF_NOTE_FORMAT`, `buildKbMemorySystemPrompt`, `buildGuidanceBeliefsNote`), `main/beliefs.ts`, `memory/tools.ts` (`hideBeliefs`)                  |
 | Guidance marks (gray areas, conflicts)   | `shared/guidance.ts`, `shared/prompts.ts` (`buildGuidanceInstruction`, `guidanceMarkLimit`), `main/guidance.ts`, `ui/conversation/useGuidanceHover.tsx`, `useChatStreaming.ts` / `useCanvas.ts` |
 | Visual blocks (graphs, charts, diagrams) | `shared/prompts.ts` (`VISUAL_BLOCK_SYNTAX`) + `ui/lib/visuals.ts` (keep the two in step) + `VisualBlock.tsx`                                                                                    |
 | Provider config form                     | `components/settings/models/ModelsTab.tsx` (+ `RoleRow.tsx`, `ConnectionCard.tsx`)                                                                                                              |
@@ -375,7 +379,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   After changing them, test install, launch, upgrade and removal on a real distro image.
 - **Config files** live under `{userData}/config/` (`providers.json`, `settings.json`).
   `settings.json` holds `hotkey`, `closeToTray`, `lookupContextMode`
-  (default `'none'`), `kbAutoMaintain` (default `true`), `guidanceMarks` (default `true`), `theme`
+  (default `'none'`), `kbAutoMaintain` (default `true`), `guidanceMarks` (default `true`), `beliefNotes` (default `false`), `theme`
   (`dark` / `light` / `system`, default `dark`) and `materialsDir` (default `''`); `save-settings` merges a **partial** patch over the stored settings
   (`mergeAppSettings`), so a caller sends only the fields it changes.
   Always go through `config.ts` helpers; call `ensureConfigDir()` before writing. Writes use
@@ -670,6 +674,21 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   as it grows to fit its answer. Silence marks it `silenced`; both
   save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
   answered" for the curator. Settings → General → Guidance marks turns the pass off.
+- **Belief notes let a Delta mark push against what this user said (#129, an experiment).**
+  `settings.json → beliefNotes` (default off, Settings → General → Belief notes) does three things,
+  and off, none of them: the curator works a fifth step, Positions (`buildKbMemorySystemPrompt(true)`),
+  writing what the user said they believe, and predictions they got wrong, as `## belief: <id>`
+  sections in `beliefs/<subject>.md` (`BELIEF_NOTE_FORMAT`: inference on top, dated quotes with the
+  conversation id below, which `buildSingleMaterial(record, { beliefs })` supplies); `generateGuidance`
+  gives the model the beliefs whose `Bears on:` subjects appear in the question and answer
+  (`beliefsForGuidance`: at most `BELIEF_EXCERPT_LIMIT`, `BELIEF_TOKEN_BUDGET` tokens), and a conflict
+  may name one by id only; and Expand or Silence on such a mark appends a dated `Feedback:` line
+  (`beliefFeedbackFor` → `belief-feedback` / `UiHost.beliefFeedback` → `recordBeliefFeedback`).
+  A quote reaches a mark only if `quoteIsTheirs` finds it in a user message or typed expansion question
+  of the conversation it cites, and the mark's `belief` (quote, date) is copied from the note by
+  main, never written by the model; `useGuidanceHover` shows it under the question ("You said “…” on
+  11-28"). The memory tools hide `beliefs/` from chat always and from the curator while off
+  (`hideBeliefs`), so nothing else reads or tidies it; the Knowledge view still lists it.
 - **Highlights mark what the user found important.** `Turn.highlights` and `ExpansionNode.highlights`
   are offset ranges into `content`/`answer`, like expansion anchors but decorations: they may cross
   blocks and expansions. `prepareMarkdownTree` cuts sourced text at their edges (each piece keeps its
