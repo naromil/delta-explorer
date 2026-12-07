@@ -8,6 +8,7 @@
  */
 import type {
   ExpansionNode,
+  GuidanceBelief,
   ExpansionRange,
   GuidanceKind,
   GuidanceMark,
@@ -19,6 +20,7 @@ import type {
 import { flattenMarkdown, validateInsertion } from './rich-text'
 import { GUIDANCE_QUOTE_WORDS_ACCEPTED } from './prompts'
 import { readerWordCount } from './words'
+import { beliefIdOf, soundGuidanceBelief } from './beliefs'
 
 export const GUIDANCE_KINDS: readonly GuidanceKind[] = ['gray-area', 'conflict']
 const GUIDANCE_STATUSES: readonly GuidanceStatus[] = ['open', 'expanded', 'silenced']
@@ -34,6 +36,10 @@ export interface GuidanceProposal {
   question: string
   side?: GuidanceSide
   size?: GuidanceSize
+  /** The id of a belief the model was shown, for a conflict; main turns it into `belief`. */
+  beliefId?: string
+  /** The user's belief a conflict pushes against, copied from the note by main. */
+  belief?: GuidanceBelief
 }
 
 /** Where the marks live: a turn's content, or the answer of one expansion inside it. */
@@ -58,6 +64,13 @@ function placementOf(value: {
   const side = GUIDANCE_SIDES.find((item) => item === value.side)
   const size = GUIDANCE_SIZES.find((item) => item === value.size)
   return { ...(side ? { side } : {}), ...(size ? { size } : {}) }
+}
+
+/** The belief a conflict pushes against, when it is sound; a gray area never has one. */
+function beliefOf(value: { kind?: unknown; belief?: unknown }): Pick<GuidanceMark, 'belief'> {
+  if (value.kind !== 'conflict') return {}
+  const belief = soundGuidanceBelief(value.belief)
+  return belief ? { belief } : {}
 }
 
 function clip(value: unknown, limit: number): string {
@@ -86,7 +99,15 @@ export function parseGuidanceReply(reply: string): GuidanceProposal[] {
     // A long passage is a box round whole sentences, not a pointer (T52): dropped, not cut,
     // since a cut-off phrase may no longer say what the question is about.
     if (quoteWordCount(quote) > GUIDANCE_QUOTE_WORDS_ACCEPTED) continue
-    proposals.push({ quote, kind: value.kind, question, ...placementOf(value) })
+    const beliefId =
+      value.kind === 'conflict' && typeof value.belief === 'string' ? beliefIdOf(value.belief) : ''
+    proposals.push({
+      quote,
+      kind: value.kind,
+      question,
+      ...placementOf(value),
+      ...(beliefId ? { beliefId } : {})
+    })
   }
   return proposals
 }
@@ -146,7 +167,8 @@ export function placeGuidanceMarks(
       kind: proposal.kind,
       question: proposal.question,
       status: 'open',
-      ...placementOf(proposal)
+      ...placementOf(proposal),
+      ...beliefOf(proposal)
     })
   }
   return marks.sort((a, b) => a.start - b.start)
@@ -181,7 +203,8 @@ export function soundGuidanceMarks(raw: unknown, length: number): GuidanceMark[]
       kind,
       status,
       question: clip(value.question, QUESTION_LIMIT),
-      ...placementOf(value)
+      ...placementOf(value),
+      ...beliefOf(value)
     })
   }
   return marks
@@ -276,10 +299,17 @@ export function openGuidanceMarks(marks: GuidanceMark[] | undefined): GuidanceMa
 export function guidanceOutcomes(
   source: string,
   marks: GuidanceMark[] | undefined
-): Array<{ passage: string; kind: GuidanceKind; status: Exclude<GuidanceStatus, 'open'> }> {
+): Array<{
+  passage: string
+  kind: GuidanceKind
+  status: Exclude<GuidanceStatus, 'open'>
+  /** The belief note a Delta mark pushed against, when it named one. */
+  belief?: string
+}> {
   return soundGuidanceMarks(marks, source.length).flatMap((mark) => {
     if (mark.status === 'open') return []
     const passage = flattenMarkdown(source.slice(mark.start, mark.end)).replace(/\s+/g, ' ').trim()
-    return passage ? [{ passage, kind: mark.kind, status: mark.status }] : []
+    const belief = mark.belief ? { belief: mark.belief.ref } : {}
+    return passage ? [{ passage, kind: mark.kind, status: mark.status, ...belief }] : []
   })
 }

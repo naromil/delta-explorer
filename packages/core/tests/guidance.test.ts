@@ -245,3 +245,63 @@ describe('the guidance instruction', () => {
     expect(noted).toMatch(/Current index\.md:\nKnows enzymes\./)
   })
 })
+
+describe('Delta marks that name a belief (#129)', () => {
+  const belief = {
+    ref: 'beliefs/biology.md#enzymes-are-rigid',
+    quote: 'an enzyme is basically a rigid lock',
+    date: '2026-11-28',
+    kind: 'said' as const
+  }
+
+  it('reads a belief id on a conflict only, as an id', () => {
+    const reply =
+      '[{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?", "belief": "Enzymes are rigid"},' +
+      ' {"quote": "loses its shape", "kind": "gray-area", "question": "Why?", "belief": "x"}]'
+    expect(parseGuidanceReply(reply)).toEqual([
+      {
+        quote: 'a lock and its key',
+        kind: 'conflict',
+        question: 'Rigid?',
+        beliefId: 'enzymes-are-rigid'
+      },
+      { quote: 'loses its shape', kind: 'gray-area', question: 'Why?' }
+    ])
+  })
+
+  it('keeps a sound belief on a placed and a stored conflict, and drops any other', () => {
+    const [placed] = placeGuidanceMarks(
+      answer,
+      [],
+      [{ quote: 'a lock and its key', kind: 'conflict', question: 'Rigid?', belief }],
+      1
+    )
+    expect(placed.belief).toEqual(belief)
+    const [grayArea] = placeGuidanceMarks(
+      answer,
+      [],
+      [{ quote: 'a lock and its key', kind: 'gray-area', question: 'Rigid?', belief }],
+      1
+    )
+    expect(grayArea.belief).toBeUndefined()
+    expect(soundGuidanceMarks([mark(0, 5, { kind: 'conflict', belief })], 10)).toEqual([
+      mark(0, 5, { kind: 'conflict', belief })
+    ])
+    expect(
+      soundGuidanceMarks([mark(0, 5, { kind: 'conflict', belief: { ...belief, ref: 'x' } })], 10)
+    ).toEqual([mark(0, 5, { kind: 'conflict' })])
+  })
+
+  it('tells the curator which belief an answered mark pushed against', () => {
+    const start = answer.indexOf('a lock')
+    const marks = [mark(start, start + 18, { kind: 'conflict', status: 'silenced', belief })]
+    expect(guidanceOutcomes(answer, marks)).toEqual([
+      {
+        passage: 'a lock and its key',
+        kind: 'conflict',
+        status: 'silenced',
+        belief: 'beliefs/biology.md#enzymes-are-rigid'
+      }
+    ])
+  })
+})

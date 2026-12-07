@@ -48,6 +48,20 @@ export type GuidanceSide = 'left' | 'right' | 'below'
 export type GuidanceSize = 'small' | 'medium' | 'large'
 
 /**
+ * The user's own belief a Delta mark pushes against (proposal #129), copied from a belief note
+ * by the app, never written by the model: `quote` is the user's words, verbatim.
+ */
+export interface GuidanceBelief {
+  /** `beliefs/<file>.md#<id>`: the note and the belief in it that Expand or Silence updates. */
+  ref: string
+  quote: string
+  /** `YYYY-MM-DD`, when the user said it. */
+  date: string
+  /** A belief they stated, or a prediction of theirs that turned out wrong. */
+  kind: 'said' | 'predicted'
+}
+
+/**
  * A passage the model points the user at after an answer, by offsets into the same source an
  * expansion anchors to. Its range is always one an expansion could take.
  */
@@ -61,6 +75,8 @@ export interface GuidanceMark {
   /** Where the guidance pass wants its card on the canvas; absent means right, medium. */
   side?: GuidanceSide
   size?: GuidanceSize
+  /** A conflict that pushes against something the user said (belief notes switched on). */
+  belief?: GuidanceBelief
 }
 
 /**
