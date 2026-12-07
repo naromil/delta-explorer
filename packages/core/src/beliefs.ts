@@ -119,8 +119,17 @@ export function parseBeliefNote(path: string, content: string): BeliefNote[] {
       current.feedback = true
       continue
     }
-    if (current.feedback) continue
-    const field = FIELD.exec(line)
+    // The curator adds a later quote at the end of the section, which may be below the app's
+    // Feedback list: an `Evidence:` line or a quote ends that list, since no feedback line
+    // is `said` or `predicted`.
+    if (/^\s*evidence\s*:/i.test(line)) {
+      current.feedback = false
+      continue
+    }
+    const evidence = EVIDENCE.exec(line)
+    if (current.feedback && !evidence) continue
+    current.feedback = false
+    const field = evidence ? null : FIELD.exec(line)
     if (field) {
       if (field[1].toLowerCase() === 'inferred')
         current.inferred = oneLine(field[2], INFERRED_LIMIT)
@@ -131,7 +140,6 @@ export function parseBeliefNote(path: string, content: string): BeliefNote[] {
           .filter((subject) => subject !== '')
       continue
     }
-    const evidence = EVIDENCE.exec(line)
     if (!evidence) continue
     const [, date, kind, quote, conversationId] = evidence
     const words = oneLine(quote, QUOTE_LIMIT + 1)
@@ -314,12 +322,19 @@ export function appendBeliefFeedback(content: string, id: string, line: string):
       break
     }
   }
-  // The section's last line that is not blank: feedback goes right after it.
+  const feedback = lines.findIndex(
+    (item, index) => index > start && index < end && /^\s*feedback\s*:/i.test(item)
+  )
+  if (feedback >= 0) {
+    // After the list's last line, so a quote the curator added below it stays evidence.
+    let after = feedback + 1
+    while (after < end && /^\s*[-*]\s/.test(lines[after]) && !EVIDENCE.test(lines[after])) after++
+    return [...lines.slice(0, after), line, ...lines.slice(after)].join('\n')
+  }
+  // The section's last line that is not blank: the new list goes right after it.
   let last = end - 1
   while (last > start && lines[last].trim() === '') last--
-  const hasFeedback = lines.slice(start + 1, end).some((item) => /^\s*feedback\s*:/i.test(item))
-  const added = hasFeedback ? [line] : ['Feedback:', line]
-  return [...lines.slice(0, last + 1), ...added, ...lines.slice(last + 1)].join('\n')
+  return [...lines.slice(0, last + 1), 'Feedback:', line, ...lines.slice(last + 1)].join('\n')
 }
 
 /** Splits a ref into the note's path and the belief's id; `null` for anything else. */

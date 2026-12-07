@@ -79,7 +79,7 @@ describe('belief notes', () => {
       '- 2026-11-01 · said · "no conversation"',
       '- 2026-11-01 · said · "good" · conversation ../etc',
       'Feedback:',
-      '- 2026-11-02 · said · "after feedback" · conversation abc'
+      beliefFeedbackLine('2026-11-02', 'expanded', 'said · "after feedback" · conversation abc')
     ].join('\n')
     expect(parseBeliefNote('beliefs/x.md', note)).toEqual([])
   })
@@ -176,6 +176,35 @@ describe('feedback on a belief', () => {
     )
     expect(parseBeliefNote('beliefs/biology.md', updated ?? '')).toEqual(
       parseBeliefNote('beliefs/biology.md', NOTE)
+    )
+  })
+})
+
+describe('a quote added after feedback', () => {
+  const LATER = `${BELIEF_NOTE_FORMAT}\n- 2026-12-05 · said · "rotations keep lengths so eigenvalues are real" · conversation 1764900000000-aa11bb`
+
+  it('stays evidence when the curator adds it below the Feedback list', () => {
+    const [note] = parseBeliefNote('beliefs/math/linear-algebra.md', LATER)
+    expect(note.evidence.map((item) => item.date)).toEqual([
+      '2026-12-05',
+      '2026-12-01',
+      '2026-11-28'
+    ])
+    const [again] = parseBeliefNote(
+      'beliefs/math/linear-algebra.md',
+      `${BELIEF_NOTE_FORMAT}\nEvidence:\n- 2026-12-05 · said · "x y z" · conversation 1764900000000-aa11bb`
+    )
+    expect(again.evidence).toHaveLength(3)
+  })
+
+  it('puts new feedback at the end of the Feedback list, above that quote', () => {
+    const line = beliefFeedbackLine('2026-12-07', 'silenced', 'p')
+    const updated = appendBeliefFeedback(LATER, 'eigenvalues-always-real', line) ?? ''
+    const lines = updated.split('\n')
+    expect(lines.indexOf(line)).toBe(lines.findIndex((item) => item.includes('2026-12-03')) + 1)
+    expect(lines.at(-1)).toContain('2026-12-05 · said')
+    expect(parseBeliefNote('beliefs/math/linear-algebra.md', updated)).toEqual(
+      parseBeliefNote('beliefs/math/linear-algebra.md', LATER)
     )
   })
 })
