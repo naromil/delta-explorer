@@ -267,13 +267,19 @@ function MemoryBrowser(): React.JSX.Element {
                   </span>
                   {editing ? (
                     <>
-                      <button className="btn btn--sm" onClick={cancelEditing} disabled={saving}>
+                      <button
+                        className="btn btn--sm"
+                        onClick={cancelEditing}
+                        disabled={saving}
+                        title="Cancel (Esc)"
+                      >
                         Cancel
                       </button>
                       <button
                         className="btn btn--primary btn--sm"
                         onClick={() => void save()}
                         disabled={saving || draft === open.content}
+                        title="Save (Ctrl+S)"
                       >
                         {saving ? 'Saving…' : 'Save'}
                       </button>
