@@ -664,7 +664,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   first and last piece (`md-guidance-first` / `-last`, set by `prepareMarkdownTree`), so a mark across
   emphasis reads as one passage. `useGuidanceHover` lights every piece of the hovered mark and shows a
   bar in a portal with the mark's question, then Silence and Expand as equal choices (T66); Ctrl/Cmd + click on a
-  mark silences it at once (and stops, so the canvas does not select the card). React bubbles portal
+  mark silences it at once (and stops, so the canvas does not select the card). A mark's first piece
+  is a Tab stop (`role="button"`, like a term): focus shows the same bar, Enter expands, Delete or
+  Backspace silences (the key stops at the mark, and focus goes back to the card). React bubbles portal
   events through the answer and its card, so the answer ignores mouse movement outside its own text
   and the bar stops its presses and clicks.
   Expand opens an ordinary expansion with the mark's question and marks it `expanded`. On the canvas

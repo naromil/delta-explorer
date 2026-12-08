@@ -30,7 +30,11 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['Esc'], what: 'Stop the focused answer while it is written' },
       { keys: ['Double-click'], what: 'On empty space: ask here. On a title: zoom to it' },
       { keys: ['Alt', '↑ ↓ ← →'], what: 'While asking: resize the card, and so the answer' },
-      { keys: ['Ctrl', 'Click'], what: 'On a dashed guidance mark: silence it' }
+      { keys: ['Ctrl', 'Click'], what: 'On a dashed guidance mark: silence it' },
+      {
+        keys: ['Tab', 'Enter', 'Delete'],
+        what: 'Reach a guidance mark; Enter expands it, Delete silences it'
+      }
     ]
   },
   {

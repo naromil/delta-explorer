@@ -61,6 +61,10 @@ export function useGuidanceHover(
   onMouseOver: (e: React.MouseEvent<HTMLElement>) => void
   onMouseLeave: () => void
   onClick: (e: React.MouseEvent<HTMLElement>) => void
+  /** A mark reached with Tab shows its bar; Enter expands it and Delete silences it. */
+  onFocus: (e: React.FocusEvent<HTMLElement>) => void
+  onBlur: (e: React.FocusEvent<HTMLElement>) => void
+  onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => void
   /** Starts of marks fading out after Silence; `Markdown` renders them `is-leaving`. */
   leavingStarts: number[]
   bar: React.ReactNode
@@ -138,28 +142,36 @@ export function useGuidanceHover(
     }
   }, [scope, shownStart])
 
-  const onMouseOver = useCallback(
-    (e: React.MouseEvent<HTMLElement>): void => {
+  /** The mark of this answer that an event happened on, or null (another answer's, or none). */
+  const markAt = useCallback(
+    (root: HTMLElement, target: EventTarget | null): GuidanceMark | null => {
       // The bar's own events arrive here through the portal; they are not over the text.
-      if (!onGuidance || !e.currentTarget.contains(e.target as Node)) return
-      const target = (e.target as Element).closest<HTMLElement>('[data-guidance]')
-      const [owner, start] = target?.dataset.guidance?.split(/:(?=[^:]*$)/) ?? []
-      if (!target || owner !== scope) {
-        if (hovered) scheduleHide()
-        return
-      }
-      const mark = marks.find((item) => item.start === Number(start))
-      if (!mark) return
+      if (!onGuidance || !(target instanceof Element) || !root.contains(target)) return null
+      const element = target.closest<HTMLElement>('[data-guidance]')
+      const [owner, start] = element?.dataset.guidance?.split(/:(?=[^:]*$)/) ?? []
+      if (!element || owner !== scope) return null
+      return marks.find((item) => item.start === Number(start)) ?? null
+    },
+    [scope, marks, onGuidance]
+  )
+
+  /**
+   * Shows the bar under a mark: under the line the pointer is on, so a wrapped mark's bar is not
+   * a journey across other text away (that line's piece starts where the bar does), or under
+   * the mark's first line when it was reached with Tab.
+   */
+  const showBar = useCallback(
+    (root: HTMLElement, mark: GuidanceMark, pointerY?: number): void => {
       cancelHide()
-      if (hovered?.mark.start === mark.start) return
-      rootRef.current = e.currentTarget
-      const pieces = markElements(e.currentTarget, guidanceKey(scope, mark.start))
+      if (hoveredRef.current?.mark.start === mark.start) return
+      rootRef.current = root
+      const pieces = markElements(root, guidanceKey(scope, mark.start))
       const rects = pieces.flatMap((piece) => [...piece.getClientRects()])
       if (rects.length === 0) return
-      // Under the line of the passage the pointer is on, so a wrapped mark's bar is not a
-      // journey across other text away; that line's piece starts where the bar does.
       const line =
-        rects.find((rect) => e.clientY >= rect.top && e.clientY <= rect.bottom) ??
+        (pointerY === undefined
+          ? rects[0]
+          : rects.find((rect) => pointerY >= rect.top && pointerY <= rect.bottom)) ??
         rects[rects.length - 1]
       setHovered({
         mark,
@@ -170,7 +182,36 @@ export function useGuidanceHover(
         )
       })
     },
-    [scope, marks, onGuidance, hovered, cancelHide, scheduleHide, setHovered]
+    [scope, cancelHide, setHovered]
+  )
+
+  const onMouseOver = useCallback(
+    (e: React.MouseEvent<HTMLElement>): void => {
+      if (!onGuidance || !e.currentTarget.contains(e.target as Node)) return
+      const mark = markAt(e.currentTarget, e.target)
+      if (!mark) {
+        if (hovered) scheduleHide()
+        return
+      }
+      showBar(e.currentTarget, mark, e.clientY)
+    },
+    [onGuidance, markAt, showBar, hovered, scheduleHide]
+  )
+
+  const onFocus = useCallback(
+    (e: React.FocusEvent<HTMLElement>): void => {
+      const mark = markAt(e.currentTarget, e.target)
+      if (mark) showBar(e.currentTarget, mark)
+    },
+    [markAt, showBar]
+  )
+
+  /** Leaving a mark hides its bar, as moving the pointer off it does; a term's blur does not. */
+  const onBlur = useCallback(
+    (e: React.FocusEvent<HTMLElement>): void => {
+      if (markAt(e.currentTarget, e.target)) scheduleHide()
+    },
+    [markAt, scheduleHide]
   )
 
   const actOn = (mark: GuidanceMark, action: GuidanceAction): void => {
@@ -190,6 +231,29 @@ export function useGuidanceHover(
   }
   const act = (action: GuidanceAction): void => {
     if (shown) actOn(shown.mark, action)
+  }
+
+  /**
+   * On a focused mark, Enter expands it and Delete (or Backspace) silences it, as the bar's
+   * buttons do. The key stops here, so a canvas does not also continue or delete the card.
+   */
+  const onKeyDown = (e: React.KeyboardEvent<HTMLElement>): void => {
+    if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.nativeEvent.isComposing) return
+    const action: GuidanceAction | null =
+      e.key === 'Enter' ? 'expand' : e.key === 'Delete' || e.key === 'Backspace' ? 'silence' : null
+    if (!action) return
+    // Only the mark's own Tab stop, not a key pressed somewhere else in the answer.
+    if (!(e.target instanceof HTMLElement) || !e.target.hasAttribute('tabindex')) return
+    const mark = markAt(e.currentTarget, e.target)
+    if (!mark) return
+    e.preventDefault()
+    e.stopPropagation()
+    rootRef.current = e.currentTarget
+    cancelHide()
+    // The mark goes away; focus stays with what holds it (a canvas card), so arrows and Tab
+    // carry on from there instead of from the top of the page.
+    e.target.parentElement?.closest<HTMLElement>('[tabindex]')?.focus({ preventScroll: true })
+    actOn(mark, action)
   }
 
   /**
@@ -247,7 +311,7 @@ export function useGuidanceHover(
               <button
                 type="button"
                 className="guidance-bar-button"
-                title="Hide this mark (or Ctrl+click it)"
+                title="Hide this mark (or Ctrl+click it, or Delete when it has focus)"
                 onClick={() => act('silence')}
               >
                 Silence
@@ -255,7 +319,7 @@ export function useGuidanceHover(
               <button
                 type="button"
                 className="guidance-bar-button"
-                title="Open an expansion that asks this"
+                title="Open an expansion that asks this (or Enter when the mark has focus)"
                 onClick={() => act('expand')}
               >
                 Expand
@@ -266,5 +330,14 @@ export function useGuidanceHover(
         )
       : null
 
-  return { onMouseOver, onMouseLeave: scheduleHide, onClick, leavingStarts, bar }
+  return {
+    onMouseOver,
+    onMouseLeave: scheduleHide,
+    onClick,
+    onFocus,
+    onBlur,
+    leavingStarts,
+    onKeyDown,
+    bar
+  }
 }

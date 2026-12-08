@@ -762,7 +762,7 @@ describe('guidance marks', () => {
   it('draw open marks as outlined spans that stay selection targets', () => {
     const html = render({ marks: [mark(6, 10)], onGuidance: noop })
     expect(html).toMatch(
-      /<span data-src="6" class="md-guidance md-guidance-first md-guidance-last" data-guidance="[^"]+:6" data-guidance-kind="conflict">beta<\/span>/
+      /<span data-src="6" class="md-guidance md-guidance-first md-guidance-last" data-guidance="[^"]+:6" data-guidance-kind="conflict" role="button" tabindex="0" aria-keyshortcuts="Enter Delete">beta<\/span>/
     )
   })
 
@@ -787,6 +787,9 @@ describe('guidance marks', () => {
       [' ', 'md-guidance'],
       ['rule', 'md-guidance md-guidance-last']
     ])
+    // One Tab stop per mark, on its first piece, however many pieces it is drawn in.
+    expect(html.match(/tabindex="0"/g)).toHaveLength(1)
+    expect(html).toMatch(/tabindex="0"[^>]*>Composition:</)
   })
 
   it('leave out an open mark that an expansion on the same words already follows', () => {

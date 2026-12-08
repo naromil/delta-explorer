@@ -264,11 +264,21 @@ function sourcedClasses(node: MarkdownNode, leaving: number[]): string[] {
   return [...(node.highlighted ? ['md-highlight'] : []), ...guidanceClasses(node, leaving)]
 }
 
-function guidanceProperties(node: MarkdownNode, guidanceScope: string): Record<string, string> {
+/**
+ * A mark's first piece is a Tab stop, like a term: focus shows its Expand / Silence bar, Enter
+ * expands and Delete silences (`useGuidanceHover`), so a mark needs no mouse.
+ */
+function guidanceProperties(
+  node: MarkdownNode,
+  guidanceScope: string
+): Record<string, string | number> {
   return node.guidance
     ? {
         'data-guidance': guidanceKey(guidanceScope, node.guidance.start),
-        'data-guidance-kind': node.guidance.kind
+        'data-guidance-kind': node.guidance.kind,
+        ...(node.guidance.first
+          ? { role: 'button', tabIndex: 0, ariaKeyShortcuts: 'Enter Delete' }
+          : {})
       }
     : {}
 }
@@ -555,7 +565,10 @@ function Markdown({
       ? {
           onMouseOver: guidance.onMouseOver,
           onMouseLeave: guidance.onMouseLeave,
-          onClick: guidance.onClick
+          onClick: guidance.onClick,
+          onFocus: guidance.onFocus,
+          onBlur: guidance.onBlur,
+          onKeyDown: guidance.onKeyDown
         }
       : {}
 
