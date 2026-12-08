@@ -72,6 +72,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['Ctrl', 'Scroll'], what: 'Zoom at the pointer' },
       { keys: ['Scroll'], what: 'Pan up and down' },
       { keys: ['Shift', 'Scroll'], what: 'Pan left and right' },
+      { keys: ['Menu'], what: 'The right-click menu of the selection; Shift+F10 too' },
       { keys: ['Esc'], what: 'Cancel, then clear the selection' }
     ]
   }

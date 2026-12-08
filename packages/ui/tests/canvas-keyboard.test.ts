@@ -191,4 +191,36 @@ describe('canvas keys', () => {
       expect(actions.stopAnswer).not.toHaveBeenCalled()
     }
   )
+
+  // The browser would also send a contextmenu event for the key; cancelling the key stops it.
+  it.each([
+    ['ContextMenu', false],
+    ['F10', true]
+  ] as const)('%s (Shift: %s) opens the right-click menu from the keyboard', (key, shiftKey) => {
+    const actions = actionsWith(['card'])
+    const e = press(key, actions, { shiftKey })
+    expect(actions.openMenu).toHaveBeenCalledOnce()
+    expect(e.preventDefault).toHaveBeenCalled()
+    expect(actions.chooseTool).not.toHaveBeenCalled()
+  })
+
+  it('opens no menu for F10 alone, or for the Menu key in a text field', () => {
+    const actions = actionsWith()
+    press('F10', actions)
+    const field = new (globalThis.HTMLElement as unknown as new () => HTMLElement)()
+    Object.assign(field, { isContentEditable: false, tagName: 'INPUT' })
+    const e = {
+      key: 'ContextMenu',
+      ctrlKey: false,
+      metaKey: false,
+      altKey: false,
+      shiftKey: false,
+      defaultPrevented: false,
+      target: field,
+      preventDefault: vi.fn()
+    } as unknown as KeyboardEvent
+    handleKeyDown(e, actions)
+    expect(actions.openMenu).not.toHaveBeenCalled()
+    expect(e.preventDefault).not.toHaveBeenCalled()
+  })
 })

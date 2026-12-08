@@ -6,6 +6,8 @@ import { isTyping, ownsKeys } from './board-helpers'
 
 /** What the canvas does when a key is pressed. Listeners read the newest copy of this. */
 export interface CanvasKeyboardActions {
+  /** The Menu key or Shift+F10: the right-click menu of the selection, or of the canvas. */
+  openMenu: () => void
   selectedRef: RefObject<ReadonlySet<string>>
   linksRef: RefObject<CanvasLink[]>
   framesRef: RefObject<CanvasFrame[]>
@@ -229,7 +231,14 @@ export function handleKeyDown(e: KeyboardEvent, actions: CanvasKeyboardActions):
     handleEscape(e, actions)
     return
   }
-  if (!isTyping(e.target)) handlePlainKey(e, actions)
+  if (isTyping(e.target)) return
+  if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+    // Handled here, so the browser sends no contextmenu event of its own for the key.
+    e.preventDefault()
+    actions.openMenu()
+    return
+  }
+  handlePlainKey(e, actions)
 }
 
 /** Keys that work anywhere on the board; a focused card's own keys are in `handleCardKeyDown`. */

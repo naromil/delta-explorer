@@ -184,6 +184,18 @@ import {
   withDraftRect
 } from './board-model'
 
+/** A right click, or the Menu key's stand-in for one: where the menu opens and what was under it. */
+interface MenuEvent {
+  clientX: number
+  clientY: number
+  target?: EventTarget | null
+  preventDefault?: () => void
+  stopPropagation?: () => void
+}
+
+/** How far inside a card, frame or connection the Menu key opens its menu, in screen pixels. */
+const MENU_KEY_INSET = 12
+
 export interface CanvasViewProps {
   canvas: Canvas
   /** "Search all conversations…" in the history menu; left out where there is no search. */
@@ -250,6 +262,8 @@ function CanvasBoard({
   const draftKeyRef = useRef(0)
   /** The card Enter replies to when no card has focus: the last one touched or asked. */
   const currentIdRef = useRef<string | null>(null)
+  /* The Menu key's handler is made after the keyboard hook, so the hook reaches it through here. */
+  const menuFromKeysRef = useRef<() => void>(() => {})
   /**
    * Like a chat pinned to its bottom: while true, the viewport keeps the waiting
    * draft and the answer it follows on screen. Moving the view by hand lets go.
@@ -1753,6 +1767,7 @@ function CanvasBoard({
   }, [])
 
   useCanvasKeyboard({
+    openMenu: () => menuFromKeysRef.current(),
     selectedRef,
     linksRef,
     framesRef,
@@ -1826,17 +1841,22 @@ function CanvasBoard({
   /* ---- Menus ---- */
 
   const openListMenu = useCallback(
-    (e: React.MouseEvent, label: string, items: ContextMenuItem[]): void => {
-      e.preventDefault()
-      e.stopPropagation()
+    (e: MenuEvent, label: string, items: ContextMenuItem[]): void => {
+      e.preventDefault?.()
+      e.stopPropagation?.()
       setListMenu({ x: e.clientX, y: e.clientY, label, items })
     },
     []
   )
 
-  const openPlaneMenu = (e: React.MouseEvent): void => {
-    if (isEditableTarget(e.target)) return
-    if ((e.target as Element).closest('.canvas-card, .canvas-frame-title, .canvas-link-hit')) return
+  const openPlaneMenu = (e: MenuEvent): void => {
+    const target = e.target ?? null
+    if (isEditableTarget(target)) return
+    if (
+      (target as Element | null)?.closest?.('.canvas-card, .canvas-frame-title, .canvas-link-hit')
+    ) {
+      return
+    }
     const at = pointerInWorld(e)
     openListMenu(
       e,
@@ -1859,8 +1879,8 @@ function CanvasBoard({
   }
 
   const handleCardMenu = useCallback(
-    (e: React.MouseEvent, id: string): void => {
-      if (isEditableTarget(e.target)) return
+    (e: MenuEvent, id: string): void => {
+      if (isEditableTarget(e.target ?? null)) return
       const card = cardsRef.current.find((item) => item.id === id)
       if (!card) return
       const chosen = selectedRef.current.has(id) ? selectedRef.current : new Set([id])
@@ -1893,8 +1913,8 @@ function CanvasBoard({
   )
 
   const handleFrameMenu = useCallback(
-    (e: React.MouseEvent, id: string): void => {
-      if (isEditableTarget(e.target)) return
+    (e: MenuEvent, id: string): void => {
+      if (isEditableTarget(e.target ?? null)) return
       const frame = framesRef.current.find((item) => item.id === id)
       if (!frame) return
       const only = new Set([id])
@@ -1928,8 +1948,8 @@ function CanvasBoard({
   )
 
   const handleLinkMenu = useCallback(
-    (e: React.MouseEvent, id: string): void => {
-      if (isEditableTarget(e.target)) return
+    (e: MenuEvent, id: string): void => {
+      if (isEditableTarget(e.target ?? null)) return
       const link = linksRef.current.find((item) => item.id === id)
       if (!link) return
       const only = new Set([id])
@@ -1954,6 +1974,58 @@ function CanvasBoard({
     },
     [deleteItems, goToItem, openListMenu, reverseLink, select, setLinkContext]
   )
+
+  /**
+   * The Menu key (or Shift+F10) opens the right-click menu of what is selected, at that thing:
+   * one connection or frame gets its own menu, cards get the card menu of the focused one (or the
+   * first), and with nothing selected the canvas menu opens in the middle of the view, where its
+   * "Ask here" and "Note here" then place their card. So every menu item has a key.
+   */
+  const openMenuFromKeys = (): void => {
+    const surface = surfaceRef.current
+    if (!surface) return
+    const box = surface.getBoundingClientRect()
+    const at = (element: Element | null): MenuEvent => {
+      if (!element) return { clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }
+      const rect = element.getBoundingClientRect()
+      const inside = (value: number, low: number, high: number): number =>
+        Math.min(Math.max(value, low), Math.max(low, high))
+      return {
+        clientX: inside(rect.left + MENU_KEY_INSET, box.left, box.right - MENU_KEY_INSET),
+        clientY: inside(rect.top + MENU_KEY_INSET, box.top, box.bottom - MENU_KEY_INSET)
+      }
+    }
+    const find = (attribute: string, id: string): Element | null =>
+      surface.querySelector(`[${attribute}="${CSS.escape(id)}"]`)
+    const selected = [...selectedRef.current]
+    const only = selected.length === 1 ? selected[0] : undefined
+    if (only !== undefined && linksRef.current.some((link) => link.id === only)) {
+      handleLinkMenu(at(find('data-canvas-link', only)), only)
+      return
+    }
+    if (only !== undefined && framesRef.current.some((frame) => frame.id === only)) {
+      handleFrameMenu(at(find('data-canvas-frame', only)), only)
+      return
+    }
+    const isCard = (id: string | null): id is string =>
+      id !== null && selectedRef.current.has(id) && cardsRef.current.some((card) => card.id === id)
+    const cardId = isCard(currentIdRef.current)
+      ? currentIdRef.current
+      : selected.find((id) => isCard(id))
+    if (cardId !== undefined) {
+      handleCardMenu(at(find('data-canvas-card', cardId)), cardId)
+      return
+    }
+    // Esc clears the selection but leaves focus on the card. The menu gives focus back when it
+    // closes, which would select that card again and drop the note or question "here" just
+    // made; a right click lets go of that focus by itself.
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && surface.contains(focused)) focused.blur()
+    openPlaneMenu(at(null))
+  }
+  useEffect(() => {
+    menuFromKeysRef.current = openMenuFromKeys
+  })
 
   /** A click that reached a card's body: it selects, unless it was the end of selecting text. */
   const handleCardClick = useCallback(
