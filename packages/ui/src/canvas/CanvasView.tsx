@@ -2038,7 +2038,11 @@ function CanvasBoard({
   const handleCardClick = useCallback(
     (e: React.MouseEvent, id: string): void => {
       const target = e.target as Element
-      if (target.closest('button, a, input, select, textarea, [role="button"], header')) return
+      // A guidance mark is a Tab stop drawn as a button, but a click on it is a click on the
+      // text: it selects the card as the rest of the body does.
+      const controls =
+        'button, a, input, select, textarea, [role="button"]:not([data-guidance]), header'
+      if (target.closest(controls)) return
       if (!(window.getSelection()?.isCollapsed ?? true)) return
       if (e.shiftKey || e.ctrlKey || e.metaKey) {
         const next = new Set(selectedRef.current)
@@ -2046,6 +2050,12 @@ function CanvasBoard({
         select(next)
       } else {
         select([id])
+      }
+      // The press focused the mark; the card takes focus back, as a click elsewhere on its text
+      // gives it, so Delete and Enter act on the card and not on a mark it was never Tabbed to.
+      const mark = target.closest('[data-guidance]')
+      if (mark !== null && mark.contains(document.activeElement)) {
+        mark.closest<HTMLElement>('[data-canvas-card]')?.focus({ preventScroll: true })
       }
     },
     [select]

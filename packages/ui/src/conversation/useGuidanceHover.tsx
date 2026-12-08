@@ -206,12 +206,20 @@ export function useGuidanceHover(
     [markAt, showBar]
   )
 
-  /** Leaving a mark hides its bar, as moving the pointer off it does; a term's blur does not. */
+  /**
+   * Leaving a mark hides its bar, as moving the pointer off it does; a term's blur does not.
+   * While the pointer is still on the mark (a click hands focus on to its card), the bar stays
+   * until the pointer leaves, as it would for a hover.
+   */
   const onBlur = useCallback(
     (e: React.FocusEvent<HTMLElement>): void => {
-      if (markAt(e.currentTarget, e.target)) scheduleHide()
+      const mark = markAt(e.currentTarget, e.target)
+      if (!mark) return
+      const pieces = markElements(e.currentTarget, guidanceKey(scope, mark.start))
+      if (pieces.some((piece) => piece.matches(':hover'))) return
+      scheduleHide()
     },
-    [markAt, scheduleHide]
+    [scope, markAt, scheduleHide]
   )
 
   const actOn = (mark: GuidanceMark, action: GuidanceAction): void => {
