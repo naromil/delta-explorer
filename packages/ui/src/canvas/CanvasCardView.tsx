@@ -26,7 +26,8 @@ export interface CanvasCardActions {
   onResizeStart: (e: React.PointerEvent, id: string) => void
   onStop: (id: string) => void
   /** Retry on a failed card, Regenerate on a finished one: both use its current size. */
-  onRegenerate: (id: string) => void
+  /** `viaKey`: Shift+R, which always asks first; the button asks only when later cards would go. */
+  onRegenerate: (id: string, viaKey?: boolean) => void
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
   onEdit: (id: string, question: string) => boolean | Promise<boolean>
   onDelete: (id: string) => void
@@ -322,8 +323,8 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
         if (action !== null) {
           e.preventDefault()
           if (action === 'edit') setEditing(true)
-          // Regenerate's own button path, so it asks the same question when later cards would go.
-          else if (action === 'regenerate') onRegenerate(card.id)
+          // Regenerate's own path, but a key always asks first, even with no later cards (#133).
+          else if (action === 'regenerate') onRegenerate(card.id, true)
           return
         }
         // Arrows move between cards, so paging is how a long answer is read.
