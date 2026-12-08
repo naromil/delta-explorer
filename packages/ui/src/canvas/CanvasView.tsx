@@ -1985,7 +1985,8 @@ function CanvasBoard({
   /**
    * The Menu key (or Shift+F10) opens the right-click menu of what is selected, at that thing:
    * one connection or frame gets its own menu, cards get the card menu of the focused one (or the
-   * first), and with nothing selected the canvas menu opens in the middle of the view, where its
+   * first), several frames or connections without a card get the first one's menu, and with
+   * nothing selected the canvas menu opens in the middle of the view, where its
    * "Ask here" and "Note here" then place their card. So every menu item has a key.
    */
   const openMenuFromKeys = (): void => {
@@ -2005,12 +2006,14 @@ function CanvasBoard({
     const find = (attribute: string, id: string): Element | null =>
       surface.querySelector(`[${attribute}="${CSS.escape(id)}"]`)
     const selected = [...selectedRef.current]
+    const isLink = (id: string): boolean => linksRef.current.some((link) => link.id === id)
+    const isFrame = (id: string): boolean => framesRef.current.some((frame) => frame.id === id)
     const only = selected.length === 1 ? selected[0] : undefined
-    if (only !== undefined && linksRef.current.some((link) => link.id === only)) {
+    if (only !== undefined && isLink(only)) {
       handleLinkMenu(at(find('data-canvas-link', only)), only)
       return
     }
-    if (only !== undefined && framesRef.current.some((frame) => frame.id === only)) {
+    if (only !== undefined && isFrame(only)) {
       handleFrameMenu(at(find('data-canvas-frame', only)), only)
       return
     }
@@ -2021,6 +2024,18 @@ function CanvasBoard({
       : selected.find((id) => isCard(id))
     if (cardId !== undefined) {
       handleCardMenu(at(find('data-canvas-card', cardId)), cardId)
+      return
+    }
+    // Frames or connections but no card: the first one's menu, as a right click on it opens
+    // (it narrows the selection to that one), not the canvas menu, which is for nothing selected.
+    const frameId = selected.find(isFrame)
+    if (frameId !== undefined) {
+      handleFrameMenu(at(find('data-canvas-frame', frameId)), frameId)
+      return
+    }
+    const linkId = selected.find(isLink)
+    if (linkId !== undefined) {
+      handleLinkMenu(at(find('data-canvas-link', linkId)), linkId)
       return
     }
     // Esc clears the selection but leaves focus on the card. The menu gives focus back when it
