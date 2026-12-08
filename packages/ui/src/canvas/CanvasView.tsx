@@ -1153,10 +1153,17 @@ function CanvasBoard({
     [deleteItems]
   )
 
+  /** `always`: ask even when no later card would go (Shift+R, since a key is easy to hit by accident). */
   const confirmReplacing = useCallback(
-    (id: string): Promise<boolean> => {
+    (id: string, always = false): Promise<boolean> => {
       const dependents = cascadeCardIds(cardsRef.current, id).size - 1
-      if (dependents === 0) return Promise.resolve(true)
+      if (dependents === 0) {
+        if (!always) return Promise.resolve(true)
+        return askConfirm(
+          { message: 'Replace this answer?', detail: 'The old answer cannot be brought back.' },
+          'Replace'
+        )
+      }
       return askConfirm(
         cascadeConfirmation(
           `This replaces the answer and removes ${dependentsPhrase(dependents)}. Continue?`,
@@ -1170,8 +1177,8 @@ function CanvasBoard({
   )
 
   const handleRegenerate = useCallback(
-    (id: string): void => {
-      void confirmReplacing(id).then((confirmed) => {
+    (id: string, viaKey = false): void => {
+      void confirmReplacing(id, viaKey).then((confirmed) => {
         if (!confirmed) return
         // The rectangle decides the answer's length, so it needs its real height back.
         setCollapsed(new Set([id]), false)
