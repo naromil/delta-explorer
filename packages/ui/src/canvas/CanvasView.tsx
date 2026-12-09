@@ -199,11 +199,11 @@ const MENU_KEY_INSET = 12
 
 export interface CanvasViewProps {
   canvas: Canvas
-  /** "Search all conversations…" in the history menu; left out where there is no search. */
+  /** "Search conversations…" at the top of the history menu; left out where there is no search. */
   onOpenSearch?: () => void
   /** Buttons after New and Export, such as the extension overlay's Open in tab and close. */
   toolbarExtras?: React.ReactNode
-  /** Items after "New canvas" in the history menu. */
+  /** Items after "New canvas" in the history menu, before search. */
   historyExtras?: ContextMenuItem[]
   /** Esc with nothing left to cancel. */
   onEscapeIdle?: () => void

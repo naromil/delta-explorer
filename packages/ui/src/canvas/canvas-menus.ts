@@ -4,8 +4,10 @@ import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
 import type { ContextMenuItem } from '../conversation/ContextMenu'
 import { formatRelativeTime } from '../lib/format'
 
-/** Chats and look-ups in the history menu; search reaches the rest. */
-const HISTORY_OTHERS_LIMIT = 8
+/** Other canvases in the history menu, newest first; search reaches the rest. */
+const HISTORY_CANVAS_LIMIT = 8
+/** Chats and look-ups in the history menu, after the canvases. */
+const HISTORY_OTHERS_LIMIT = 4
 
 /** Right-click menus, one list per thing on the plane. Each names the key that does the same. */
 
@@ -115,8 +117,10 @@ export function linkMenuItems(actions: {
 }
 
 /**
- * The title bar's history: a new canvas, the app's extras, the other canvases, the newest chats
- * and look-ups (opened through the host), search when there are more, and deleting this canvas.
+ * The title bar's history: a new canvas and the app's extras, search (always, on top), the newest
+ * other canvases and the newest chats and look-ups (opened through the host), each capped so the
+ * menu stays short, and deleting this canvas. Search reaches everything left out, canvases too;
+ * where there is no search, every canvas is listed.
  */
 export function historyMenuItems(
   sessions: ConversationMeta[],
@@ -131,26 +135,27 @@ export function historyMenuItems(
     deleteCanvas: () => void
   }
 ): ContextMenuItem[] {
-  const others = sessions.filter((item) => item.source !== 'canvas')
+  const newest = [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const canvases = newest.filter((item) => item.source === 'canvas' && item.id !== options.canvasId)
+  const others = newest.filter((item) => item.source !== 'canvas')
   const { openSearch } = options
   return [
     { label: 'New canvas', onSelect: options.newCanvas },
     ...options.extras,
-    ...sessions
-      .filter((item) => item.source === 'canvas' && item.id !== options.canvasId)
-      .map((item) => ({
-        label: item.title,
-        detail: formatRelativeTime(item.updatedAt),
-        onSelect: () => options.openCanvas(item.id)
-      })),
+    ...(openSearch
+      ? [{ label: 'Search conversations…', shortcut: 'Ctrl+K', onSelect: openSearch }]
+      : []),
+    // Without search nothing else reaches the other canvases, so they are all listed.
+    ...(openSearch ? canvases.slice(0, HISTORY_CANVAS_LIMIT) : canvases).map((item) => ({
+      label: item.title,
+      detail: formatRelativeTime(item.updatedAt),
+      onSelect: () => options.openCanvas(item.id)
+    })),
     ...others.slice(0, HISTORY_OTHERS_LIMIT).map((item) => ({
       label: item.title,
       detail: `${CONVERSATION_SOURCE_LABELS[item.source]} · ${formatRelativeTime(item.updatedAt)}`,
       onSelect: () => options.openConversation({ id: item.id, source: item.source })
     })),
-    ...(openSearch && others.length > HISTORY_OTHERS_LIMIT
-      ? [{ label: 'Search all conversations…', onSelect: openSearch }]
-      : []),
     ...(options.deletable ? [{ label: 'Delete this canvas', onSelect: options.deleteCanvas }] : [])
   ]
 }
