@@ -163,11 +163,46 @@ describe('findMaterials and countMaterial', () => {
 })
 
 describe('resolveMaterialsRoot', () => {
-  it('needs an existing directory', () => {
+  it('needs an existing directory or file', () => {
     expect(resolveMaterialsRoot('')).toBeNull()
     expect(resolveMaterialsRoot(join(base, 'missing'))).toBeNull()
-    expect(resolveMaterialsRoot(join(base, 'outside.md'))).toBeNull()
-    expect(resolveMaterialsRoot(root)).not.toBeNull()
+    expect(resolveMaterialsRoot(root)).toBe(root)
+    expect(resolveMaterialsRoot(join(base, 'outside.md'))).toEqual({
+      folder: base,
+      file: 'outside.md'
+    })
+  })
+})
+
+describe('a single dropped file (T73)', () => {
+  it('is all the tools see: its folder stays out of sight', async () => {
+    const only = resolveMaterialsRoot(join(root, 'README.md'))
+    if (!only) throw new Error('expected a root')
+    expect(listMaterials(only, '.')).toBe('README.md (27 B)')
+    expect(findMaterials(only, '*')).toBe('README.md (27 B)')
+    expect(await readMaterial(only, 'README.md')).toBe('Course overview\nSecond line')
+    expect(await readMaterial(only, './README.md')).toBe('Course overview\nSecond line')
+    expect(await grepMaterials(only, 'second')).toBe('README.md:2: Second line')
+    // Its neighbours, subfolders and anything above stay unreadable.
+    await expect(readMaterial(only, 'calculus/limits.md')).rejects.toThrow(/No such file/)
+    await expect(readMaterial(only, '.env')).rejects.toThrow(/No such file/)
+    await expect(readMaterial(only, '../outside.md')).rejects.toThrow(/not allowed/)
+    expect(() => listMaterials(only, 'calculus')).toThrow(/No such file/)
+    expect(await grepMaterials(only, 'delta')).toBe('(no matches)')
+  })
+
+  it('may be a hidden file, since the user dropped it on purpose', async () => {
+    const only = resolveMaterialsRoot(join(root, '.env'))
+    if (!only) throw new Error('expected a root')
+    expect(await readMaterial(only, '.env')).toBe('KEY=delta')
+    await expect(readMaterial(only, 'README.md')).rejects.toThrow(/No such file/)
+  })
+
+  it('gives the assistant the tools with that one file as the layout', () => {
+    settings.materialsDir = join(root, 'calculus', 'limits.md')
+    const extended = withMaterials({ tools: {}, instructions: 'rules', maxSteps: 10 }, 'yes')
+    expect(extended?.instructions).toContain('limits.md (')
+    expect(extended?.instructions).not.toContain('slides.pdf')
   })
 })
 

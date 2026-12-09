@@ -14,6 +14,7 @@ import {
 import type { ExpandRequest, HighlightRequest } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
+import { useMaterialsDrop } from '@delta/ui/lib/materials-drop'
 import Turn from './Turn'
 import type { GuidanceHandler } from '../../hooks/useChatStreaming'
 import { useUndoKeys } from '../../hooks/useUndoKeys'
@@ -108,8 +109,11 @@ function Conversation({
   const {
     notice: attachNotice,
     busy: attaching,
-    addFiles
+    addFiles,
+    showNotice: showAttachNotice
   } = useImageAttachments(attachments, onAttachmentsChange)
+  // Other files and folders dropped on the box become what the assistant reads (T73).
+  const materialsDrop = useMaterialsDrop(showAttachNotice)
   const [exporting, setExporting] = useState(false)
   const [exported, setExported] = useState(false)
   const [toolbarError, setToolbarError] = useState<string | null>(null)
@@ -283,7 +287,12 @@ function Conversation({
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>): void => {
     e.preventDefault()
-    void addFiles(Array.from(e.dataTransfer.files))
+    const files = Array.from(e.dataTransfer.files)
+    // Images still attach to the message; anything else (a PDF, notes, a folder) is materials.
+    const images = files.filter((f) => f.type.startsWith('image/'))
+    const others = files.filter((f) => !f.type.startsWith('image/'))
+    if (images.length > 0) void addFiles(images)
+    if (others.length > 0) materialsDrop.onDrop(e, others)
   }
 
   const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>): void => {

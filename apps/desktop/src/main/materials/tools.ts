@@ -25,7 +25,7 @@ import {
   readViewableMaterial,
   resolveMaterialsRoot
 } from './store'
-import type { ViewableMaterial } from './store'
+import type { MaterialsRoot, ViewableMaterial } from './store'
 
 /** Finding a passage takes a listing, a search and a read or two on top of the memory notes. */
 const MATERIALS_MAX_STEPS = 16
@@ -83,7 +83,7 @@ function attachedCount(toolImages: Map<string, ImageInput[]>): number {
 
 /** Shows pages of a PDF, or an image: text in the result, pictures through `toolImages`. */
 async function viewMaterial(
-  root: string,
+  root: MaterialsRoot,
   options: MaterialsToolOptions,
   toolCallId: string,
   path: string,
@@ -135,7 +135,7 @@ async function viewMaterial(
 }
 
 /** Read-only by construction: there is no tool here that writes, moves or deletes. */
-export function createMaterialsTools(root: string, options: MaterialsToolOptions): ToolSet {
+export function createMaterialsTools(root: MaterialsRoot, options: MaterialsToolOptions): ToolSet {
   return {
     materials_ls: tool({
       description: MATERIALS_TOOL_DESCRIPTIONS.ls,

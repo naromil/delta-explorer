@@ -1,6 +1,8 @@
 import { isAbsolute, join } from 'path'
 import { readFileSync, existsSync, mkdirSync } from 'fs'
 import { app, BrowserWindow, dialog, ipcMain, globalShortcut, nativeTheme } from 'electron'
+import { resolveMaterialsRoot } from './materials/store'
+import type { MaterialsDropResult } from '../shared/materials'
 import { registerGlobalShortcutPortal } from './services/global-shortcut'
 import { configureLocalShortcut, setHotkeyCaptureActive } from './services/local-shortcut'
 import { handleHotkeyPressed } from './lookup/lookup'
@@ -54,7 +56,10 @@ interface AppSettings {
    */
   beliefNotes: boolean
   theme: ThemeMode
-  /** The learning-materials folder the assistant may read; empty when none is chosen. */
+  /**
+   * The learning materials the assistant may read: a folder, or one file the user dropped (the
+   * name is older than drops); empty when none is chosen.
+   */
   materialsDir: string
 }
 
@@ -529,6 +534,24 @@ export function registerConfigIpcHandlers(): void {
         : { ok: false, error: 'Failed to save settings.' }
     }
   )
+
+  /*
+   * A file or folder dropped on the canvas or the chat box. The preload takes the path from the
+   * dropped `File` (`webUtils.getPathForFile`), so it names something the user dragged in; main
+   * only checks it still exists. Nothing is copied: the assistant reads it where it is.
+   */
+  ipcMain.handle('materials-drop', (_event, path: unknown): MaterialsDropResult => {
+    // eslint-disable-next-line no-control-regex
+    if (typeof path !== 'string' || !isAbsolute(path) || /[\x00-\x1f]/.test(path)) {
+      return { ok: false, error: 'Only a file or folder from this computer can be dropped.' }
+    }
+    const root = resolveMaterialsRoot(path)
+    if (!root) return { ok: false, error: 'That file or folder cannot be read.' }
+    const kind = typeof root === 'string' ? 'folder' : 'file'
+    return saveAppSettings({ ...loadAppSettings(), materialsDir: path })
+      ? { ok: true, path, kind }
+      : { ok: false, error: 'Failed to save settings.' }
+  })
 
   ipcMain.handle('materials-clear-folder', (): { ok: boolean } => ({
     ok: saveAppSettings({ ...loadAppSettings(), materialsDir: '' })

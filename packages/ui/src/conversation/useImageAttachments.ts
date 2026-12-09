@@ -14,6 +14,8 @@ export function useImageAttachments(
   notice: string | null
   busy: boolean
   addFiles: (files: File[]) => Promise<void>
+  /** Shows a line under the composer for a while, as an attachment problem does. */
+  showNotice: (message: string | null) => void
 } {
   const host = useUiHost()
   const [notice, setNotice] = useState<string | null>(null)
@@ -74,5 +76,5 @@ export function useImageAttachments(
     [host, onChange, showNotice]
   )
 
-  return { notice, busy, addFiles }
+  return { notice, busy, addFiles, showNotice }
 }

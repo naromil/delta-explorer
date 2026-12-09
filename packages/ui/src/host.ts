@@ -55,6 +55,9 @@ export interface StreamListener {
 
 export type ExportResult = { ok: true; path: string } | { ok: false; error: string }
 
+/** What a dropped file or folder became: `kind` says which it was. */
+export type MaterialsDrop = { ok: true; kind: 'file' | 'folder' } | { ok: false; error: string }
+
 export interface UiHost {
   listConversations: () => Promise<ConversationMeta[]>
   loadConversation: (id: string) => Promise<ConversationRecord | null>
@@ -82,6 +85,12 @@ export interface UiHost {
    * where a card beside it would land (`withSpawnDistances`). A host without them hears nothing.
    */
   canvasTools?: boolean
+  /**
+   * A file or folder dropped on the canvas or the chat box becomes what the assistant may read,
+   * where it is (no copy; it replaces the previous one). A host without local files (the
+   * extension) leaves it out, and drops do nothing there.
+   */
+  dropMaterials?: (file: File) => Promise<MaterialsDrop>
   send: (request: StreamRequest) => void
   expand: (request: StreamRequest) => void
   /** Stops a stream; it still ends with its terminal event, carrying the partial text. */

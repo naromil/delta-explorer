@@ -139,6 +139,7 @@ import { useBoardNotice } from './useBoardNotice'
 import { useCanvasKeyboard } from './useCanvasKeyboard'
 import { useEdgePan } from './useEdgePan'
 import { useUiHost } from '../host'
+import { useMaterialsDrop } from '../lib/materials-drop'
 
 import type {
   Canvas,
@@ -236,6 +237,8 @@ function CanvasBoard({
   /** A passage chosen with Link…, waiting for a click on the card that receives it. */
   const [linkingPassage, setLinkingPassage] = useState<{ from: string; quote: string } | null>(null)
   const { notice, showNotice, clearNotice } = useBoardNotice()
+  // A file or folder dragged in from the desktop becomes what the assistant reads (T73).
+  const materialsDrop = useMaterialsDrop(showNotice)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [noteDraft, setNoteDraft] = useState<{ key: number; rect: CanvasRect } | null>(null)
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
@@ -2545,6 +2548,8 @@ function CanvasBoard({
           }}
           onContextMenuCapture={rightDrag.onContextMenuCapture}
           onContextMenu={openPlaneMenu}
+          onDragOver={materialsDrop.onDragOver}
+          onDrop={materialsDrop.onDrop}
         >
           <div ref={worldRef} className={`canvas-world${animating ? ' is-animating' : ''}`}>
             {displayedFrames.map((frame) => (

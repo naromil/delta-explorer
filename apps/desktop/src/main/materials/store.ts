@@ -1,12 +1,12 @@
 import { readdirSync, realpathSync } from 'fs'
 import { open, readFile } from 'fs/promises'
 import type { Stats } from 'fs'
-import { join } from 'path'
+import { basename, dirname, join } from 'path'
 import { confinePath, lstatOrNull, type ConfinedPath } from '../services/confined-path'
 
 /* ---- Learning materials ----
- * A folder the user chose (notes, course files, books as text), which the assistant may
- * explore but never change. Paths come from a model, whose input can include untrusted
+ * A folder or one file the user chose (notes, course files, books as text), which the
+ * assistant may explore but never change. One file is shown as a folder that holds only it. Paths come from a model, whose input can include untrusted
  * text, so each one is confined to the folder; there is no write operation and no shell.
  * Hidden entries and symbolic links are invisible, and a file is text only if it reads as text.
  */
@@ -42,28 +42,50 @@ const SKIPPED_DIRECTORIES = new Set(['node_modules', '__pycache__'])
 export class MaterialsError extends Error {}
 
 /**
- * The folder as the tools may use it, or `null` when it is unset or gone. Resolved once, so a
- * chosen folder that is itself a link works while links inside it stay unfollowed.
+ * What the tools may read: a folder (its path), or one file the user dropped, which the tools see
+ * as a folder holding only that file. Nothing else in the file's own folder is visible.
  */
-export function resolveMaterialsRoot(configured: string): string | null {
+export type MaterialsRoot = string | { folder: string; file: string }
+
+/**
+ * The folder or file as the tools may use it, or `null` when it is unset or gone. Resolved once,
+ * so a chosen folder or file that is itself a link works while links inside it stay unfollowed.
+ */
+export function resolveMaterialsRoot(configured: string): MaterialsRoot | null {
   if (configured === '') return null
   try {
     const root = realpathSync(configured)
-    return lstatOrNull(root)?.isDirectory() ? root : null
+    const stats = lstatOrNull(root)
+    if (stats?.isDirectory()) return root
+    return stats?.isFile() ? { folder: dirname(root), file: basename(root) } : null
   } catch {
     return null
   }
 }
 
+function folderOf(root: MaterialsRoot): string {
+  return typeof root === 'string' ? root : root.folder
+}
+
+function onlyFileOf(root: MaterialsRoot): string | null {
+  return typeof root === 'string' ? null : root.file
+}
+
 /* ---- Paths ---- */
 
-function locate(root: string, input: string): ConfinedPath {
+function locate(root: MaterialsRoot, input: string): ConfinedPath {
+  const only = onlyFileOf(root)
   const located = confinePath(
-    root,
+    folderOf(root),
     input,
     'the materials folder',
     (message) => new MaterialsError(message)
   )
+  // A dropped file is the one thing visible beside the root, even when its name is hidden.
+  if (only !== null) {
+    if (located.relative === '' || located.relative === only) return located
+    throw new MaterialsError(`No such file or directory: ${located.relative}`)
+  }
   if (located.relative.split('/').some(isHiddenName)) {
     throw new MaterialsError(`No such file or directory: ${located.relative}`)
   }
@@ -113,6 +135,21 @@ function* walk(directory: ConfinedPath, depth: number): Generator<MaterialEntry>
   }
 }
 
+/** `walk`, except that the root of a single dropped file holds only that file. */
+function* walkRoot(
+  root: MaterialsRoot,
+  directory: ConfinedPath,
+  depth: number
+): Generator<MaterialEntry> {
+  const only = onlyFileOf(root)
+  if (only === null) {
+    yield* walk(directory, depth)
+    return
+  }
+  const absolute = join(directory.absolute, only)
+  if (lstatOrNull(absolute)?.isFile()) yield { relative: only, absolute, isDirectory: false }
+}
+
 function formatSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} kB`
@@ -123,7 +160,7 @@ function formatSize(bytes: number): string {
 
 /** `ls -R` to a depth: directories end in `/`, files show their size. */
 export function listMaterials(
-  root: string,
+  root: MaterialsRoot,
   path = '.',
   depth = DEFAULT_LIST_DEPTH,
   maxEntries = MAX_LISTED_ENTRIES
@@ -133,7 +170,7 @@ export function listMaterials(
   const levels = Math.min(Math.max(Math.trunc(depth) || DEFAULT_LIST_DEPTH, 1), MAX_LIST_DEPTH)
 
   const lines: string[] = []
-  for (const entry of walk(target, levels)) {
+  for (const entry of walkRoot(root, target, levels)) {
     if (lines.length === maxEntries) {
       lines.push(`… listing truncated at ${maxEntries} entries; list a subdirectory for the rest`)
       break
@@ -173,7 +210,7 @@ function viewableKind(
 }
 
 async function readTextLines(
-  root: string,
+  root: MaterialsRoot,
   path: string
 ): Promise<{ relative: string; lines: string[] }> {
   const target = locate(root, path)
@@ -202,7 +239,7 @@ async function readTextLines(
  * Reads a text file from `startLine` (1-based): at most `lineCount` lines and `MAX_READ_CHARS`.
  */
 export async function readMaterial(
-  root: string,
+  root: MaterialsRoot,
   path: string,
   startLine = 1,
   lineCount = Number.POSITIVE_INFINITY
@@ -229,7 +266,7 @@ export async function readMaterial(
 }
 
 /** `wc`: how much a text file holds, so the model can decide how to read it. */
-export async function countMaterial(root: string, path: string): Promise<string> {
+export async function countMaterial(root: MaterialsRoot, path: string): Promise<string> {
   const { relative, lines } = await readTextLines(root, path)
   const text = lines.join('\n')
   const words = text.split(/\s+/).filter((word) => word !== '').length
@@ -248,7 +285,7 @@ function globToRegExp(pattern: string): RegExp {
 }
 
 /** `find -iname`: entries below `path` whose name, or whose path when the glob has a `/`, matches. */
-export function findMaterials(root: string, pattern: string, path = '.'): string {
+export function findMaterials(root: MaterialsRoot, pattern: string, path = '.'): string {
   const glob = pattern.trim().replaceAll('\\', '/')
   if (glob === '') throw new MaterialsError('The pattern must not be empty.')
   if (glob.length > MAX_FIND_PATTERN_CHARS) throw new MaterialsError('The pattern is too long.')
@@ -258,7 +295,7 @@ export function findMaterials(root: string, pattern: string, path = '.'): string
   const byPath = glob.includes('/')
 
   const lines: string[] = []
-  for (const entry of walk(target, Number.POSITIVE_INFINITY)) {
+  for (const entry of walkRoot(root, target, Number.POSITIVE_INFINITY)) {
     const name = entry.relative.slice(entry.relative.lastIndexOf('/') + 1)
     if (!matcher.test(byPath ? entry.relative : name)) continue
     if (lines.length === MAX_FOUND_ENTRIES) {
@@ -281,7 +318,10 @@ export type ViewableMaterial = { relative: string; data: Buffer } & (
 )
 
 /** The bytes of a PDF or image, for the render window; nothing else is handed out raw. */
-export async function readViewableMaterial(root: string, path: string): Promise<ViewableMaterial> {
+export async function readViewableMaterial(
+  root: MaterialsRoot,
+  path: string
+): Promise<ViewableMaterial> {
   const target = locate(root, path)
   const stats = statOrThrow(target)
   if (!stats.isFile()) throw new MaterialsError(`Not a file: ${target.relative || '.'}`)
@@ -308,13 +348,17 @@ function clipLine(line: string): string {
  * Case-insensitive literal search: a model-written regex could hang the main process. Files are
  * read one at a time between awaits, and the scan has a budget, so a huge folder cannot stall it.
  */
-export async function grepMaterials(root: string, text: string, path = '.'): Promise<string> {
+export async function grepMaterials(
+  root: MaterialsRoot,
+  text: string,
+  path = '.'
+): Promise<string> {
   const needle = text.toLowerCase()
   if (needle.trim() === '') throw new MaterialsError('The search text must not be empty.')
   const target = locate(root, path)
   const stats = statOrThrow(target)
   const files: Iterable<MaterialEntry> = stats.isDirectory()
-    ? walk(target, Number.POSITIVE_INFINITY)
+    ? walkRoot(root, target, Number.POSITIVE_INFINITY)
     : [{ relative: target.relative, absolute: target.absolute, isDirectory: false }]
 
   // A file named by its path may be as large as the whole scan; a folder search skips large

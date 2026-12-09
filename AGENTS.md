@@ -122,6 +122,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-choose-folder` / `-clear-folder` | Renderer → Main | Pick the learning-materials folder in the system dialog (main stores it) / forget it |
+| `materials-drop` | Renderer → Main | A file or folder dropped on the canvas or the chat box becomes the materials (path from the preload's `webUtils.getPathForFile`, no copy) |
 | `materials-render` / `-render-ready` / `-render-result` | Main ↔ render window | A PDF or image to draw, the hidden window's ready handshake, and its pages (JPEG + text) |
 | `kb-analyze` / `kb-reanalyze` | Renderer → Main | Manual curator passes over unfed conversations / the last N |
 | `kb-get-status` / `kb-status` | Renderer ↔ Main | Automatic learning status: invoke a snapshot; main pushes every change |
@@ -311,7 +312,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Change chat auto-scroll                  | `ui/lib/stick-to-bottom.ts`                                                                                                                                                                     |
 | Renderer chat UI                         | `App.tsx`, `Conversation.tsx`, `Turn.tsx`, `ConversationSearch.tsx`                                                                                                                             |
 | Agent memory tools / document base       | `memory/store.ts` (ops + confinement), `memory/tools.ts` (tool set), `shared/prompts.ts` (rules)                                                                                                |
-| Learning materials tools / folder        | `materials/store.ts` (ops + limits), `materials/tools.ts`, `shared/prompts.ts` (`buildMaterialsPrompt`), `MaterialsFolder.tsx`                                                                  |
+| Learning materials tools / folder        | `materials/store.ts` (ops + limits), `materials/tools.ts`, `shared/prompts.ts` (`buildMaterialsPrompt`), `MaterialsFolder.tsx`, drops: `ui/lib/materials-drop.ts`                               |
 | How PDFs and images reach the model      | `materials/render.ts` + renderer `materials-render.ts` (drawing), `provider.ts` (`withToolImages`)                                                                                              |
 | What the curator saves                   | `shared/prompts.ts` (`KB_MEMORY_SYSTEM_PROMPT`), `kb/run.ts` (`updateMemories`)                                                                                                                 |
 | What the window shows during tool calls  | `main/tool-activity.ts` (labels), `ui/lib/tool-activity.ts` (state + context), `ToolActivityLine.tsx`                                                                                           |
@@ -489,10 +490,19 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     `MemoryIndicator` shows a transient pill. It is not on a turn because curator writes happen with
     no reply on screen.
 - **The assistant can explore a learning-materials folder, read-only.** `settings.json → materialsDir`
-  is a folder the user picks in Settings → General. `withMaterials` (chat, look-up and expand; never the
-  curator) adds the `materials_*` tools to the memory agent, appends `buildMaterialsPrompt` with the
-  folder's top two levels, and raises `maxSteps` to 16. They travel as the same `AgentTools`, so every
-  provider gets them, Claude Code over the same MCP server.
+  is a folder the user picks in Settings → General, or a file or folder they drag onto the canvas
+  or the chat box (T73; the name predates drops).
+  - **Drops.** `useMaterialsDrop` (`@delta/ui/lib/materials-drop`) takes a drag that carries
+    files, one at a time, and calls the optional `UiHost.dropMaterials`; the extension has none, so
+    drops do nothing there. The chat box still attaches images and hands anything else over. The
+    preload's `dropMaterials(file)` takes the path from the dropped `File` with
+    `webUtils.getPathForFile`, never from a string the page passes (a made-up `File` has no path and
+    is refused), and `materials-drop` stores it if it is still there. Nothing is copied; a new drop
+    replaces the last. A dropped **file** is a `MaterialsRoot` of `{ folder, file }`: the tools see a
+    folder holding only that file (even a hidden one), and nothing else in its folder. `withMaterials` (chat, look-up and expand; never the
+    curator) adds the `materials_*` tools to the memory agent, appends `buildMaterialsPrompt` with the
+    folder's top two levels, and raises `maxSteps` to 16. They travel as the same `AgentTools`, so every
+    provider gets them, Claude Code over the same MCP server.
   - **Shell-like, not a shell.** `materials_ls`, `_find` (name glob), `_cat` (`start_line`/`line_count`),
     `_wc`, `_grep` and `_view` are each implemented in JS, like the memory tools and for the same reason:
     the model reads untrusted screen and file text, so there is no command execution and no write tool.

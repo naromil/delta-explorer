@@ -12,6 +12,7 @@ import type { MemoryFile } from '../main/memory/store'
 import type { ModelCatalogState } from '../shared/model-catalog'
 import type { ConnectionTestResult, DiscoveredModels } from '../main/services/model-discovery'
 import type { MaterialsRenderJob, MaterialsRenderResult } from '../shared/materials-render'
+import type { MaterialsDropResult } from '../shared/materials'
 
 declare global {
   interface Window {
@@ -49,6 +50,8 @@ declare global {
         { ok: true; path: string } | { ok: false; error: string }
       >
       clearMaterialsFolder: () => Promise<{ ok: boolean }>
+      /** A dropped file or folder becomes what the assistant may read (no copy); main stores it. */
+      dropMaterials: (file: File) => Promise<MaterialsDropResult>
       getHotkeyStatus: () => Promise<{ accelerator: string; mode: 'global' | 'local' }>
       setHotkeyCaptureActive: (active: boolean) => void
 

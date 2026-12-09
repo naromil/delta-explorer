@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron'
+import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type {
   ConversationState,
   ConversationRecord,
@@ -12,6 +12,7 @@ import type { MemoryFile } from '../main/memory/store'
 import type { ModelCatalogState } from '../shared/model-catalog'
 import type { ConnectionTestResult, DiscoveredModels } from '../main/services/model-discovery'
 import type { MaterialsRenderJob, MaterialsRenderResult } from '../shared/materials-render'
+import type { MaterialsDropResult } from '../shared/materials'
 
 const api = {
   loadModelConfig: (): Promise<unknown> => ipcRenderer.invoke('load-model-config'),
@@ -47,6 +48,25 @@ const api = {
     ipcRenderer.invoke('materials-choose-folder'),
   clearMaterialsFolder: (): Promise<{ ok: boolean }> =>
     ipcRenderer.invoke('materials-clear-folder'),
+  /*
+   * The path comes from the dropped `File` itself, never from a string the page passes, so only
+   * something the user dragged in from disk can become the materials (a made-up `File` has none).
+   */
+  dropMaterials: (file: File): Promise<MaterialsDropResult> => {
+    let path = ''
+    try {
+      path = webUtils.getPathForFile(file)
+    } catch {
+      path = ''
+    }
+    if (path === '') {
+      return Promise.resolve({
+        ok: false,
+        error: 'Only a file or folder from this computer can be dropped.'
+      })
+    }
+    return ipcRenderer.invoke('materials-drop', path)
+  },
   getHotkeyStatus: (): Promise<{ accelerator: string; mode: 'global' | 'local' }> =>
     ipcRenderer.invoke('hotkey-status'),
   setHotkeyCaptureActive: (active: boolean) => ipcRenderer.send('hotkey-capture-active', active),

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 
 /**
- * The learning-materials folder. It is not part of the autosaved settings: the main process
- * stores what the system dialog returns, so this only shows the choice and asks for a change.
+ * The learning materials: a folder, or a file or folder dropped on the canvas or the chat box.
+ * Not part of the autosaved settings: the main process stores what the system dialog or a drop
+ * gives it, so this only shows the choice and asks for a change.
  */
 function MaterialsFolder(): React.JSX.Element {
   const [folder, setFolder] = useState('')
@@ -43,10 +44,10 @@ function MaterialsFolder(): React.JSX.Element {
 
   return (
     <div className="settings-section">
-      <label className="settings-label">Learning materials folder</label>
+      <label className="settings-label">Learning materials</label>
       <div className="settings-inline">
         <span className="settings-path" title={folder || undefined}>
-          {folder || 'No folder chosen'}
+          {folder || 'Nothing chosen'}
         </span>
         <button type="button" className="btn" onClick={() => void choose()}>
           {folder ? 'Change…' : 'Choose…'}
@@ -59,11 +60,12 @@ function MaterialsFolder(): React.JSX.Element {
       </div>
       {error && <p className="settings-hint settings-hint--notice">{error}</p>}
       <p className="settings-hint">
-        The assistant can list, search and read the files in this folder to answer from your own
-        materials: text files (notes, code) as text, and PDFs and images by looking at the pages,
-        which needs a model that reads images; other models get only a PDF&apos;s text. It can never
-        change the folder and reads nothing outside it. Hidden files are skipped. Requires a model
-        that supports tool calling.
+        Drag a file or a folder onto the canvas or the chat box, or choose a folder here. Nothing is
+        copied, and a new one replaces the last. The assistant can list, search and read the files
+        in it to answer from your own materials: text files (notes, code) as text, and PDFs and
+        images by looking at the pages, which needs a model that reads images; other models get only
+        a PDF&apos;s text. It can never change them and reads nothing else. Hidden files are
+        skipped. Requires a model that supports tool calling.
       </p>
     </div>
   )

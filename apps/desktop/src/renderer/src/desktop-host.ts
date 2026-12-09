@@ -17,6 +17,7 @@ export const desktopHost: UiHost = {
   guidance: (messages) => window.api.chatGuidance(messages),
   beliefFeedback: (feedback) => window.api.beliefFeedback(feedback),
   canvasTools: true,
+  dropMaterials: (file) => window.api.dropMaterials(file),
   send: (request) => window.api.chatSend(request),
   expand: (request) => window.api.chatExpand(request),
   cancel: (requestId) => window.api.chatCancel(requestId),
