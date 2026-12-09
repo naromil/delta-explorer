@@ -3,6 +3,8 @@ import { attachmentImages } from './attachments'
 import type { CanvasLayout } from './canvas'
 import { normalizeCanvasLayout } from './canvas'
 import type { ProviderMessage } from './messages'
+import type { MaterialRef } from './materials'
+import { soundMaterials } from './materials'
 import {
   CONVERSATION_TITLE_SOURCE_LIMIT,
   CONVERSATION_TITLE_SYSTEM_PROMPT,
@@ -50,6 +52,8 @@ export interface ConversationContent {
 /** The chat hook's live state: a line of turns, with a look-up's screen text when it has one. */
 export interface ConversationState extends ConversationContent {
   context?: string
+  /** Files and folders dropped on this chat, which the assistant may read (T77). */
+  materials?: MaterialRef[]
 }
 
 interface ConversationBase {
@@ -59,6 +63,11 @@ interface ConversationBase {
   updatedAt: string
   state: ConversationContent
   kbFed: boolean
+  /**
+   * Files and folders dropped on this conversation, which the assistant may read while it
+   * answers here (T77); absent when there are none. Only chats and canvases take drops.
+   */
+  materials?: MaterialRef[]
 }
 
 export interface ChatRecord extends ConversationBase {
@@ -92,6 +101,7 @@ type StoredRecord = Omit<ConversationBase, 'state'> & {
   state: ConversationContent & { context?: string; canvas?: CanvasLayout }
   lookup?: { context?: string }
   canvas?: CanvasLayout
+  materials?: unknown
 }
 
 export interface ConversationMeta {
@@ -164,7 +174,15 @@ export function migrateConversationRecord(record: ConversationRecord): Conversat
   const turns = soundTurnMarks(
     soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[]))
   )
-  const base = { id, title, createdAt, updatedAt, kbFed }
+  const materials = soundMaterials(stored.materials)
+  const base = {
+    id,
+    title,
+    createdAt,
+    updatedAt,
+    kbFed,
+    ...(materials.length > 0 && stored.source !== 'lookup' ? { materials } : {})
+  }
   if (stored.source === 'canvas') {
     const canvas = stored.canvas ?? stored.state.canvas ?? normalizeCanvasLayout(undefined, turns)
     return { ...base, source: 'canvas', state: { turns }, canvas }
@@ -184,7 +202,8 @@ export function migrateConversationRecord(record: ConversationRecord): Conversat
 export function linearStateOf(record: LinearRecord): ConversationState {
   return {
     context: record.source === 'lookup' ? record.lookup.context : '',
-    turns: record.state.turns
+    turns: record.state.turns,
+    ...(record.materials ? { materials: record.materials } : {})
   }
 }
 
@@ -195,9 +214,10 @@ export function linearRecordOf(
 ): LinearRecord {
   const { id, title, createdAt, updatedAt, kbFed } = meta
   const base = { id, title, createdAt, updatedAt, kbFed, state: { turns: state.turns } }
+  const materials = soundMaterials(state.materials)
   return meta.source === 'lookup'
     ? { ...base, source: 'lookup', lookup: { context: state.context ?? '' } }
-    : { ...base, source: 'chat' }
+    : { ...base, source: 'chat', ...(materials.length > 0 ? { materials } : {}) }
 }
 
 /**

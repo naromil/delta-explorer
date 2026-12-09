@@ -49,8 +49,8 @@ the full chat.
 - **It learns how you learn.** A background pass turns your conversations into private markdown
   notes about what you know and how you like to be taught, and every answer reads them. You can
   browse and edit the notes in the Knowledge view.
-- **Your own materials.** Point it at a folder of notes, slides or PDFs, and answers read from it
-  (read-only) and cite the file and page.
+- **Your own materials.** Drag notes, slides or PDFs onto a canvas or the chat box, and that
+  conversation reads them (read-only) and cites the file and page.
 - **Any model.** OpenAI, Anthropic, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together, Ollama,
   LM Studio, any OpenAI-compatible endpoint, or your Claude Code login.
 - **Private by default.** Conversations and notes live on your disk, API keys are encrypted with

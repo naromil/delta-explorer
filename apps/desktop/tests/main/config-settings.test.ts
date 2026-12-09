@@ -40,17 +40,12 @@ const DEFAULTS = {
   kbAutoMaintain: true,
   guidanceMarks: true,
   beliefNotes: false,
-  theme: 'dark',
-  materialsDir: ''
+  theme: 'dark'
 }
 
 describe('normalizeAppSettings', () => {
-  it('keeps only an absolute materials folder', () => {
-    expect(normalizeAppSettings({ materialsDir: '/home/me/notes' }).materialsDir).toBe(
-      '/home/me/notes'
-    )
-    expect(normalizeAppSettings({ materialsDir: 'notes' }).materialsDir).toBe('')
-    expect(normalizeAppSettings({ materialsDir: 7 }).materialsDir).toBe('')
+  it('drops the old app-wide materials folder: drops belong to a conversation now (T77)', () => {
+    expect(normalizeAppSettings({ materialsDir: '/home/me/notes' })).toEqual(DEFAULTS)
   })
 
   it('falls back to defaults for a non-object payload', () => {
@@ -115,8 +110,7 @@ describe('mergeAppSettings', () => {
     kbAutoMaintain: false,
     guidanceMarks: false,
     beliefNotes: true,
-    theme: 'dark',
-    materialsDir: ''
+    theme: 'dark'
   }
 
   it('changes only the fields in the patch', () => {

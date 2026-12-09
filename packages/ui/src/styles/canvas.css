@@ -2409,3 +2409,12 @@
     background: var(--accent-ring);
   }
 }
+
+/* The canvas's dropped files (T77) sit in the bottom stack on a bar of their own. */
+.canvas-materials {
+  padding: 4px 6px 4px 10px;
+  background: var(--surface-3);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+  animation: canvas-hint-in 240ms var(--canvas-ease-out) both;
+}

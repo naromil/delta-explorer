@@ -454,6 +454,14 @@ body {
   align-items: center;
 }
 
+/* Files and folders dropped on this chat (T77), lined up with the box below. */
+.composer-materials {
+  max-width: var(--content-width);
+  width: 100%;
+  margin-bottom: 8px;
+  padding: 0 8px;
+}
+
 .composer-box {
   display: flex;
   align-items: flex-end;

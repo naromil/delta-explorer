@@ -59,6 +59,8 @@ import {
   toggleHighlightInTurns,
   updateExpansion
 } from '@delta/core/rich-text'
+import type { MaterialRef } from '@delta/core/materials'
+import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
 import { guidanceAnchor, guidanceTarget } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
@@ -190,7 +192,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         source: 'canvas',
         kbFed: current.kbFed,
         state: { turns: finalizeTurns(turns) },
-        canvas: layout
+        canvas: layout,
+        ...(current.materials.length > 0 ? { materials: current.materials } : {})
       })
       .then(() => {
         if (firstSave) void refreshSessions()
@@ -205,6 +208,25 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       saveTimerRef.current = window.setTimeout(() => void flushSave(), SAVE_DELAY_MS)
     },
     [flushSave, updateMeta]
+  )
+
+  /* ---- Dropped materials (T77) ---- */
+
+  // Not undoable content: a chip's × is its own way back, and answers already given stay.
+  const addMaterials = useCallback(
+    (items: readonly MaterialRef[]): void => {
+      updateMeta({ materials: withMaterials(metaRef.current.materials, items) })
+      requestSave(false)
+    },
+    [requestSave, updateMeta]
+  )
+
+  const removeMaterial = useCallback(
+    (id: string): void => {
+      updateMeta({ materials: withoutMaterial(metaRef.current.materials, id) })
+      requestSave(false)
+    },
+    [requestSave, updateMeta]
   )
 
   /* ---- Undo and redo ---- */
@@ -352,7 +374,13 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       syncStreaming()
       if (messages) {
         // A card the model added may still draw, but does not branch further on its own.
-        host.send({ messages, requestId, role: 'chat', canvas: { explore: !card.spawned } })
+        host.send({
+          messages,
+          requestId,
+          role: 'chat',
+          canvas: { explore: !card.spawned },
+          materials: materialIds(metaRef.current.materials)
+        })
       } else {
         askElsewhere(requestId, { kind: 'send', cardId: card.id })
       }
@@ -389,8 +417,14 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
     ): void => {
       const requestId = generateRequestId()
       requestsRef.current.set(requestId, { kind: 'expand', expansionId })
-      if (messages) host.expand({ messages, requestId, role: 'chat' })
-      else askElsewhere(requestId, asked)
+      if (messages) {
+        host.expand({
+          messages,
+          requestId,
+          role: 'chat',
+          materials: materialIds(metaRef.current.materials)
+        })
+      } else askElsewhere(requestId, asked)
     },
     [askElsewhere, host]
   )
@@ -1076,7 +1110,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
             createdAt: record.createdAt,
             updatedAt: record.updatedAt,
             kbFed: record.kbFed,
-            persisted: true
+            persisted: true,
+            materials: soundMaterials(record.materials)
           }
         )
         setLoaded(true)
@@ -1306,6 +1341,9 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
     startedPageId,
     opening,
     webChat: doc.layout.webChat,
+    materials: meta.materials,
+    addMaterials,
+    removeMaterial,
     ensureLoaded,
     refreshSessions,
     newCanvas,

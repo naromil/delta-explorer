@@ -14,6 +14,7 @@ import type {
   CanvasViewport,
   CanvasWebChat
 } from '@delta/core/canvas'
+import type { MaterialRef } from '@delta/core/materials'
 import { DEFAULT_VIEWPORT } from '@delta/core/canvas'
 import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
 import type { CanvasSnapshot } from '@delta/core/canvas-history'
@@ -44,6 +45,8 @@ export interface CanvasMeta {
   kbFed: boolean
   /** A record exists on disk, so an emptied canvas must be removed from there. */
   persisted: boolean
+  /** Files and folders dropped on this canvas, which its answers may read (T77). */
+  materials: MaterialRef[]
 }
 
 export type PendingRequest =
@@ -155,7 +158,8 @@ export function newMeta(): CanvasMeta {
     createdAt: now,
     updatedAt: now,
     kbFed: false,
-    persisted: false
+    persisted: false,
+    materials: []
   }
 }
 
@@ -195,6 +199,12 @@ export interface CanvasState {
   opening: CanvasOpening | null
   /** The web chat this canvas mirrors, if any (the extension's). */
   webChat: CanvasWebChat | undefined
+  /** Files and folders dropped on this canvas, oldest first: its answers may read them (T77). */
+  materials: MaterialRef[]
+  /** Adds dropped items to this canvas (an item dropped again moves to the end). */
+  addMaterials: (items: readonly MaterialRef[]) => void
+  /** Takes one dropped item off this canvas; answers no longer read it. */
+  removeMaterial: (id: string) => void
   ensureLoaded: () => void
   refreshSessions: () => Promise<ConversationMeta[]>
   newCanvas: () => void

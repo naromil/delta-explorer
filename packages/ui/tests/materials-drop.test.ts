@@ -1,22 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { carriesFiles, materialsDropNotice } from '../src/lib/materials-drop'
+import { carriesFiles, dropFailureNotice } from '../src/lib/materials-drop'
 
-describe('materials drop (T73)', () => {
+describe('materials drop (T73, T77)', () => {
   it('takes only drags that carry files', () => {
     expect(carriesFiles(['Files'])).toBe(true)
     expect(carriesFiles(['text/plain', 'text/html'])).toBe(false)
     expect(carriesFiles([])).toBe(false)
   })
 
-  it('says what the assistant can read now, or why not', () => {
-    expect(materialsDropNotice('notes', { ok: true, kind: 'folder' })).toBe(
-      'The assistant can read the folder notes now.'
+  it('says nothing when all was kept, and why not otherwise', () => {
+    expect(dropFailureNotice([], 2)).toBeNull()
+    expect(dropFailureNotice(['That file or folder cannot be read.'], 0)).toBe(
+      'That file or folder cannot be read.'
     )
-    expect(materialsDropNotice('ch3.pdf', { ok: true, kind: 'file' })).toBe(
-      'The assistant can read ch3.pdf now. Ask about it.'
+    expect(dropFailureNotice(['That file or folder cannot be read.'], 2)).toBe(
+      '1 of 3 could not be read: That file or folder cannot be read.'
     )
-    expect(
-      materialsDropNotice('x', { ok: false, error: 'That file or folder cannot be read.' })
-    ).toBe('That file or folder cannot be read.')
   })
 })

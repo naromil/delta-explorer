@@ -1,14 +1,30 @@
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import {
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { settings } = vi.hoisted(() => ({ settings: { materialsDir: '' } }))
+const { granted } = vi.hoisted(() => ({
+  granted: new Map<string, { name: string; path: string }>()
+}))
 
 vi.mock('../../src/main/config', () => ({
-  loadAppSettings: () => settings,
+  loadAppSettings: () => ({}),
   resolveRole: () => ({ connection: { providerType: 'openai', apiKey: 'k' }, model: 'm' }),
   RoleUnassignedError: class RoleUnassignedError extends Error {}
+}))
+// Grants live in the app's config folder; the tools only ever see what `resolve` returns.
+vi.mock('../../src/main/materials/grants', () => ({
+  materialsGrants: () => ({
+    resolve: (ids: string[]) => ids.flatMap((id) => (granted.has(id) ? [granted.get(id)] : []))
+  })
 }))
 // The real renderer is a hidden Electron window; the tools take a stand-in.
 vi.mock('../../src/main/materials/render', () => ({ renderMaterial: vi.fn() }))
@@ -22,6 +38,7 @@ import {
   readMaterial,
   resolveMaterialsRoot
 } from '../../src/main/materials/store'
+import type { MaterialsRoot } from '../../src/main/materials/store'
 import { createMaterialsTools, withMaterials } from '../../src/main/materials/tools'
 import type { MaterialRenderer } from '../../src/main/materials/tools'
 import { callProvider, withToolImages } from '../../src/main/provider'
@@ -31,6 +48,19 @@ import type { ImageInput } from '@delta/core/messages'
 
 let base: string
 let root: string
+
+/**
+ * Every visible file and folder of the fixture dropped as its own item, so its top-level names
+ * are the tools' top-level entries. Links are left out: a drop gives a real file or folder.
+ */
+function all(): MaterialsRoot {
+  const items = readdirSync(root)
+    .filter((name) => !name.startsWith('.') && !lstatSync(join(root, name)).isSymbolicLink())
+    .map((name) => ({ name, path: join(root, name) }))
+  const resolved = resolveMaterialsRoot(items)
+  if (!resolved) throw new Error('expected materials')
+  return resolved
+}
 
 function run(
   tools: ReturnType<typeof createMaterialsTools>,
@@ -56,7 +86,7 @@ beforeEach(() => {
   writeFileSync(join(root, '.git', 'config'), 'delta secret')
   writeFileSync(join(root, '.env'), 'KEY=delta')
   writeFileSync(join(base, 'outside.md'), 'delta outside')
-  settings.materialsDir = root
+  granted.clear()
 })
 
 afterEach(() => {
@@ -65,39 +95,39 @@ afterEach(() => {
 
 describe('listMaterials', () => {
   it('lists to a depth, with sizes, and marks what it did not open', () => {
-    const listing = listMaterials(root, '.', 2)
+    const listing = listMaterials(all(), '.', 2)
     expect(listing).toContain('README.md (27 B)')
     expect(listing).toContain('calculus/limits.md')
     expect(listing).toContain('calculus/week-1/ …')
     expect(listing).not.toContain('proof.txt')
-    expect(listMaterials(root, '.', 8)).toContain('calculus/week-1/deep/proof.txt')
+    expect(listMaterials(all(), '.', 8)).toContain('calculus/week-1/deep/proof.txt')
   })
 
   it('hides dotfiles and truncates a long listing', () => {
-    expect(listMaterials(root, '.', 8)).not.toMatch(/\.git|\.env/)
-    expect(listMaterials(root, '.', 8, 2).split('\n')).toHaveLength(3)
+    expect(listMaterials(all(), '.', 8)).not.toMatch(/\.git|\.env/)
+    expect(listMaterials(all(), '.', 8, 2).split('\n')).toHaveLength(3)
   })
 })
 
 describe('readMaterial', () => {
   it('reads a text file and refuses a binary one', async () => {
-    expect(await readMaterial(root, 'calculus/limits.md')).toBe(
+    expect(await readMaterial(all(), 'calculus/limits.md')).toBe(
       'A limit is a value.\nEpsilon-Delta definition'
     )
-    await expect(readMaterial(root, 'calculus/slides.pdf')).rejects.toThrow(/materials_view/)
+    await expect(readMaterial(all(), 'calculus/slides.pdf')).rejects.toThrow(/materials_view/)
     writeFileSync(join(root, 'blob.bin'), Buffer.from([1, 0, 2]))
-    await expect(readMaterial(root, 'blob.bin')).rejects.toThrow(/not a text file/)
+    await expect(readMaterial(all(), 'blob.bin')).rejects.toThrow(/not a text file/)
   })
 
   it('pages a long file by line', async () => {
     const line = 'x'.repeat(999)
     writeFileSync(join(root, 'long.txt'), Array.from({ length: 60 }, () => line).join('\n'))
-    const first = await readMaterial(root, 'long.txt')
+    const first = await readMaterial(all(), 'long.txt')
     expect(first.length).toBeLessThan(MAX_READ_CHARS + 200)
     expect(first).toMatch(/… lines 1-24 of 60; continue with start_line 25$/)
-    expect(await readMaterial(root, 'long.txt', 49)).toMatch(/… lines 49-60 of 60$/)
-    await expect(readMaterial(root, 'long.txt', 61)).rejects.toThrow(/only 60 lines/)
-    expect(await readMaterial(root, 'long.txt', 3, 2)).toMatch(
+    expect(await readMaterial(all(), 'long.txt', 49)).toMatch(/… lines 49-60 of 60$/)
+    await expect(readMaterial(all(), 'long.txt', 61)).rejects.toThrow(/only 60 lines/)
+    expect(await readMaterial(all(), 'long.txt', 3, 2)).toMatch(
       /… lines 3-4 of 60; continue with start_line 5$/
     )
   })
@@ -105,40 +135,46 @@ describe('readMaterial', () => {
   it('never leaves the folder', async () => {
     symlinkSync(join(base, 'outside.md'), join(root, 'link.md'))
     symlinkSync(base, join(root, 'up'))
-    for (const path of ['../outside.md', join(base, 'outside.md'), 'link.md', 'up/outside.md']) {
-      await expect(readMaterial(root, path)).rejects.toThrow(/Invalid path/)
+    for (const path of ['../outside.md', join(base, 'outside.md')]) {
+      await expect(readMaterial(all(), path)).rejects.toThrow(/Invalid path/)
     }
-    await expect(readMaterial(root, '.git/config')).rejects.toThrow(/No such file/)
-    await expect(readMaterial(root, '.env')).rejects.toThrow(/No such file/)
-    expect(listMaterials(root, '.', 8)).not.toMatch(/link\.md|up\//)
+    // Links beside the drops were never dropped; links inside a dropped folder are refused.
+    for (const path of ['link.md', 'up/outside.md']) {
+      await expect(readMaterial(all(), path)).rejects.toThrow(/No such file/)
+    }
+    symlinkSync(join(base, 'outside.md'), join(root, 'calculus', 'link.md'))
+    await expect(readMaterial(all(), 'calculus/link.md')).rejects.toThrow(/Invalid path/)
+    await expect(readMaterial(all(), '.git/config')).rejects.toThrow(/No such file/)
+    await expect(readMaterial(all(), '.env')).rejects.toThrow(/No such file/)
+    expect(listMaterials(all(), '.', 8)).not.toMatch(/link\.md|up\//)
   })
 })
 
 describe('grepMaterials', () => {
   it('finds literal text case-insensitively, skipping hidden and binary files', async () => {
     symlinkSync(join(base, 'outside.md'), join(root, 'link.md'))
-    expect((await grepMaterials(root, 'DELTA')).split('\n')).toEqual([
+    expect((await grepMaterials(all(), 'DELTA')).split('\n')).toEqual([
       'calculus/limits.md:2: Epsilon-Delta definition',
       'calculus/week-1/deep/proof.txt:1: delta proof'
     ])
-    expect(await grepMaterials(root, 'delta', 'calculus/limits.md')).toBe(
+    expect(await grepMaterials(all(), 'delta', 'calculus/limits.md')).toBe(
       'calculus/limits.md:2: Epsilon-Delta definition'
     )
-    expect(await grepMaterials(root, 'nothing here')).toBe('(no matches)')
-    await expect(grepMaterials(root, ' ')).rejects.toThrow(/must not be empty/)
+    expect(await grepMaterials(all(), 'nothing here')).toBe('(no matches)')
+    await expect(grepMaterials(all(), ' ')).rejects.toThrow(/must not be empty/)
   })
 
   it('searches a large text file named by path, and names the ones a folder search skips', async () => {
     // A whole book as text is larger than a folder search reads per file.
     const book = `${'filler line of the book\n'.repeat(120_000)}the Bolzano theorem\n`
     writeFileSync(join(root, 'calculus', 'book.txt'), book)
-    expect(await grepMaterials(root, 'bolzano', 'calculus/book.txt')).toBe(
+    expect(await grepMaterials(all(), 'bolzano', 'calculus/book.txt')).toBe(
       'calculus/book.txt:120001: the Bolzano theorem'
     )
-    expect(await grepMaterials(root, 'bolzano')).toBe(
+    expect(await grepMaterials(all(), 'bolzano')).toBe(
       '(no matches)\n… skipped calculus/book.txt (2.7 MB): too large for a folder search; search it by its path'
     )
-    expect(await grepMaterials(root, 'delta', 'calculus')).toContain(
+    expect(await grepMaterials(all(), 'delta', 'calculus')).toContain(
       '… skipped calculus/book.txt (2.7 MB)'
     )
   })
@@ -146,71 +182,91 @@ describe('grepMaterials', () => {
 
 describe('findMaterials and countMaterial', () => {
   it('matches names by glob, and paths when the glob has a slash', () => {
-    expect(findMaterials(root, '*.PDF')).toBe('calculus/slides.pdf (7 B)')
-    expect(findMaterials(root, 'week-?')).toBe('calculus/week-1/')
-    expect(findMaterials(root, 'calculus/**/*.txt')).toBe('calculus/week-1/deep/proof.txt (11 B)')
-    expect(findMaterials(root, 'calculus/*.txt')).toBe('(no matches)')
-    expect(findMaterials(root, '*config*')).toBe('(no matches)')
-    expect(findMaterials(root, '(a+)+$')).toBe('(no matches)')
-    expect(() => findMaterials(root, '*', '../')).toThrow(/Invalid path/)
+    expect(findMaterials(all(), '*.PDF')).toBe('calculus/slides.pdf (7 B)')
+    expect(findMaterials(all(), 'week-?')).toBe('calculus/week-1/')
+    expect(findMaterials(all(), 'calculus/**/*.txt')).toBe('calculus/week-1/deep/proof.txt (11 B)')
+    expect(findMaterials(all(), 'calculus/*.txt')).toBe('(no matches)')
+    expect(findMaterials(all(), '*config*')).toBe('(no matches)')
+    expect(findMaterials(all(), '(a+)+$')).toBe('(no matches)')
+    expect(() => findMaterials(all(), '*', '../')).toThrow(/Invalid path/)
   })
 
   it('counts a text file', async () => {
-    expect(await countMaterial(root, 'README.md')).toBe(
+    expect(await countMaterial(all(), 'README.md')).toBe(
       'README.md: 2 lines, 4 words, 27 characters'
     )
   })
 })
 
 describe('resolveMaterialsRoot', () => {
-  it('needs an existing directory or file', () => {
-    expect(resolveMaterialsRoot('')).toBeNull()
-    expect(resolveMaterialsRoot(join(base, 'missing'))).toBeNull()
-    expect(resolveMaterialsRoot(root)).toBe(root)
-    expect(resolveMaterialsRoot(join(base, 'outside.md'))).toEqual({
-      folder: base,
-      file: 'outside.md'
-    })
+  it('keeps the items still there, each under a name of its own', () => {
+    expect(resolveMaterialsRoot([])).toBeNull()
+    expect(resolveMaterialsRoot([{ name: 'gone', path: join(base, 'missing') }])).toBeNull()
+    mkdirSync(join(base, 'other', 'calculus'), { recursive: true })
+    const resolved = resolveMaterialsRoot([
+      { name: 'calculus', path: join(root, 'calculus') },
+      { name: 'gone', path: join(base, 'missing') },
+      { name: 'Calculus', path: join(base, 'other', 'calculus') },
+      { name: '..', path: join(base, 'outside.md') }
+    ])
+    expect(resolved?.map((item) => [item.name, item.isDirectory])).toEqual([
+      ['calculus', true],
+      ['Calculus (2)', true],
+      ['outside.md', false]
+    ])
   })
 })
 
-describe('a single dropped file (T73)', () => {
-  it('is all the tools see: its folder stays out of sight', async () => {
-    const only = resolveMaterialsRoot(join(root, 'README.md'))
-    if (!only) throw new Error('expected a root')
-    expect(listMaterials(only, '.')).toBe('README.md (27 B)')
-    expect(findMaterials(only, '*')).toBe('README.md (27 B)')
-    expect(await readMaterial(only, 'README.md')).toBe('Course overview\nSecond line')
-    expect(await readMaterial(only, './README.md')).toBe('Course overview\nSecond line')
-    expect(await grepMaterials(only, 'second')).toBe('README.md:2: Second line')
-    // Its neighbours, subfolders and anything above stay unreadable.
-    await expect(readMaterial(only, 'calculus/limits.md')).rejects.toThrow(/No such file/)
-    await expect(readMaterial(only, '.env')).rejects.toThrow(/No such file/)
-    await expect(readMaterial(only, '../outside.md')).rejects.toThrow(/not allowed/)
-    expect(() => listMaterials(only, 'calculus')).toThrow(/No such file/)
-    expect(await grepMaterials(only, 'delta')).toBe('(no matches)')
+describe('several dropped items (T77)', () => {
+  let dropped: MaterialsRoot
+
+  beforeEach(() => {
+    const resolved = resolveMaterialsRoot([
+      { name: 'README.md', path: join(root, 'README.md') },
+      { name: 'week-1', path: join(root, 'calculus', 'week-1') },
+      { name: '.env', path: join(root, '.env') }
+    ])
+    if (!resolved) throw new Error('expected materials')
+    dropped = resolved
   })
 
-  it('may be a hidden file, since the user dropped it on purpose', async () => {
-    const only = resolveMaterialsRoot(join(root, '.env'))
-    if (!only) throw new Error('expected a root')
-    expect(await readMaterial(only, '.env')).toBe('KEY=delta')
-    await expect(readMaterial(only, 'README.md')).rejects.toThrow(/No such file/)
-  })
-
-  it('gives the assistant the tools with that one file as the layout', () => {
-    settings.materialsDir = join(root, 'calculus', 'limits.md')
-    const extended = withMaterials({ tools: {}, instructions: 'rules', maxSteps: 10 }, 'yes')
-    expect(extended?.instructions).toContain('limits.md (')
-    expect(extended?.instructions).not.toContain('slides.pdf')
+  it('are the top-level entries, and nothing beside them can be read', async () => {
+    expect(listMaterials(dropped, '.', 8).split('\n')).toEqual([
+      'README.md (27 B)',
+      'week-1/',
+      'week-1/deep/',
+      'week-1/deep/proof.txt (11 B)',
+      '.env (9 B)'
+    ])
+    expect(listMaterials(dropped, '.', 1)).toContain('week-1/ …')
+    expect(await readMaterial(dropped, 'week-1/deep/proof.txt')).toBe('delta proof')
+    expect(await readMaterial(dropped, './README.md')).toBe('Course overview\nSecond line')
+    // A dropped file may have a hidden name: the user chose it.
+    expect(await readMaterial(dropped, '.env')).toBe('KEY=delta')
+    expect(findMaterials(dropped, '*.txt')).toBe('week-1/deep/proof.txt (11 B)')
+    expect((await grepMaterials(dropped, 'delta')).split('\n')).toEqual([
+      'week-1/deep/proof.txt:1: delta proof',
+      '.env:1: KEY=delta'
+    ])
+    // Their neighbours and parents stay out of sight.
+    await expect(readMaterial(dropped, 'calculus/limits.md')).rejects.toThrow(/No such file/)
+    await expect(readMaterial(dropped, 'README.md/x')).rejects.toThrow(/No such file/)
+    await expect(readMaterial(dropped, 'week-1/../limits.md')).rejects.toThrow(/not allowed/)
+    await expect(readMaterial(dropped, '.')).rejects.toThrow(/Not a file/)
+    expect(() => listMaterials(dropped, 'calculus')).toThrow(/No such file/)
   })
 })
 
 describe('withMaterials', () => {
   const agent: AgentTools = { tools: {}, instructions: 'memory rules', maxSteps: 10 }
 
-  it('adds read-only tools, the layout and room to explore', () => {
-    const extended = withMaterials(agent, 'yes')
+  beforeEach(() => {
+    granted.set('c', { name: 'calculus', path: join(root, 'calculus') })
+    granted.set('r', { name: 'README.md', path: join(root, 'README.md') })
+  })
+
+  it('adds read-only tools, the layout of what the request names and room to explore', () => {
+    const extended = withMaterials(agent, 'yes', ['c', 'r'])
     expect(Object.keys(extended?.tools ?? {})).toEqual([
       'materials_ls',
       'materials_find',
@@ -221,19 +277,22 @@ describe('withMaterials', () => {
     ])
     expect(extended?.instructions).toMatch(/^memory rules\n\n/)
     expect(extended?.instructions).toContain('calculus/limits.md')
+    expect(extended?.instructions).toContain('README.md (27 B)')
     expect(extended?.maxSteps).toBe(16)
+    // Only what this conversation's request names.
+    expect(withMaterials(agent, 'yes', ['r'])?.instructions).not.toContain('calculus')
   })
 
-  it('leaves the agent alone without a usable folder or without tools', () => {
-    expect(withMaterials(undefined, 'yes')).toBeUndefined()
-    settings.materialsDir = join(base, 'missing')
-    expect(withMaterials(agent, 'yes')).toBe(agent)
-    settings.materialsDir = ''
-    expect(withMaterials(agent, 'yes')).toBe(agent)
+  it('leaves the agent alone with nothing dropped, nothing granted or no tools', () => {
+    expect(withMaterials(undefined, 'yes', ['c'])).toBeUndefined()
+    expect(withMaterials(agent, 'yes', [])).toBe(agent)
+    expect(withMaterials(agent, 'yes', ['made-up'])).toBe(agent)
+    granted.set('gone', { name: 'gone', path: join(base, 'missing') })
+    expect(withMaterials(agent, 'yes', ['gone'])).toBe(agent)
   })
 
   it('reports a refusal to the model as a tool result and changes nothing on disk', async () => {
-    const tools = createMaterialsTools(root, { images: true, toolImages: new Map() })
+    const tools = createMaterialsTools(all(), { images: true, toolImages: new Map() })
     const before = readdirSync(root, { recursive: true })
     expect(
       await run(tools, 'materials_cat', { path: '../outside.md', start_line: 1, line_count: 9 })
@@ -273,7 +332,7 @@ describe('materials_view', () => {
 
   it('returns page text and hands the pictures to the request, four pages at a time', async () => {
     const toolImages = new Map<string, ImageInput[]>()
-    const tools = createMaterialsTools(root, { images: true, toolImages, render })
+    const tools = createMaterialsTools(all(), { images: true, toolImages, render })
     const result = await view(tools, 'a', {
       path: 'calculus/slides.pdf',
       first_page: 2,
@@ -293,7 +352,7 @@ describe('materials_view', () => {
 
   it('stops attaching pictures once the request holds twelve', async () => {
     const toolImages = new Map<string, ImageInput[]>()
-    const tools = createMaterialsTools(root, { images: true, toolImages, render })
+    const tools = createMaterialsTools(all(), { images: true, toolImages, render })
     for (const id of ['a', 'b', 'c']) {
       await view(tools, id, { path: 'calculus/slides.pdf', first_page: 1, last_page: 4 })
     }
@@ -309,7 +368,7 @@ describe('materials_view', () => {
 
   it('gives a model without vision the text only, and refuses other files', async () => {
     const toolImages = new Map<string, ImageInput[]>()
-    const tools = createMaterialsTools(root, { images: false, toolImages, render })
+    const tools = createMaterialsTools(all(), { images: false, toolImages, render })
     const pdf = await view(tools, 'a', { path: 'calculus/slides.pdf', first_page: 1, last_page: 1 })
     expect(pdf).toContain('cannot read images')
     expect(pdf).toContain('text of page 1')
@@ -328,7 +387,7 @@ describe('materials_view', () => {
   it('shows the pictures to the model in the step after the tool call', async () => {
     const toolImages = new Map<string, ImageInput[]>()
     const agent: AgentTools = {
-      tools: createMaterialsTools(root, { images: true, toolImages, render }),
+      tools: createMaterialsTools(all(), { images: true, toolImages, render }),
       instructions: 'rules',
       maxSteps: 5,
       toolImages

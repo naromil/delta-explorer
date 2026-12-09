@@ -33,7 +33,6 @@ declare global {
         guidanceMarks: boolean
         beliefNotes: boolean
         theme: string
-        materialsDir: string
       }>
       /** A partial update: omitted fields keep their stored value. */
       saveSettings: (settings: {
@@ -45,12 +44,10 @@ declare global {
         beliefNotes?: boolean
         theme?: string
       }) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
-      /** Opens the system folder dialog; main stores the choice. Cancel is `'Canceled.'`. */
-      chooseMaterialsFolder: () => Promise<
-        { ok: true; path: string } | { ok: false; error: string }
-      >
-      clearMaterialsFolder: () => Promise<{ ok: boolean }>
-      /** A dropped file or folder becomes what the assistant may read (no copy); main stores it. */
+      /**
+       * A dropped file or folder: main grants it an id, which the conversation it was dropped
+       * on keeps and its requests name (no copy, no path in the renderer's hands; T77).
+       */
       dropMaterials: (file: File) => Promise<MaterialsDropResult>
       getHotkeyStatus: () => Promise<{ accelerator: string; mode: 'global' | 'local' }>
       setHotkeyCaptureActive: (active: boolean) => void
@@ -78,6 +75,8 @@ declare global {
         requestId: string
         role?: string
         canvas?: { explore: boolean }
+        /** Ids of the files and folders dropped on the asking conversation (T77). */
+        materials?: string[]
       }) => void
       chatImageSupport: (role: string) => Promise<'yes' | 'no' | 'unknown'>
       /** Passages of the last answer worth exploring (`[]` when off or on any failure). */
@@ -109,6 +108,7 @@ declare global {
         messages: Array<{ role: string; content: string }>
         requestId: string
         role?: string
+        materials?: string[]
       }) => void
       chatCancel: (requestId: string) => void
       /** Terms in a finished answer worth underlining; empty when off or unavailable. */

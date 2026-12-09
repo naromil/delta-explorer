@@ -1,3 +1,4 @@
-/** What a file or folder dropped on the canvas or the chat box did; `kind` says what it names. */
-export type MaterialsDropResult =
-  { ok: true; path: string; kind: 'file' | 'folder' } | { ok: false; error: string }
+import type { MaterialRef } from '@delta/core/materials'
+
+/** What a file or folder dropped on a canvas or a chat became: the id main granted it (T77). */
+export type MaterialsDropResult = { ok: true; item: MaterialRef } | { ok: false; error: string }

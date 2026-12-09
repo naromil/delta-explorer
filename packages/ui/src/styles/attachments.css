@@ -70,3 +70,61 @@
   height: 18px;
   flex-shrink: 0;
 }
+
+/*
+ * Files and folders dropped on a canvas or a chat (T77): "Reading: ch3.pdf ×", above the chat box
+ * and in the canvas's bottom bar. Chips as the canvas composer's context chips are drawn.
+ */
+.material-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.material-chips-label {
+  margin-right: 2px;
+}
+
+.material-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 220px;
+  height: 22px;
+  padding: 0 2px 0 6px;
+  color: var(--text-2);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+}
+
+.material-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.material-chip button {
+  flex: none;
+  padding: 0 4px;
+  font: inherit;
+  line-height: 18px;
+  color: var(--text-3);
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  border-radius: var(--radius-sm);
+}
+
+.material-chip button:hover,
+.material-chip button:focus-visible {
+  color: var(--text-1);
+  background: var(--surface-3);
+  outline: none;
+}

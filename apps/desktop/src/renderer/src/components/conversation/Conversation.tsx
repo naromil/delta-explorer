@@ -15,6 +15,9 @@ import type { ExpandRequest, HighlightRequest } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
 import { useMaterialsDrop } from '@delta/ui/lib/materials-drop'
+import { MaterialChips } from '@delta/ui/conversation'
+import type { MaterialRef } from '@delta/core/materials'
+import { dropQuestion } from '@delta/core/materials'
 import Turn from './Turn'
 import type { GuidanceHandler } from '../../hooks/useChatStreaming'
 import { useUndoKeys } from '../../hooks/useUndoKeys'
@@ -60,6 +63,9 @@ interface ConversationProps {
   /** A search result to show: the find bar opens on its query once that conversation is here. */
   findRequest?: FindRequest | null
   onFindRequestDone?: (key: number) => void
+  /** Files and folders dropped on this chat (T77); without it, only images can be dropped. */
+  onMaterialsAdded?: (items: MaterialRef[]) => void
+  onMaterialRemove?: (id: string) => void
 }
 
 const SUGGESTIONS = [
@@ -101,7 +107,9 @@ function Conversation({
   conversationTitle,
   saveError,
   findRequest = null,
-  onFindRequestDone
+  onFindRequestDone,
+  onMaterialsAdded,
+  onMaterialRemove
 }: ConversationProps): React.JSX.Element {
   const { scrollRef, atBottom, pin, jumpToLatest, release } = useStickToBottom(state.turns)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
@@ -112,8 +120,21 @@ function Conversation({
     addFiles,
     showNotice: showAttachNotice
   } = useImageAttachments(attachments, onAttachmentsChange)
-  // Other files and folders dropped on the box become what the assistant reads (T73).
-  const materialsDrop = useMaterialsDrop(showAttachNotice)
+  /*
+   * Other files and folders dropped on the box belong to this chat (T77). With nothing typed
+   * and no answer coming, the drop asks about them at once, as a drop on the canvas does: no
+   * step after the drop (#146). A drop beside a draft only adds them; the draft asks.
+   */
+  const materialsDropped = useCallback(
+    (items: MaterialRef[]): void => {
+      onMaterialsAdded?.(items)
+      if (input.trim() !== '' || attachments.length > 0 || attaching || loading) return
+      pin()
+      onSend(dropQuestion(items))
+    },
+    [attaching, attachments.length, input, loading, onMaterialsAdded, onSend, pin]
+  )
+  const materialsDrop = useMaterialsDrop(materialsDropped, showAttachNotice)
   const [exporting, setExporting] = useState(false)
   const [exported, setExported] = useState(false)
   const [toolbarError, setToolbarError] = useState<string | null>(null)
@@ -292,7 +313,7 @@ function Conversation({
     const images = files.filter((f) => f.type.startsWith('image/'))
     const others = files.filter((f) => !f.type.startsWith('image/'))
     if (images.length > 0) void addFiles(images)
-    if (others.length > 0) materialsDrop.onDrop(e, others)
+    if (others.length > 0 && onMaterialsAdded) materialsDrop.onDrop(e, others)
   }
 
   const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -668,6 +689,13 @@ function Conversation({
           <p className="composer-notice" role="status">
             {attachNotice}
           </p>
+        )}
+        {onMaterialRemove && (
+          <MaterialChips
+            className="composer-materials"
+            items={state.materials ?? []}
+            onRemove={onMaterialRemove}
+          />
         )}
         {attachments.length > 0 && (
           <div className="composer-attachments">

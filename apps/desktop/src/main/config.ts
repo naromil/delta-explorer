@@ -1,7 +1,7 @@
 import { isAbsolute, join } from 'path'
 import { readFileSync, existsSync, mkdirSync } from 'fs'
-import { app, BrowserWindow, dialog, ipcMain, globalShortcut, nativeTheme } from 'electron'
-import { resolveMaterialsRoot } from './materials/store'
+import { app, ipcMain, globalShortcut, nativeTheme } from 'electron'
+import { materialsGrants } from './materials/grants'
 import type { MaterialsDropResult } from '../shared/materials'
 import { registerGlobalShortcutPortal } from './services/global-shortcut'
 import { configureLocalShortcut, setHotkeyCaptureActive } from './services/local-shortcut'
@@ -56,11 +56,6 @@ interface AppSettings {
    */
   beliefNotes: boolean
   theme: ThemeMode
-  /**
-   * The learning materials the assistant may read: a folder, or one file the user dropped (the
-   * name is older than drops); empty when none is chosen.
-   */
-  materialsDir: string
 }
 
 /* ---- Wayland detection ----
@@ -196,8 +191,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   kbAutoMaintain: true,
   guidanceMarks: true,
   beliefNotes: false,
-  theme: 'dark',
-  materialsDir: ''
+  theme: 'dark'
 }
 
 /** Accept only the shapes the app can honour; a hand-edited file must not poison them. */
@@ -231,11 +225,7 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
     theme:
       record.theme === 'system' || record.theme === 'light' || record.theme === 'dark'
         ? record.theme
-        : DEFAULT_SETTINGS.theme,
-    materialsDir:
-      typeof record.materialsDir === 'string' && isAbsolute(record.materialsDir)
-        ? record.materialsDir
-        : DEFAULT_SETTINGS.materialsDir
+        : DEFAULT_SETTINGS.theme
   }
 }
 
@@ -464,12 +454,7 @@ export function registerConfigIpcHandlers(): void {
       patch: Partial<AppSettings>
     ): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> => {
       const previous = loadAppSettings()
-      // The materials folder is only ever set through the system dialog below, so no
-      // renderer payload can point the assistant's file tools at an arbitrary path.
-      const normalized = mergeAppSettings(previous, {
-        ...patch,
-        materialsDir: previous.materialsDir
-      })
+      const normalized = mergeAppSettings(previous, patch)
 
       let registered: boolean
       try {
@@ -514,48 +499,25 @@ export function registerConfigIpcHandlers(): void {
     return loadAppSettings()
   })
 
-  /* Learning materials: the folder is picked in the system dialog and stored by main */
-  ipcMain.handle(
-    'materials-choose-folder',
-    async (): Promise<{ ok: true; path: string } | { ok: false; error: string }> => {
-      const options = {
-        title: 'Choose your learning materials folder',
-        properties: ['openDirectory' as const]
-      }
-      const owner = BrowserWindow.getFocusedWindow()
-      const result =
-        owner && !owner.isDestroyed()
-          ? await dialog.showOpenDialog(owner, options)
-          : await dialog.showOpenDialog(options)
-      const path = result.filePaths[0]
-      if (result.canceled || !path) return { ok: false, error: 'Canceled.' }
-      return saveAppSettings({ ...loadAppSettings(), materialsDir: path })
-        ? { ok: true, path }
-        : { ok: false, error: 'Failed to save settings.' }
-    }
-  )
-
   /*
-   * A file or folder dropped on the canvas or the chat box. The preload takes the path from the
+   * A file or folder dropped on a canvas or a chat (T77). The preload takes the path from the
    * dropped `File` (`webUtils.getPathForFile`), so it names something the user dragged in; main
-   * only checks it still exists. Nothing is copied: the assistant reads it where it is.
+   * checks it is still there and grants it an id, which is all the renderer gets back and all a
+   * request can name. Nothing is copied: the assistant reads it where it is.
    */
   ipcMain.handle('materials-drop', (_event, path: unknown): MaterialsDropResult => {
     // eslint-disable-next-line no-control-regex
     if (typeof path !== 'string' || !isAbsolute(path) || /[\x00-\x1f]/.test(path)) {
       return { ok: false, error: 'Only a file or folder from this computer can be dropped.' }
     }
-    const root = resolveMaterialsRoot(path)
-    if (!root) return { ok: false, error: 'That file or folder cannot be read.' }
-    const kind = typeof root === 'string' ? 'folder' : 'file'
-    return saveAppSettings({ ...loadAppSettings(), materialsDir: path })
-      ? { ok: true, path, kind }
-      : { ok: false, error: 'Failed to save settings.' }
+    try {
+      const item = materialsGrants().grant(path)
+      return item ? { ok: true, item } : { ok: false, error: 'That file or folder cannot be read.' }
+    } catch (err) {
+      console.warn('Failed to keep a dropped file or folder:', err)
+      return { ok: false, error: 'That file or folder could not be kept.' }
+    }
   })
-
-  ipcMain.handle('materials-clear-folder', (): { ok: boolean } => ({
-    ok: saveAppSettings({ ...loadAppSettings(), materialsDir: '' })
-  }))
 
   /* Where the look-up key currently works (system-wide or in-app only) */
   ipcMain.handle('hotkey-status', (): HotkeyStatus => getHotkeyStatus())

@@ -63,6 +63,7 @@ import { registerModelCatalogIpcHandlers } from './services/model-catalog'
 import { memoryAgentFor, withAutoLoadedMemories } from './memory/tools'
 import { closeRenderWindow, isRenderWindow } from './materials/render'
 import { withMaterials } from './materials/tools'
+import { parseMaterialIds } from './materials/grants'
 import { withCanvasTools } from './canvas-tools'
 import type { CanvasToolOptions } from './canvas-tools'
 import { withToolActivity } from './tool-activity'
@@ -133,7 +134,8 @@ if (!hasSingleInstanceLock) {
                 (card) => safeSend(sender, 'chat-card', { requestId, card })
               )
             : memoryAgentFor(ASSISTANT_ROLE),
-          modelImageSupport(ASSISTANT_ROLE)
+          modelImageSupport(ASSISTANT_ROLE),
+          request.materials
         )
       )
     })
@@ -159,7 +161,11 @@ if (!hasSingleInstanceLock) {
         return
       }
       // A model that cannot use the tools still gets the auto-loaded notes.
-      const agent = withMaterials(memoryAgentFor(ASSISTANT_ROLE), modelImageSupport(ASSISTANT_ROLE))
+      const agent = withMaterials(
+        memoryAgentFor(ASSISTANT_ROLE),
+        modelImageSupport(ASSISTANT_ROLE),
+        request.materials
+      )
       const messages = applyContextBudget(
         agent ? fitted : withAutoLoadedMemories(fitted),
         ASSISTANT_ROLE
@@ -381,6 +387,8 @@ interface StreamPayload {
   messages: ProviderMessage[]
   /** A canvas card's answer, which may add cards beside itself. */
   canvas?: CanvasToolOptions
+  /** The ids of the files and folders dropped on the asking conversation (T77). */
+  materials: string[]
 }
 
 function parseStreamPayload(payload: unknown): StreamPayload | null {
@@ -392,6 +400,7 @@ function parseStreamPayload(payload: unknown): StreamPayload | null {
   return {
     requestId: raw.requestId,
     messages,
+    materials: parseMaterialIds(raw.materials),
     ...(typeof canvas === 'object' && canvas !== null
       ? { canvas: { explore: canvas.explore === true } }
       : {})

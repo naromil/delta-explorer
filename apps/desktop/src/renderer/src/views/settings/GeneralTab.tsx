@@ -1,5 +1,4 @@
 import HotkeyInput from '../../components/settings/HotkeyInput'
-import MaterialsFolder from '../../components/settings/MaterialsFolder'
 import GuidanceMarksToggle from '../../components/settings/GuidanceMarksToggle'
 import BeliefNotesToggle from '../../components/settings/BeliefNotesToggle'
 import type { LookupContextMode, ThemeMode } from '../../../../shared/models'
@@ -95,7 +94,6 @@ function GeneralTab({
       </div>
       <GuidanceMarksToggle />
       <BeliefNotesToggle />
-      <MaterialsFolder />
       <div className="settings-section">
         <label className="settings-label">Close to system tray</label>
         <label className="toggle-row">

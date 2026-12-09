@@ -33,7 +33,6 @@ const api = {
     kbAutoMaintain: boolean
     guidanceMarks: boolean
     theme: string
-    materialsDir: string
   }> => ipcRenderer.invoke('load-settings'),
   saveSettings: (settings: {
     hotkey?: string
@@ -44,10 +43,6 @@ const api = {
     theme?: string
   }): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> =>
     ipcRenderer.invoke('save-settings', settings),
-  chooseMaterialsFolder: (): Promise<{ ok: true; path: string } | { ok: false; error: string }> =>
-    ipcRenderer.invoke('materials-choose-folder'),
-  clearMaterialsFolder: (): Promise<{ ok: boolean }> =>
-    ipcRenderer.invoke('materials-clear-folder'),
   /*
    * The path comes from the dropped `File` itself, never from a string the page passes, so only
    * something the user dragged in from disk can become the materials (a made-up `File` has none).
@@ -98,6 +93,7 @@ const api = {
     requestId: string
     role?: string
     canvas?: { explore: boolean }
+    materials?: string[]
   }) => ipcRenderer.send('chat-send', payload),
   chatImageSupport: (role: string): Promise<'yes' | 'no' | 'unknown'> =>
     ipcRenderer.invoke('chat-image-support', role),
@@ -124,6 +120,7 @@ const api = {
     messages: Array<{ role: string; content: string }>
     requestId: string
     role?: string
+    materials?: string[]
   }) => ipcRenderer.send('chat-expand', payload),
   chatCancel: (requestId: string) => ipcRenderer.send('chat-cancel', requestId),
   chatOnCard: (cb: (data: { requestId: string; card: unknown }) => void) => {

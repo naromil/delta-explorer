@@ -1,3 +1,5 @@
+import type { MaterialRef } from '@delta/core/materials'
+import { materialIds, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import type { ConversationState, Turn, ProviderMessage } from '@delta/core/conversation'
 import {
@@ -147,6 +149,10 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   newChat: () => void
   deleteConversation: () => Promise<void>
   loadConversation: (id: string) => Promise<void>
+  /** Adds files and folders dropped on this chat; its answers may read them (T77). */
+  addMaterials: (items: readonly MaterialRef[]) => void
+  /** Takes one dropped item off this chat. */
+  removeMaterial: (id: string) => void
   setState: React.Dispatch<React.SetStateAction<ConversationState>>
 } {
   const role = options?.role ?? 'chat'
@@ -252,7 +258,12 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       const requestId = generateRequestId()
       requestsRef.current = registerSend(requestsRef.current, requestId, assistantTurnId)
       forgetDroppedActivity()
-      window.api.chatSend({ messages, requestId, role })
+      window.api.chatSend({
+        messages,
+        requestId,
+        role,
+        materials: materialIds(stateRef.current.materials)
+      })
       setLoading(true)
     },
     [role, forgetDroppedActivity]
@@ -443,7 +454,12 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       const requestId = generateRequestId()
       requestsRef.current = registerExpand(requestsRef.current, requestId, turnId, expansionId)
       forgetDroppedActivity()
-      window.api.chatExpand({ messages, requestId, role })
+      window.api.chatExpand({
+        messages,
+        requestId,
+        role,
+        materials: materialIds(stateRef.current.materials)
+      })
     },
     [role, forgetDroppedActivity]
   )
@@ -791,6 +807,29 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     [cancelAllRequests, forgetHistory, reportSaveOutcome, clearSaveError]
   )
 
+  /* ---- Dropped materials (T77) ---- */
+
+  // Requests read `stateRef` at once, so a drop that asks right away already names the items.
+  const changeMaterials = useCallback(
+    (change: (list: MaterialRef[]) => MaterialRef[]): void => {
+      const materials = change(stateRef.current.materials ?? [])
+      stateRef.current = { ...stateRef.current, materials }
+      setState((prev) => ({ ...prev, materials }))
+      requestSave(false)
+    },
+    [requestSave]
+  )
+
+  const addMaterials = useCallback(
+    (items: readonly MaterialRef[]): void => changeMaterials((list) => withMaterials(list, items)),
+    [changeMaterials]
+  )
+
+  const removeMaterial = useCallback(
+    (id: string): void => changeMaterials((list) => withoutMaterial(list, id)),
+    [changeMaterials]
+  )
+
   const toolActivity = useMemo(() => resolveToolActivity(activityLabels), [activityLabels])
 
   return {
@@ -820,6 +859,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     newChat,
     deleteConversation,
     loadConversation,
+    addMaterials,
+    removeMaterial,
     setState
   }
 }

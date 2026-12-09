@@ -175,6 +175,8 @@ function App(): React.JSX.Element {
     newChat,
     deleteConversation,
     loadConversation,
+    addMaterials,
+    removeMaterial,
     conversationId,
     conversationTitle,
     saveError
@@ -388,6 +390,8 @@ function App(): React.JSX.Element {
                 transferKey={transferKey}
                 findRequest={findRequest}
                 onFindRequestDone={finishFindRequest}
+                onMaterialsAdded={addMaterials}
+                onMaterialRemove={removeMaterial}
               />
             </ExpansionHistoryContext.Provider>
           </ToolActivityContext.Provider>

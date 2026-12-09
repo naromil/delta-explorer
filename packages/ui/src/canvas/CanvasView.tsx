@@ -140,6 +140,10 @@ import { useCanvasKeyboard } from './useCanvasKeyboard'
 import { useEdgePan } from './useEdgePan'
 import { useUiHost } from '../host'
 import { useMaterialsDrop } from '../lib/materials-drop'
+import type { DropPoint } from '../lib/materials-drop'
+import MaterialChips from '../conversation/MaterialChips'
+import type { MaterialRef } from '@delta/core/materials'
+import { dropQuestion } from '@delta/core/materials'
 
 import type {
   Canvas,
@@ -237,8 +241,16 @@ function CanvasBoard({
   /** A passage chosen with Link…, waiting for a click on the card that receives it. */
   const [linkingPassage, setLinkingPassage] = useState<{ from: string; quote: string } | null>(null)
   const { notice, showNotice, clearNotice } = useBoardNotice()
-  // A file or folder dragged in from the desktop becomes what the assistant reads (T73).
-  const materialsDrop = useMaterialsDrop(showNotice)
+  /*
+   * Files and folders dragged in from the desktop belong to this canvas, and a card at the drop
+   * point starts reading them at once, with no step after the drop (T77, #144-#146).
+   */
+  const materialsDroppedRef = useRef<(items: MaterialRef[], point: DropPoint) => void>(() => {})
+  const onMaterialsDropped = useCallback(
+    (items: MaterialRef[], point: DropPoint): void => materialsDroppedRef.current(items, point),
+    []
+  )
+  const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [noteDraft, setNoteDraft] = useState<{ key: number; rect: CanvasRect } | null>(null)
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
@@ -1451,6 +1463,19 @@ function CanvasBoard({
     },
     [openDraft]
   )
+
+  useEffect(() => {
+    materialsDroppedRef.current = (items, point) => {
+      canvas.addMaterials(items)
+      const rect = rectClearOf(
+        rectCenteredAt(pointerInWorld(point), DEFAULT_MESSAGE_SIZE),
+        cardRects(cardsRef.current),
+        NEW_SESSION_GAP / 2
+      )
+      currentIdRef.current = canvas.ask(rect, dropQuestion(items), undefined)
+      select([])
+    }
+  }, [canvas, pointerInWorld, select])
 
   const handleContinue = useCallback(
     (id: string, side: CanvasSide): void => continueCard(id, [side]),
@@ -2870,6 +2895,11 @@ function CanvasBoard({
               onReverseLink={() => reverseLink([...selectedIds][0])}
             />
           ) : null}
+          <MaterialChips
+            className="canvas-materials"
+            items={canvas.materials}
+            onRemove={canvas.removeMaterial}
+          />
         </div>
 
         <ContextMenu

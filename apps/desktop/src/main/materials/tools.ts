@@ -10,7 +10,7 @@ import {
   MATERIALS_TOOL_DESCRIPTIONS
 } from '@delta/core/prompts'
 import type { ImageInput } from '@delta/core/messages'
-import { loadAppSettings } from '../config'
+import { materialsGrants } from './grants'
 import type { ImageSupport } from '../image-support'
 import type { AgentTools } from '../provider'
 import { renderMaterial } from './render'
@@ -184,18 +184,20 @@ export function createMaterialsTools(root: MaterialsRoot, options: MaterialsTool
 }
 
 /**
- * Adds the learning-materials tools to the assistant's tool set when the user chose a folder.
- * Without an agent the model holds no tools at all, so there is nothing to add to. A model that
- * may read images (`unknown` included, as for attachments) is shown pages as pictures. Never
- * throws: a missing or unreadable folder must not be why a message fails.
+ * Adds the learning-materials tools to the assistant's tool set when the conversation has files
+ * or folders dropped on it (`ids`, as its request named them; T77). Without an agent the model
+ * holds no tools at all, so there is nothing to add to. A model that may read images (`unknown`
+ * included, as for attachments) is shown pages as pictures. Never throws: a missing or
+ * unreadable item must not be why a message fails.
  */
 export function withMaterials(
   agent: AgentTools | undefined,
-  imageSupport: ImageSupport
+  imageSupport: ImageSupport,
+  ids: readonly string[]
 ): AgentTools | undefined {
-  if (!agent) return agent
+  if (!agent || ids.length === 0) return agent
   try {
-    const root = resolveMaterialsRoot(loadAppSettings().materialsDir)
+    const root = resolveMaterialsRoot(materialsGrants().resolve(ids))
     if (!root) return agent
     const layout = listMaterials(root, '.', PROMPT_LAYOUT_DEPTH, PROMPT_LAYOUT_ENTRIES)
     // Shared with the canvas tools' pictures, when they are offered too.

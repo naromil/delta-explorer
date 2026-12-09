@@ -1,0 +1,55 @@
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+vi.mock('electron', () => ({ app: { getPath: () => tmpdir() } }))
+
+import { createMaterialsGrants, parseMaterialIds } from '../../src/main/materials/grants'
+
+let base: string
+let file: string
+
+beforeEach(() => {
+  base = mkdtempSync(join(tmpdir(), 'delta-grants-'))
+  file = join(base, 'config', 'materials.json')
+  mkdirSync(join(base, 'notes'))
+  writeFileSync(join(base, 'ch3.pdf'), '%PDF')
+})
+
+afterEach(() => {
+  rmSync(base, { recursive: true, force: true })
+})
+
+describe('dropped materials grants (T77)', () => {
+  it('gives each dropped path an id, the same one when it is dropped again', () => {
+    const grants = createMaterialsGrants(file)
+    const pdf = grants.grant(join(base, 'ch3.pdf'))
+    const notes = grants.grant(join(base, 'notes'))
+    expect(pdf).toMatchObject({ name: 'ch3.pdf', kind: 'file' })
+    expect(notes).toMatchObject({ name: 'notes', kind: 'folder' })
+    expect(grants.grant(join(base, 'ch3.pdf'))?.id).toBe(pdf?.id)
+    // Kept on disk, so a reopened conversation still reads them.
+    const reopened = createMaterialsGrants(file)
+    expect(reopened.resolve([notes?.id ?? '', pdf?.id ?? ''])).toEqual([
+      { name: 'notes', path: join(base, 'notes') },
+      { name: 'ch3.pdf', path: join(base, 'ch3.pdf') }
+    ])
+    expect(Object.keys(JSON.parse(readFileSync(file, 'utf-8')).items)).toHaveLength(2)
+  })
+
+  it('grants nothing that is not there, and resolves only ids it issued', () => {
+    const grants = createMaterialsGrants(file)
+    expect(grants.grant(join(base, 'missing'))).toBeNull()
+    symlinkSync(join(base, 'ch3.pdf'), join(base, 'link.pdf'))
+    // A dropped link is the file it points to, dropped on purpose.
+    expect(grants.grant(join(base, 'link.pdf'))).toMatchObject({ name: 'link.pdf', kind: 'file' })
+    expect(grants.resolve(['made-up', '../etc'])).toEqual([])
+  })
+
+  it('reads only ids from a request', () => {
+    expect(parseMaterialIds(undefined)).toEqual([])
+    expect(parseMaterialIds(['a', 7, '', 'x'.repeat(65), 'b'])).toEqual(['a', 'b'])
+    expect(parseMaterialIds(Array.from({ length: 40 }, (_, i) => `id${i}`))).toHaveLength(32)
+  })
+})

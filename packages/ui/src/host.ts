@@ -15,6 +15,7 @@ import type {
   ProviderMessage
 } from '@delta/core/conversation'
 import type { BeliefFeedback, GuidanceProposal } from '@delta/core/guidance'
+import type { MaterialRef } from '@delta/core/materials'
 
 export type ImageSupport = 'yes' | 'no' | 'unknown'
 
@@ -27,6 +28,11 @@ export interface StreamRequest {
    * host without the canvas tools ignores this and the answer is plain text.
    */
   canvas?: { explore: boolean }
+  /**
+   * The ids of the files and folders dropped on the asking canvas or chat, which the assistant
+   * may read while it answers (T77). A host without local files leaves them unread.
+   */
+  materials?: string[]
 }
 
 export interface ExpandChunkEvent {
@@ -55,8 +61,8 @@ export interface StreamListener {
 
 export type ExportResult = { ok: true; path: string } | { ok: false; error: string }
 
-/** What a dropped file or folder became: `kind` says which it was. */
-export type MaterialsDrop = { ok: true; kind: 'file' | 'folder' } | { ok: false; error: string }
+/** What a dropped file or folder became: the item the conversation keeps, with its host id. */
+export type MaterialsDrop = { ok: true; item: MaterialRef } | { ok: false; error: string }
 
 export interface UiHost {
   listConversations: () => Promise<ConversationMeta[]>
@@ -86,9 +92,9 @@ export interface UiHost {
    */
   canvasTools?: boolean
   /**
-   * A file or folder dropped on the canvas or the chat box becomes what the assistant may read,
-   * where it is (no copy; it replaces the previous one). A host without local files (the
-   * extension) leaves it out, and drops do nothing there.
+   * A file or folder dropped on a canvas or the chat box: the host keeps its path and returns an
+   * item with an id, which the conversation stores and its requests name (no copy; T77). A host
+   * without local files (the extension) leaves it out, and drops do nothing there.
    */
   dropMaterials?: (file: File) => Promise<MaterialsDrop>
   send: (request: StreamRequest) => void
