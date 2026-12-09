@@ -16,6 +16,16 @@ import { writeFileAtomicSync } from '../services/atomic-file'
 interface Grant {
   path: string
   kind: MaterialRef['kind']
+  /**
+   * The name it was dropped under, which the chip shows and the tools list it by, so the two
+   * agree when what was dropped is a link to a file or folder of another name.
+   */
+  name?: string
+}
+
+/** The name a grant is shown and listed under. */
+function grantName(grant: Grant): string {
+  return grant.name || basename(grant.path) || grant.path
 }
 
 /** A request names at most this many items; more is not a request the app makes. */
@@ -40,7 +50,11 @@ function readGrants(file: string): Map<string, Grant> {
         isAbsolute(grant.path) &&
         (grant.kind === 'file' || grant.kind === 'folder')
       ) {
-        grants.set(id, { path: grant.path, kind: grant.kind })
+        grants.set(id, {
+          path: grant.path,
+          kind: grant.kind,
+          ...(typeof grant.name === 'string' && grant.name !== '' ? { name: grant.name } : {})
+        })
       }
     }
   } catch (err) {
@@ -67,9 +81,10 @@ export function createMaterialsGrants(file: string): MaterialsGrants {
       if (!kind) return null
       const name = basename(path) || basename(real) || real
       const known = [...all()].find(([, grant]) => grant.path === real && grant.kind === kind)
-      if (known) return { id: known[0], name, kind }
+      // Dropped again, under whatever name: it keeps the name it was granted under.
+      if (known) return { id: known[0], name: grantName(known[1]), kind }
       const id = randomUUID()
-      all().set(id, { path: real, kind })
+      all().set(id, { path: real, kind, name })
       writeFileAtomicSync(file, JSON.stringify({ items: Object.fromEntries(all()) }, null, 2))
       return { id, name, kind }
     },
@@ -77,7 +92,7 @@ export function createMaterialsGrants(file: string): MaterialsGrants {
       const resolved: { name: string; path: string }[] = []
       for (const id of ids.slice(0, MAX_REQUEST_MATERIALS)) {
         const grant = all().get(id)
-        if (grant) resolved.push({ name: basename(grant.path) || grant.path, path: grant.path })
+        if (grant) resolved.push({ name: grantName(grant), path: grant.path })
       }
       return resolved
     }

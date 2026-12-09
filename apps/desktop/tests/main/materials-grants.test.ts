@@ -47,6 +47,20 @@ describe('dropped materials grants (T77)', () => {
     expect(grants.resolve(['made-up', '../etc'])).toEqual([])
   })
 
+  it('lists a dropped link under the name its chip shows', () => {
+    const grants = createMaterialsGrants(file)
+    symlinkSync(join(base, 'notes'), join(base, 'school'))
+    const school = grants.grant(join(base, 'school'))
+    expect(school).toMatchObject({ name: 'school', kind: 'folder' })
+    // The tools see the same name as the chip, though the folder on disk is `notes`.
+    expect(grants.resolve([school?.id ?? ''])).toEqual([
+      { name: 'school', path: join(base, 'notes') }
+    ])
+    // The same folder dropped again under its own name keeps the id and the first name.
+    expect(grants.grant(join(base, 'notes'))).toEqual(school)
+    expect(createMaterialsGrants(file).resolve([school?.id ?? ''])[0]?.name).toBe('school')
+  })
+
   it('reads only ids from a request', () => {
     expect(parseMaterialIds(undefined)).toEqual([])
     expect(parseMaterialIds(['a', 7, '', 'x'.repeat(65), 'b'])).toEqual(['a', 'b'])
