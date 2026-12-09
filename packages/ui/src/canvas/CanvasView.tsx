@@ -1436,11 +1436,14 @@ function CanvasBoard({
     openDraft({ rect, sessions: [], sourceIds: chosen.map((card) => card.id) })
   }, [continueCard, openDraft])
 
-  /** A draft at a point on the plane, for a double-click or a menu. */
+  /**
+   * A draft centred on a point on the plane, for a double-click or a menu. Its answer sizes the
+   * card, so only where it starts is chosen here: around the pointer, not hung from it.
+   */
   const askAt = useCallback(
     (point: CanvasPoint): void => {
       const rect = rectClearOf(
-        rectFromCorner(point, DEFAULT_MESSAGE_SIZE),
+        rectCenteredAt(point, DEFAULT_MESSAGE_SIZE),
         cardRects(cardsRef.current),
         NEW_SESSION_GAP / 2
       )
@@ -1581,7 +1584,7 @@ function CanvasBoard({
       const point = lastPointerRef.current
       const size = surfaceSize()
       const placed = point
-        ? rectFromCorner(pointerInWorld(point), DEFAULT_NOTE_SIZE)
+        ? rectCenteredAt(pointerInWorld(point), DEFAULT_NOTE_SIZE)
         : rectCenteredAt(
             screenToWorld(viewportRef.current, { x: size.width / 2, y: size.height / 2 }),
             DEFAULT_NOTE_SIZE
@@ -1875,7 +1878,7 @@ function CanvasBoard({
         askHere: () => askAt(at),
         noteHere: () => {
           const rect = rectClearOf(
-            rectFromCorner(at, DEFAULT_NOTE_SIZE),
+            rectCenteredAt(at, DEFAULT_NOTE_SIZE),
             cardRects(cards),
             NEW_SESSION_GAP / 2
           )
