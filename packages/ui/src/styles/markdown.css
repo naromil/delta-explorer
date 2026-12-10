@@ -843,20 +843,40 @@
   grid-template-columns: auto 1fr;
 }
 
+/* The four quadrants meet as one square, as trace cells do: shared hairlines, no gaps, only the
+   outer corners barely rounded. */
 .md-visual-quadrants {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 6px;
+  gap: 0;
+  padding: 0 1px 1px 0;
 }
 
 .md-visual-quadrant {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  margin: 0 -1px -1px 0;
   padding: 8px 10px;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   background: var(--surface-3);
+}
+
+.md-visual-quadrant:nth-child(1) {
+  border-top-left-radius: 2px;
+}
+
+.md-visual-quadrant:nth-child(2) {
+  border-top-right-radius: 2px;
+}
+
+.md-visual-quadrant:nth-child(3) {
+  border-bottom-left-radius: 2px;
+}
+
+.md-visual-quadrant:nth-child(4) {
+  border-bottom-right-radius: 2px;
 }
 
 .md-visual-axis {
@@ -1292,9 +1312,13 @@
   overflow-x: auto;
 }
 
+/* The cells meet as one table: shared hairlines, square where they touch, only the table's own
+   corners barely rounded (the user, 2026-12-09: "square corners … look better pieced together"). */
 .md-trace-grid {
   display: inline-grid;
-  gap: 4px;
+  gap: 0;
+  /* Room for the last column's and last row's borders, which each cell pulls 1px out. */
+  padding: 0 1px 1px 0;
 }
 
 .md-trace-head,
@@ -1309,14 +1333,18 @@
 
 .md-trace-head {
   min-height: 0;
+  padding-bottom: 4px;
   font-size: 0.82em;
   font-weight: 600;
   color: var(--text-3);
 }
 
 .md-trace-cell {
+  position: relative;
+  /* Each cell overlaps its right and lower neighbour by a pixel, so two cells share one line. */
+  margin: 0 -1px -1px 0;
   border: 1px solid var(--border-strong);
-  border-radius: var(--radius-sm);
+  border-radius: 0;
   background: var(--surface-3);
   color: var(--text-1);
   font-variant-numeric: tabular-nums;
@@ -1325,7 +1353,25 @@
     border-color var(--dur-2) var(--ease-out);
 }
 
+.md-trace-cell.is-top.is-left {
+  border-top-left-radius: 2px;
+}
+
+.md-trace-cell.is-top.is-right {
+  border-top-right-radius: 2px;
+}
+
+.md-trace-cell.is-bottom.is-left {
+  border-bottom-left-radius: 2px;
+}
+
+.md-trace-cell.is-bottom.is-right {
+  border-bottom-right-radius: 2px;
+}
+
+/* A marked cell draws over its neighbours' shared lines, so its whole outline shows. */
 .md-trace-cell.is-marked {
+  z-index: 1;
   border-color: var(--accent);
   background: color-mix(in srgb, var(--accent) 22%, var(--surface-3));
 }

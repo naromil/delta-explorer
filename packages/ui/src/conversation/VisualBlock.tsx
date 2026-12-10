@@ -1024,10 +1024,17 @@ function Trace({ head, frames }: { head?: string[]; frames: TraceFrame[] }): Rea
               {frame.rows.flatMap((row, r) =>
                 Array.from({ length: columns }, (_, c) => {
                   const cell = row[c]
+                  // The table's own corners are the only rounded ones.
+                  const edges = [
+                    r === 0 ? ' is-top' : '',
+                    r === frame.rows.length - 1 ? ' is-bottom' : '',
+                    c === 0 ? ' is-left' : '',
+                    c === columns - 1 ? ' is-right' : ''
+                  ].join('')
                   return (
                     <span
                       key={`${r}-${c}`}
-                      className={`md-trace-cell${cell?.marked ? ' is-marked' : ''}`}
+                      className={`md-trace-cell${edges}${cell?.marked ? ' is-marked' : ''}`}
                     >
                       {/* Keyed by its text, so a value that changes arrives with a flash. */}
                       <span key={cell?.text ?? ''} className="md-trace-value">
