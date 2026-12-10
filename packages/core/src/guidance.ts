@@ -106,6 +106,24 @@ export function soundSummary(value: unknown): string {
 }
 
 /**
+ * The reply of the summary-only call (`buildSummaryInstruction`): plain text, though a model
+ * may still fence it, quote it or answer `{"summary": ...}`. Empty when nothing usable came.
+ */
+export function parseSummaryReply(reply: string): string {
+  let text = reply.trim()
+  const fenced = /^```[a-z]*\s*([\s\S]*?)\s*```$/i.exec(text)
+  if (fenced) text = fenced[1].trim()
+  if (text.startsWith('{')) {
+    const raw = jsonBetween(text, '{', '}')
+    return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
+      ? soundSummary((raw as Record<string, unknown>).summary)
+      : ''
+  }
+  const quoted = /^"([\s\S]*)"$/.exec(text)
+  return soundSummary(quoted ? quoted[1] : text)
+}
+
+/**
  * The model reply, fenced or not: `{"summary": "...", "marks": [...]}`, or a bare array of
  * marks as the pass replied before summaries (T80). Anything unreadable is nothing.
  */

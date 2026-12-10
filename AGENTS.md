@@ -119,6 +119,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-activity`                           | Main → Renderer | A tool call began during a `chat-send`/`chat-expand` (`{requestId, label}`); shown until text      |
 | `conversation-generate-title`             | Renderer → Main | A model-written title from the first message (`string` or `null`, never throws)                    |
 | `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: `{ summary?, proposals }` (none when off or failed) |
+| `chat-summary`                            | Renderer → Main | A 40–80-word summary of one answer on its own (#156, #157); `''` on failure                        |
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }` (path from the preload's `webUtils.getPathForFile`, no copy; T77) |
@@ -700,7 +701,12 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   bare array of marks), and the summary is kept as `Turn.summary` / `ExpansionNode.summary`
   (`setGuidanceInTurns`, once per answer, with or without marks; cleared with a regenerated
   expansion's answer; plain text through `soundSummary`). It is a canvas card's face when zoomed out
-  (`ui/canvas/far-face.ts`, see `packages/ui/AGENTS.md`).
+  (`ui/canvas/far-face.ts`, see `packages/ui/AGENTS.md`). An answer the pass did not sum up gets a
+  summary on its own (`chat-summary` → `generateSummary`, only the answer and
+  `buildSummaryInstruction`, read by `parseSummaryReply`): on the canvas when the pass brings none
+  (marks switched off, #156, or a failed pass), and for cards answered before summaries the first
+  time the canvas is zoomed out over them (#157, `cardsToSummarize` → `summarizeCards`). Each
+  answer is asked once a session; the chat asks for none.
 - **Belief notes let a Delta mark push against what this user said (#129, an experiment).**
   `settings.json → beliefNotes` (default off, Settings → General → Belief notes) does three things,
   and off, none of them: the curator works a fifth step, Positions (`buildKbMemorySystemPrompt(true)`),

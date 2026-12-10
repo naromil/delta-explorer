@@ -63,7 +63,7 @@ import {
 import type { MaterialRef } from '@delta/core/materials'
 import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
-import { guidanceAnchor, guidanceTarget } from '../lib/guidance'
+import { guidanceAnchor, guidanceTarget, summaryOf } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import { useUiHost } from '../host'
@@ -543,9 +543,58 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
     []
   )
 
+  /** Answers already sent to `host.summarize` this session, by scope and text: asked once. */
+  const summaryAskedRef = useRef(new Set<string>())
+
+  /**
+   * Sums up the answer in `scope` on its own (#156, #157), when it has text and no summary yet.
+   * Each answer is asked once a session, so a failure is not retried on every zoom; the summary
+   * is kept only if the answer is still the same text.
+   */
+  const askSummary = useCallback(
+    (scope: GuidanceScope): void => {
+      const summarize = host.summarize
+      if (!summarize || asksElsewhere()) return
+      const target = guidanceTarget(docRef.current.turns, scope)
+      if (!target || target.source.trim() === '' || summaryOf(docRef.current.turns, scope)) return
+      const { source } = target
+      const key = `${scope.turnId}:${scope.expansionId ?? ''}:${source.length}:${source.slice(0, 64)}`
+      if (summaryAskedRef.current.has(key)) return
+      summaryAskedRef.current.add(key)
+      void summarize(source).then(
+        (summary) => {
+          if (!summary || guidanceTarget(docRef.current.turns, scope)?.source !== source) return
+          updateDoc((prev) => ({
+            ...prev,
+            turns: setGuidanceInTurns(prev.turns, scope, [], summary)
+          }))
+          requestSave(false)
+        },
+        (err: unknown) => console.warn('Could not sum up the answer:', err)
+      )
+    },
+    [asksElsewhere, host, requestSave, updateDoc]
+  )
+
+  const summarizeCards = useCallback(
+    (cardIds: readonly string[]): void => {
+      const { cards } = docRef.current.layout
+      for (const id of cardIds) {
+        const card = cards.find((item) => item.id === id)
+        if (card?.kind === 'message') askSummary({ turnId: card.turnId })
+        else if (card?.kind === 'expansion') {
+          askSummary({ turnId: card.turnId, expansionId: card.expansionId })
+        }
+      }
+    },
+    [askSummary]
+  )
+
   /**
    * After an answer, the host's guidance pass marks a few of its passages and sums it up (T80).
    * Both are kept only when that answer is still the same text, and never twice on one answer.
+   * When it brings no summary (marks switched off, #156, or a reply without one), the answer is
+   * summed up on its own.
    */
   const askGuidance = useCallback(
     (scope: GuidanceScope): void => {
@@ -560,6 +609,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         ({ summary, proposals }) => {
           const current = guidanceTarget(docRef.current.turns, scope)
           if (current?.source !== source) return
+          if (!summary) askSummary(scope)
           const marks = placeGuidanceMarks(
             source,
             current.expansions,
@@ -574,10 +624,13 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
           }))
           requestSave(false)
         },
-        (err: unknown) => console.warn('Could not mark guidance:', err)
+        (err: unknown) => {
+          console.warn('Could not mark guidance:', err)
+          askSummary(scope)
+        }
       )
     },
-    [asksElsewhere, guidanceMessages, host, requestSave, updateDoc]
+    [askSummary, asksElsewhere, guidanceMessages, host, requestSave, updateDoc]
   )
   const askGuidanceRef = useRef(askGuidance)
   useEffect(() => {
@@ -1378,6 +1431,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
     addLink,
     toggleHighlight,
     setGuidanceStatus,
+    summarizeCards,
     labelLink,
     reverseLink,
     setLinkContext,

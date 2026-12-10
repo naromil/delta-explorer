@@ -83,6 +83,13 @@ export interface UiHost {
    */
   guidance?: (messages: ProviderMessage[]) => Promise<GuidanceResult>
   /**
+   * A 40–80-word summary of `answer` alone, '' on failure: for a card whose guidance pass gave
+   * none (marks switched off, #156) and for cards answered before summaries, the first time the
+   * canvas is zoomed out over them (#157). A host without it leaves those cards showing their
+   * question far out.
+   */
+  summarize?: (answer: string) => Promise<string>
+  /**
    * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to
    * that belief note. A host without it keeps no belief notes.
    */

@@ -128,7 +128,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   `.canvas-card-lod` in over its second, so the two never show through each other. The face is the answer's
   guidance-pass summary sized to fill the card (`summaryFontSize` → `--face-fit`, with a legible floor and
   the lines that fit worked out in CSS from `--face-h`), or its title scaled against the zoom when
-  there is no summary or the card is collapsed. Below `FAR_ZOOM` the surface also gets `data-far` at
+  there is no summary or the card is collapsed. With faces showing, the open finished cards on screen
+  that have no summary are summed up once through `host.summarize` (`cardsToSummarize`, #157). Below `FAR_ZOOM` the surface also gets `data-far` at
   rest, which gives the face the pointer. Under a whole face (`data-lod='far'`) the header and body are
   `visibility: hidden`, never `display: none`, because a card finishing out there still measures its
   answer. `.canvas-card-body` has `scrollbar-gutter: stable`: without it a fitted answer can wrap one

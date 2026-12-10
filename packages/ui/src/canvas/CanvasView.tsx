@@ -125,7 +125,7 @@ import {
   saveMinimapPreference
 } from './board-helpers'
 import { cardContent } from './card-content'
-import { farFade, paintFarFade } from './far-face'
+import { cardsToSummarize, farFade, paintFarFade } from './far-face'
 import { createRightDrag } from './right-drag'
 import {
   cardMenuItems,
@@ -333,6 +333,17 @@ function CanvasBoard({
     worldRef.current?.style.setProperty('--canvas-zoom', String(viewport.zoom))
     surfaceRef.current?.toggleAttribute('data-far', viewport.zoom < FAR_ZOOM)
   }, [paintViewport, viewport])
+
+  /*
+   * Zoomed out far enough that faces show, the finished cards on screen that have no summary
+   * yet (answered before summaries, or while the pass failed) are summed up once (#157), so the
+   * cost comes only for cards the user looks at this way.
+   */
+  const summarizeCards = canvas.summarizeCards
+  useEffect(() => {
+    const ids = cardsToSummarize(cards, viewport, surfaceBox, (card) => cardContent(card, canvas))
+    if (ids.length > 0) summarizeCards(ids)
+  }, [canvas, cards, summarizeCards, surfaceBox, viewport])
 
   useEffect(() => {
     const motion = createViewportMotion({

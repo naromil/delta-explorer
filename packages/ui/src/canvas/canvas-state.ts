@@ -243,6 +243,12 @@ export interface CanvasState {
   toggleHighlight: (turnId: number, range: ExpansionRange, parentExpansionId?: number) => void
   /** Records Expand or Silence on the guidance mark starting at `start` in `scope`. */
   setGuidanceStatus: (scope: GuidanceScope, start: number, status: GuidanceStatus) => void
+  /**
+   * Sums up the finished answers of these cards that have no summary yet, each at most once a
+   * session (#157: cards answered before summaries, the first time the canvas is zoomed out
+   * over them). Cards without an answer, or already summed up, are skipped.
+   */
+  summarizeCards: (cardIds: readonly string[]) => void
   labelLink: (id: string, label: string) => void
   reverseLink: (id: string) => void
   /** What this link sends to the branch it points at; undefined makes it a plain arrow again. */

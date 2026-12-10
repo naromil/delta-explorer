@@ -27,3 +27,11 @@ export function guidanceTarget(
   const node = findExpansionInTurns(turns, scope.expansionId)?.node
   return node ? { source: node.answer, expansions: node.children } : null
 }
+
+/** The summary kept on the answer `scope` names (T80), or '' when it has none. */
+export function summaryOf(turns: RichTextTurn[], scope: GuidanceScope): string {
+  const turn = turns.find((item) => item.id === scope.turnId)
+  if (!turn) return ''
+  if (scope.expansionId === undefined) return turn.summary ?? ''
+  return findExpansionInTurns(turns, scope.expansionId)?.node.summary ?? ''
+}

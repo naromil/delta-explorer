@@ -5,6 +5,7 @@ import {
   locateQuote,
   openGuidanceMarks,
   parseGuidanceReply,
+  parseSummaryReply,
   placeGuidanceMarks,
   quoteWordCount,
   setGuidanceInTurns,
@@ -19,6 +20,7 @@ import {
   GUIDANCE_QUOTE_WORDS,
   GUIDANCE_WORDS_PER_MARK,
   buildGuidanceInstruction,
+  buildSummaryInstruction,
   guidanceMarkLimit
 } from '../src/prompts'
 
@@ -320,6 +322,41 @@ describe('the answer summary (T80)', () => {
     }
     expect(buildGuidanceInstruction(2, [], 'beliefs here')).toContain('"belief": "a belief id')
     expect(buildGuidanceInstruction(2, [])).not.toContain('"belief"')
+  })
+})
+
+describe('the summary on its own (#156, #157)', () => {
+  it('asks for the same 40 to 80 words, about the answer it carries', () => {
+    const instruction = buildSummaryInstruction('Enzymes fit like a key.')
+    expect(instruction).toContain('in 40 to 80 words, fewer when the answer itself is short')
+    expect(instruction).toContain('<answer>\nEnzymes fit like a key.\n</answer>')
+    expect(instruction).toContain('Reply with only the summary')
+  })
+
+  it('reads plain text, a fenced or quoted reply, and the object form', () => {
+    expect(parseSummaryReply('  Enzymes change\nshape to fit.  ')).toBe(
+      'Enzymes change shape to fit.'
+    )
+    expect(parseSummaryReply('```\nEnzymes fit.\n```')).toBe('Enzymes fit.')
+    expect(parseSummaryReply('"Enzymes fit."')).toBe('Enzymes fit.')
+    expect(parseSummaryReply('```json\n{"summary": "Enzymes fit."}\n```')).toBe('Enzymes fit.')
+    expect(parseSummaryReply('{"summary": 3}')).toBe('')
+    expect(parseSummaryReply('{broken')).toBe('')
+    expect(parseSummaryReply('')).toBe('')
+    expect(parseSummaryReply('x'.repeat(SUMMARY_LIMIT + 50))).toHaveLength(SUMMARY_LIMIT)
+  })
+
+  it('sets only the summary, keeping marks already there', () => {
+    const turns: RichTextTurn[] = [
+      { id: 1, content: answer, expansions: [], marks: [mark(0, 7)] },
+      { id: 2, content: answer, expansions: [] }
+    ]
+    const [kept] = setGuidanceInTurns(turns, { turnId: 1 }, [], 'Sums it.')
+    expect(kept.marks).toEqual([mark(0, 7)])
+    expect(kept.summary).toBe('Sums it.')
+    const [, bare] = setGuidanceInTurns(turns, { turnId: 2 }, [], 'Sums it.')
+    expect('marks' in bare).toBe(false)
+    expect(bare.summary).toBe('Sums it.')
   })
 })
 

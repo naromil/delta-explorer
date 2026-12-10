@@ -4,7 +4,9 @@
  * else its question. The fade runs over a band of zooms centred on `FAR_ZOOM` instead of
  * switching there ("now it is very raw and rigid").
  */
+import type { CanvasCard, CanvasViewport } from '@delta/core/canvas'
 import { FAR_ZOOM } from '@delta/core/canvas'
+import type { CanvasCardContent } from './card-content'
 
 /** The zooms where the face starts to show and where it has replaced the answer. */
 export const FAR_FADE_BAND = { from: FAR_ZOOM + 0.1, to: FAR_ZOOM - 0.1 } as const
@@ -54,4 +56,32 @@ export function summaryFontSize(w: number, h: number, summary: string): number {
     size = Math.min(SUMMARY_FONT.max, Math.max(SUMMARY_FONT.min, size))
   }
   return Math.floor(size * 10) / 10
+}
+
+/**
+ * The cards to sum up now (#157): with faces showing (`farFade` above 0), every open message or
+ * expansion card on screen whose finished answer has no summary yet. Off screen, collapsed,
+ * streaming, failed or blank cards wait; so does everything while the canvas is zoomed in.
+ */
+export function cardsToSummarize(
+  cards: readonly CanvasCard[],
+  viewport: CanvasViewport,
+  screen: { width: number; height: number },
+  content: (card: CanvasCard) => Pick<CanvasCardContent, 'answer' | 'status' | 'summary'>
+): string[] {
+  if (farFade(viewport.zoom) <= 0 || screen.width <= 0 || screen.height <= 0) return []
+  const left = -viewport.x / viewport.zoom
+  const top = -viewport.y / viewport.zoom
+  const right = left + screen.width / viewport.zoom
+  const bottom = top + screen.height / viewport.zoom
+  return cards
+    .filter((card) => {
+      if (card.kind !== 'message' && card.kind !== 'expansion') return false
+      if (card.collapsedFrom !== undefined) return false
+      const { x, y, w, h } = card.rect
+      if (x >= right || x + w <= left || y >= bottom || y + h <= top) return false
+      const face = content(card)
+      return face.status === 'done' && !face.summary && face.answer.trim() !== ''
+    })
+    .map((card) => card.id)
 }

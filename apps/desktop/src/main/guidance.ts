@@ -1,8 +1,12 @@
 import type { ProviderMessage } from '@delta/core/messages'
 import type { RoleId } from '../shared/models'
 import type { GuidanceResult } from '@delta/core/guidance'
-import { parseGuidanceReply } from '@delta/core/guidance'
-import { buildGuidanceInstruction, guidanceMarkLimit } from '@delta/core/prompts'
+import { parseGuidanceReply, parseSummaryReply } from '@delta/core/guidance'
+import {
+  buildGuidanceInstruction,
+  buildSummaryInstruction,
+  guidanceMarkLimit
+} from '@delta/core/prompts'
 import { resolveProposalBeliefs } from '@delta/core/beliefs'
 import { beliefsForGuidance } from './beliefs'
 import { loadAppSettings } from './config'
@@ -69,5 +73,35 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
   } catch (err) {
     console.warn('Could not mark guidance:', err)
     return NONE
+  }
+}
+
+/** The longest answer sent whole to the summary-only call; a longer one is cut there. */
+const SUMMARY_ANSWER_CHARS = 24_000
+
+/**
+ * A summary on its own (#156, #157), for an answer the guidance pass did not sum up: marks are
+ * switched off, or the card was answered before summaries. Only the answer goes to the
+ * assistant's model, so the call is short. Never throws: '' on any failure.
+ */
+export async function generateSummary(answer: unknown): Promise<string> {
+  if (typeof answer !== 'string' || answer.trim() === '') return ''
+  const request: ProviderMessage[] = [
+    { role: 'user', content: buildSummaryInstruction(answer.slice(0, SUMMARY_ANSWER_CHARS)) }
+  ]
+  try {
+    let reply = ''
+    const signal = AbortSignal.timeout(GUIDANCE_TIMEOUT_MS)
+    for await (const chunk of callProviderStream(
+      applyContextBudget(request, GUIDANCE_ROLE),
+      GUIDANCE_ROLE,
+      signal
+    )) {
+      reply += chunk
+    }
+    return parseSummaryReply(reply)
+  } catch (err) {
+    console.warn('Could not sum up the answer:', err)
+    return ''
   }
 }

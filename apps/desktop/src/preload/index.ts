@@ -112,6 +112,7 @@ const api = {
       belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
     }>
   }> => ipcRenderer.invoke('chat-guidance', messages),
+  chatSummary: (answer: string): Promise<string> => ipcRenderer.invoke('chat-summary', answer),
   beliefFeedback: (payload: {
     ref: string
     outcome: 'expanded' | 'silenced'

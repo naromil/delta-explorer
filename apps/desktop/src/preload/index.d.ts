@@ -101,6 +101,11 @@ declare global {
         }>
       }>
       /**
+       * A 40–80-word summary of `answer` on its own, for a card the guidance pass did not sum
+       * up (#156 marks off, #157 older cards); '' on any failure.
+       */
+      chatSummary: (answer: string) => Promise<string>
+      /**
        * Expand or Silence on a Delta mark that named a belief: main adds a dated line to that
        * belief note. `false` when belief notes are off or the belief is gone.
        */

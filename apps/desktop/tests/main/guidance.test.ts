@@ -21,7 +21,7 @@ vi.mock('../../src/main/memory/store', () => ({
   readAutoLoadedMemories: () => [{ path: 'index-learning.md', content: 'Knows enzymes well.' }]
 }))
 
-import { generateGuidance } from '../../src/main/guidance'
+import { generateGuidance, generateSummary } from '../../src/main/guidance'
 
 async function* streamOf(...chunks: string[]): AsyncGenerator<string> {
   for (const chunk of chunks) yield chunk
@@ -145,5 +145,43 @@ describe('generateGuidance', () => {
       await generateGuidance(conversation)
       expect(callProviderStream.mock.calls[1][0][3].content).toBe(before)
     })
+  })
+})
+
+describe('generateSummary (#156, #157)', () => {
+  beforeEach(() => {
+    callProviderStream.mockReset()
+    settings.guidanceMarks = false
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+  })
+
+  afterEach(() => {
+    settings.guidanceMarks = true
+    vi.restoreAllMocks()
+  })
+
+  it('sends only the answer to the assistant, whatever the marks setting, and reads the text', async () => {
+    callProviderStream.mockReturnValue(streamOf('Enzymes change ', 'shape to fit.'))
+    await expect(generateSummary('They fit like a lock and its key.')).resolves.toBe(
+      'Enzymes change shape to fit.'
+    )
+    const [messages, role, signal] = callProviderStream.mock.calls[0]
+    expect(role).toBe('chat')
+    expect(signal).toBeInstanceOf(AbortSignal)
+    expect(messages).toHaveLength(1)
+    expect(messages[0].role).toBe('user')
+    expect(messages[0].content).toContain('They fit like a lock and its key.')
+    expect(messages[0].content).not.toContain('Knows enzymes well.')
+  })
+
+  it('asks nothing for a blank or non-text answer, and is empty when the model fails', async () => {
+    await expect(generateSummary('  ')).resolves.toBe('')
+    await expect(generateSummary(42)).resolves.toBe('')
+    expect(callProviderStream).not.toHaveBeenCalled()
+    callProviderStream.mockImplementation(async function* () {
+      yield 'Enzy'
+      throw new Error('connection reset')
+    })
+    await expect(generateSummary('An answer.')).resolves.toBe('')
   })
 })

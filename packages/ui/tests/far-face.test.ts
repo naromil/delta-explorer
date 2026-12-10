@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
-import type { CanvasMessageCard } from '@delta/core/canvas'
+import type { CanvasCard, CanvasMessageCard } from '@delta/core/canvas'
 import { FAR_ZOOM } from '@delta/core/canvas'
 import type { CanvasCardActions } from '../src/canvas/CanvasCardView'
 import CanvasCardView from '../src/canvas/CanvasCardView'
-import { FAR_FADE_BAND, SUMMARY_FONT, farFade, summaryFontSize } from '../src/canvas/far-face'
+import {
+  FAR_FADE_BAND,
+  SUMMARY_FONT,
+  cardsToSummarize,
+  farFade,
+  summaryFontSize
+} from '../src/canvas/far-face'
 
 describe('the far face fade (T80)', () => {
   it('runs over a band centred on FAR_ZOOM instead of switching there', () => {
@@ -94,5 +100,45 @@ describe('a card face', () => {
   it('is the question without a summary, or while the answer is being written', () => {
     expect(face({})).toBe('<div class="canvas-card-lod">What is entropy?</div>')
     expect(face({ summary: 'Old.', status: 'streaming' })).toContain('>What is entropy?<')
+  })
+})
+
+describe('summing up older cards on zoom-out (#157)', () => {
+  const at = (id: string, x: number, extra: Partial<CanvasMessageCard> = {}): CanvasCard => ({
+    kind: 'message',
+    id,
+    rect: { x, y: 0, w: 400, h: 300 },
+    userTurnId: 1,
+    turnId: 2,
+    ...extra
+  })
+  const cards = [at('on', 0), at('off', 5000), at('folded', 100, { collapsedFrom: 300 })]
+  const screen = { width: 1000, height: 600 }
+  const far = { x: 0, y: 0, zoom: FAR_FADE_BAND.to }
+  const done = (): { answer: string; status: 'done' } => ({ answer: 'An answer.', status: 'done' })
+
+  it('picks the open answered cards on screen once faces show', () => {
+    expect(cardsToSummarize(cards, far, screen, done)).toEqual(['on'])
+  })
+
+  it('waits while zoomed in, and skips summed-up, unfinished and blank answers', () => {
+    expect(cardsToSummarize(cards, { x: 0, y: 0, zoom: 1 }, screen, done)).toEqual([])
+    expect(cardsToSummarize(cards, far, { width: 0, height: 0 }, done)).toEqual([])
+    for (const face of [
+      { answer: 'An answer.', status: 'done' as const, summary: 'Said.' },
+      { answer: 'Half an', status: 'streaming' as const },
+      { answer: 'Failed.', status: 'failed' as const },
+      { answer: '  ', status: 'done' as const }
+    ]) {
+      expect(cardsToSummarize(cards, far, screen, () => face)).toEqual([])
+    }
+  })
+
+  it('counts a card partly on screen, and the plane offset', () => {
+    const panned = { x: -4800, y: 0, zoom: 0.4 }
+    // At 40% the screen covers plane x 12000..14500, so only a card there is picked.
+    expect(cardsToSummarize([at('edge', 11700), at('gone', 0)], panned, screen, done)).toEqual([
+      'edge'
+    ])
   })
 })

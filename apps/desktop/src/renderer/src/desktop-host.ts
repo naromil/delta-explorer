@@ -15,6 +15,7 @@ export const desktopHost: UiHost = {
   generateTitle: (firstMessage) => window.api.generateConversationTitle(firstMessage),
   imageSupport: (role) => window.api.chatImageSupport(role),
   guidance: (messages) => window.api.chatGuidance(messages),
+  summarize: (answer) => window.api.chatSummary(answer),
   beliefFeedback: (feedback) => window.api.beliefFeedback(feedback),
   canvasTools: true,
   dropMaterials: (file) => window.api.dropMaterials(file),
