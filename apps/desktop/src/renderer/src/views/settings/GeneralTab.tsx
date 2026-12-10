@@ -1,6 +1,8 @@
 import HotkeyInput from '../../components/settings/HotkeyInput'
 import GuidanceMarksToggle from '../../components/settings/GuidanceMarksToggle'
 import BeliefNotesToggle from '../../components/settings/BeliefNotesToggle'
+import FeatureToggles from '../../components/settings/FeatureToggles'
+import { useFeatures } from '../../hooks/useFeatures'
 import type { LookupContextMode, ThemeMode } from '../../../../shared/models'
 
 interface GeneralTabProps {
@@ -30,8 +32,10 @@ function GeneralTab({
   theme,
   onThemeChange
 }: GeneralTabProps): React.JSX.Element {
+  const features = useFeatures()
   return (
     <>
+      <FeatureToggles />
       <div className="settings-section">
         <label className="settings-label" htmlFor="theme-mode">
           Theme
@@ -47,27 +51,31 @@ function GeneralTab({
           <option value="system">Match system</option>
         </select>
       </div>
-      <HotkeyInput value={hotkey} onChange={onHotkeyChange} mode={hotkeyMode} />
-      <div className="settings-section">
-        <label className="settings-label" htmlFor="lookup-context-mode">
-          Look-Up Context Source
-        </label>
-        <select
-          id="lookup-context-mode"
-          className="settings-select"
-          value={lookupContextMode}
-          onChange={(e) => onLookupContextModeChange(e.target.value as LookupContextMode)}
-        >
-          <option value="none">None (no automatic context)</option>
-          <option value="clipboard">Clipboard (fallback to full-screen OCR)</option>
-          <option value="fullscreen-ocr">Full-screen OCR</option>
-        </select>
-        <p className="settings-hint">
-          None opens the look-up without capturing anything; paste text or an image manually with
-          Ctrl+V if needed. Clipboard mode uses copied text or an image as context. Full-screen OCR
-          captures the screen every time the hotkey is pressed.
-        </p>
-      </div>
+      {features.lookup && (
+        <>
+          <HotkeyInput value={hotkey} onChange={onHotkeyChange} mode={hotkeyMode} />
+          <div className="settings-section">
+            <label className="settings-label" htmlFor="lookup-context-mode">
+              Look-Up Context Source
+            </label>
+            <select
+              id="lookup-context-mode"
+              className="settings-select"
+              value={lookupContextMode}
+              onChange={(e) => onLookupContextModeChange(e.target.value as LookupContextMode)}
+            >
+              <option value="none">None (no automatic context)</option>
+              <option value="clipboard">Clipboard (fallback to full-screen OCR)</option>
+              <option value="fullscreen-ocr">Full-screen OCR</option>
+            </select>
+            <p className="settings-hint">
+              None opens the look-up without capturing anything; paste text or an image manually
+              with Ctrl+V if needed. Clipboard mode uses copied text or an image as context.
+              Full-screen OCR captures the screen every time the hotkey is pressed.
+            </p>
+          </div>
+        </>
+      )}
       <div className="settings-section">
         <label className="settings-label">Automatic memory updates</label>
         <label className="toggle-row">

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Settings, { type SettingsTab } from './views/settings/Settings'
+import { useFeatures, type Features } from './hooks/useFeatures'
 import Conversation from './components/conversation/Conversation'
 import ConversationSearch from './components/conversation/ConversationSearch'
 import HomeView from './views/home/HomeView'
@@ -20,14 +21,15 @@ import { hasNoConnections } from '../../shared/models'
 
 type View = 'home' | 'chat' | 'canvas' | 'explored' | 'knowledge' | 'lookup-guide' | 'settings'
 
-const mainNavEntries: Array<{ view: View; label: string; icon: string }> = [
-  { view: 'home', label: 'Home', icon: 'home' },
-  { view: 'chat', label: 'Chat', icon: 'chat' },
-  { view: 'canvas', label: 'Canvas', icon: 'canvas' },
-  { view: 'explored', label: 'Explored', icon: 'explored' },
-  { view: 'knowledge', label: 'Knowledge Base', icon: 'knowledge' },
-  { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup' }
-]
+const mainNavEntries: Array<{ view: View; label: string; icon: string; feature?: keyof Features }> =
+  [
+    { view: 'home', label: 'Home', icon: 'home' },
+    { view: 'chat', label: 'Chat', icon: 'chat', feature: 'chat' },
+    { view: 'canvas', label: 'Canvas', icon: 'canvas' },
+    { view: 'explored', label: 'Explored', icon: 'explored' },
+    { view: 'knowledge', label: 'Knowledge Base', icon: 'knowledge' },
+    { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' }
+  ]
 
 const settingsNavEntry: { view: View; label: string; icon: string } = {
   view: 'settings',
@@ -190,12 +192,31 @@ function App(): React.JSX.Element {
   const expansionHistory = useExpansionHistory(conversationId, state.turns)
 
   const canvas = useCanvas()
-  const { openCanvas, canvasId } = canvas
+  const { openCanvas, newCanvas, canvasId } = canvas
 
-  const startNewChat = useCallback(() => {
-    newChat()
-    setView('chat')
-  }, [newChat])
+  const features = useFeatures()
+  const navEntries = mainNavEntries.filter((entry) => !entry.feature || features[entry.feature])
+
+  // A view switched off in Settings while open falls back to the canvas. Only on the switch:
+  // a saved chat or look-up opened from a history still shows in the chat view.
+  const [seenFeatures, setSeenFeatures] = useState(features)
+  if (seenFeatures !== features) {
+    setSeenFeatures(features)
+    if ((view === 'chat' && !features.chat) || (view === 'lookup-guide' && !features.lookup)) {
+      setView('canvas')
+    }
+  }
+
+  /** Ctrl/Cmd+N: a new chat, or a new canvas while Chat is switched off. */
+  const startNew = useCallback(() => {
+    if (features.chat) {
+      newChat()
+      setView('chat')
+    } else {
+      newCanvas()
+      setView('canvas')
+    }
+  }, [features.chat, newChat, newCanvas])
 
   // First run: with no connection yet, land on adding one, unless the user already moved on.
   useEffect(() => {
@@ -290,7 +311,7 @@ function App(): React.JSX.Element {
       } else if (key === 'n') {
         e.preventDefault()
         setShowShortcuts(false)
-        startNewChat()
+        startNew()
       } else if (key === ',') {
         e.preventDefault()
         setShowShortcuts(false)
@@ -299,7 +320,7 @@ function App(): React.JSX.Element {
     }
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [startNewChat])
+  }, [startNew])
 
   return (
     <div className="app">
@@ -320,7 +341,7 @@ function App(): React.JSX.Element {
           <span className="sidebar-brand-name">Delta Explorer</span>
         </div>
         <nav className="sidebar-nav">
-          {mainNavEntries.map((entry) => (
+          {navEntries.map((entry) => (
             <button
               key={entry.view}
               className={`sidebar-nav-item${view === entry.view ? ' active' : ''}`}
@@ -349,6 +370,7 @@ function App(): React.JSX.Element {
       <div className="app-main">
         {view === 'home' && (
           <HomeView
+            features={features}
             onNavigate={setView}
             onOpenConversation={openConversation}
             onOpenSearch={openSearch}

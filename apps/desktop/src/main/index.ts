@@ -10,6 +10,8 @@ import {
   applyAppSettings,
   registerHotkey,
   currentCloseToTray,
+  currentLookupEnabled,
+  onAppConfigChanged,
   registerConfigIpcHandlers,
   DEFAULT_HOTKEY
 } from './config'
@@ -318,20 +320,7 @@ if (!hasSingleInstanceLock) {
 
     const settings = loadAppSettings()
     applyAppSettings(settings)
-    try {
-      await registerHotkey(settings.hotkey, handleHotkeyPressed)
-    } catch (err) {
-      // A corrupt/hand-edited hotkey must never prevent the window from opening.
-      console.warn(
-        `Failed to register hotkey "${settings.hotkey}"; falling back to ${DEFAULT_HOTKEY}:`,
-        err
-      )
-      try {
-        await registerHotkey(DEFAULT_HOTKEY, handleHotkeyPressed)
-      } catch (fallbackErr) {
-        console.warn('Failed to register the fallback hotkey:', fallbackErr)
-      }
-    }
+    if (settings.lookupEnabled) await registerStartupHotkey(settings.hotkey)
 
     createWindow()
     startKbAutoMaintenance()
@@ -470,18 +459,38 @@ app.on('before-quit', () => {
   isQuitting = true
 })
 
-function createTray(): void {
-  if (tray) return
-  tray = new Tray(icon)
-  tray.setToolTip('Delta Explorer')
+/* ---- Look-up key ---- */
 
-  const contextMenu = Menu.buildFromTemplate([
-    {
-      label: 'New Look-up',
-      click: () => {
-        void handleHotkeyPressed().catch((err) => console.warn('Look-up failed:', err))
-      }
-    },
+async function registerStartupHotkey(hotkey: string): Promise<void> {
+  try {
+    await registerHotkey(hotkey, handleHotkeyPressed)
+  } catch (err) {
+    // A corrupt/hand-edited hotkey must never prevent the window from opening.
+    console.warn(`Failed to register hotkey "${hotkey}"; falling back to ${DEFAULT_HOTKEY}:`, err)
+    try {
+      await registerHotkey(DEFAULT_HOTKEY, handleHotkeyPressed)
+    } catch (fallbackErr) {
+      console.warn('Failed to register the fallback hotkey:', fallbackErr)
+    }
+  }
+}
+
+/* ---- Tray ---- */
+
+/** The tray offers a look-up only while look-ups are switched on in Settings. */
+function buildTrayMenu(): Menu {
+  const lookupItems: Electron.MenuItemConstructorOptions[] = currentLookupEnabled
+    ? [
+        {
+          label: 'New Look-up',
+          click: () => {
+            void handleHotkeyPressed().catch((err) => console.warn('Look-up failed:', err))
+          }
+        }
+      ]
+    : []
+  return Menu.buildFromTemplate([
+    ...lookupItems,
     {
       label: 'Show Delta Explorer',
       click: () => showMainWindow()
@@ -494,9 +503,14 @@ function createTray(): void {
       }
     }
   ])
+}
 
-  tray.setContextMenu(contextMenu)
-
+function createTray(): void {
+  if (tray) return
+  tray = new Tray(icon)
+  tray.setToolTip('Delta Explorer')
+  tray.setContextMenu(buildTrayMenu())
+  onAppConfigChanged(() => tray?.setContextMenu(buildTrayMenu()))
   tray.on('click', () => showMainWindow())
 }
 

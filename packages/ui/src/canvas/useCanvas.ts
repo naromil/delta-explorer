@@ -105,7 +105,13 @@ import {
   withoutActivityLabel
 } from '../lib/tool-activity'
 
-export function useCanvas(asker?: CanvasAsker | null): CanvasState {
+export interface CanvasOptions {
+  /** Start on a new, empty canvas instead of reopening the newest one (the desktop app). */
+  startFresh?: boolean
+}
+
+export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): CanvasState {
+  const startFresh = options?.startFresh ?? false
   const host = useUiHost()
   const [doc, setDoc] = useState<CanvasDoc>(emptyDoc)
   const [loaded, setLoaded] = useState(false)
@@ -1198,7 +1204,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       .listConversations()
       .then((list) => {
         setSessions(list)
-        const newest = list.find((item) => item.source === 'canvas')
+        const newest = startFresh ? undefined : list.find((item) => item.source === 'canvas')
         if (newest) void openCanvas(newest.id)
         else setLoaded(true)
       })
@@ -1206,7 +1212,7 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         console.warn('Failed to load canvases:', err)
         setLoaded(true)
       })
-  }, [host, openCanvas])
+  }, [host, openCanvas, startFresh])
 
   /* ---- Streaming ---- */
 

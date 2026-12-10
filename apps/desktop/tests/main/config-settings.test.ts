@@ -34,6 +34,8 @@ vi.mock('../../src/main/services/local-shortcut', () => ({
 }))
 
 const DEFAULTS = {
+  chatEnabled: false,
+  lookupEnabled: false,
   hotkey: 'Ctrl+Shift+D',
   closeToTray: true,
   lookupContextMode: 'none',
@@ -95,6 +97,16 @@ describe('normalizeAppSettings', () => {
     expect(normalizeAppSettings({ guidanceMarks: 'no' }).guidanceMarks).toBe(true)
   })
 
+  it('defaults chat and look-up off, so the canvas is where people start', () => {
+    expect(normalizeAppSettings({}).chatEnabled).toBe(false)
+    expect(normalizeAppSettings({}).lookupEnabled).toBe(false)
+    expect(normalizeAppSettings({ chatEnabled: true, lookupEnabled: true })).toMatchObject({
+      chatEnabled: true,
+      lookupEnabled: true
+    })
+    expect(normalizeAppSettings({ chatEnabled: 'yes' }).chatEnabled).toBe(false)
+  })
+
   it('defaults belief notes off, an experiment the user switches on (#129)', () => {
     expect(normalizeAppSettings({}).beliefNotes).toBe(false)
     expect(normalizeAppSettings({ beliefNotes: true }).beliefNotes).toBe(true)
@@ -104,6 +116,8 @@ describe('normalizeAppSettings', () => {
 
 describe('mergeAppSettings', () => {
   const current = {
+    chatEnabled: true,
+    lookupEnabled: true,
     hotkey: 'Ctrl+Space',
     closeToTray: false,
     lookupContextMode: 'clipboard' as const,

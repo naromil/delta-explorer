@@ -3,7 +3,10 @@ import { readFileSync, existsSync, mkdirSync } from 'fs'
 import { app, ipcMain, globalShortcut, nativeTheme } from 'electron'
 import { materialsGrants } from './materials/grants'
 import type { MaterialsDropResult } from '../shared/materials'
-import { registerGlobalShortcutPortal } from './services/global-shortcut'
+import {
+  registerGlobalShortcutPortal,
+  unregisterGlobalShortcutPortal
+} from './services/global-shortcut'
 import { configureLocalShortcut, setHotkeyCaptureActive } from './services/local-shortcut'
 import { handleHotkeyPressed } from './lookup/lookup'
 import { writeFileAtomicSync } from './services/atomic-file'
@@ -43,6 +46,10 @@ export class RoleUnassignedError extends Error {
 export type { Connection, RoleAssignment, ModelConfig } from './models/registries'
 
 interface AppSettings {
+  /** The Chat view (off by default: the canvas is where people start). */
+  chatEnabled: boolean
+  /** The look-up popup and its global hotkey (off by default; nothing is bound while off). */
+  lookupEnabled: boolean
   hotkey: string
   closeToTray: boolean
   lookupContextMode: LookupContextMode
@@ -172,6 +179,20 @@ export async function registerHotkey(accelerator: string, onPressed: () => void)
   return false
 }
 
+/** Lets go of the look-up key everywhere, so a switched-off look-up holds no system shortcut. */
+export async function releaseHotkey(): Promise<void> {
+  configureLocalShortcut(currentHotkey, false)
+  if (!globalHotkeyRegistered) return
+  globalHotkeyRegistered = false
+  if (isWaylandSession()) {
+    await unregisterGlobalShortcutPortal().catch((err) => {
+      console.warn('Failed to release the look-up shortcut:', err)
+    })
+  } else if (globalShortcut.isRegistered(currentHotkey)) {
+    globalShortcut.unregister(currentHotkey)
+  }
+}
+
 export function getHotkeyStatus(): HotkeyStatus {
   return {
     accelerator: currentHotkey,
@@ -180,11 +201,14 @@ export function getHotkeyStatus(): HotkeyStatus {
 }
 
 export let currentCloseToTray = true
+export let currentLookupEnabled = false
 export let currentLookupContextMode: LookupContextMode = 'none'
 
 /* ---- App general settings management -- */
 
 const DEFAULT_SETTINGS: AppSettings = {
+  chatEnabled: false,
+  lookupEnabled: false,
   hotkey: DEFAULT_HOTKEY,
   closeToTray: true,
   lookupContextMode: 'none',
@@ -203,6 +227,12 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
       ? record.hotkey.trim()
       : DEFAULT_SETTINGS.hotkey
   return {
+    chatEnabled:
+      typeof record.chatEnabled === 'boolean' ? record.chatEnabled : DEFAULT_SETTINGS.chatEnabled,
+    lookupEnabled:
+      typeof record.lookupEnabled === 'boolean'
+        ? record.lookupEnabled
+        : DEFAULT_SETTINGS.lookupEnabled,
     hotkey,
     closeToTray:
       typeof record.closeToTray === 'boolean' ? record.closeToTray : DEFAULT_SETTINGS.closeToTray,
@@ -251,6 +281,7 @@ export function loadAppSettings(): AppSettings {
 
 export function applyAppSettings(settings: AppSettings): void {
   currentCloseToTray = settings.closeToTray
+  currentLookupEnabled = settings.lookupEnabled
   currentLookupContextMode = settings.lookupContextMode
   // Every window follows through `prefers-color-scheme`, so an open popup restyles
   // live and a new one paints correctly from its first frame, with no extra IPC.
@@ -445,6 +476,23 @@ function notifyAppConfigChanged(): void {
 
 /* ---- IPC handlers ---- */
 
+function persistSettings(settings: AppSettings): {
+  success: boolean
+  hotkeyMode: 'global' | 'local'
+  error?: string
+} {
+  const ok = saveAppSettings(settings)
+  if (ok) {
+    applyAppSettings(settings)
+    notifyAppConfigChanged()
+  }
+  return {
+    success: ok,
+    hotkeyMode: getHotkeyStatus().mode,
+    ...(ok ? {} : { error: 'Failed to save settings.' })
+  }
+}
+
 export function registerConfigIpcHandlers(): void {
   // Settings (hotkey)
   ipcMain.handle(
@@ -455,6 +503,11 @@ export function registerConfigIpcHandlers(): void {
     ): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> => {
       const previous = loadAppSettings()
       const normalized = mergeAppSettings(previous, patch)
+
+      if (!normalized.lookupEnabled) {
+        await releaseHotkey()
+        return persistSettings(normalized)
+      }
 
       let registered: boolean
       try {
@@ -482,16 +535,7 @@ export function registerConfigIpcHandlers(): void {
         }
       }
 
-      const ok = saveAppSettings(normalized)
-      if (ok) {
-        applyAppSettings(normalized)
-        notifyAppConfigChanged()
-      }
-      return {
-        success: ok,
-        hotkeyMode: getHotkeyStatus().mode,
-        ...(ok ? {} : { error: 'Failed to save settings.' })
-      }
+      return persistSettings(normalized)
     }
   )
 

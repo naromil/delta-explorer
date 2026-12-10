@@ -26,6 +26,8 @@ declare global {
         probeModel?: string
       ) => Promise<ConnectionTestResult>
       loadSettings: () => Promise<{
+        chatEnabled: boolean
+        lookupEnabled: boolean
         hotkey: string
         closeToTray: boolean
         lookupContextMode: string
@@ -36,6 +38,8 @@ declare global {
       }>
       /** A partial update: omitted fields keep their stored value. */
       saveSettings: (settings: {
+        chatEnabled?: boolean
+        lookupEnabled?: boolean
         hotkey?: string
         closeToTray?: boolean
         lookupContextMode?: string

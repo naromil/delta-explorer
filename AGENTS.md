@@ -379,7 +379,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   lists in `electron-builder.yml` are ours on purpose, because the defaults break on current distros.
   After changing them, test install, launch, upgrade and removal on a real distro image.
 - **Config files** live under `{userData}/config/` (`providers.json`, `settings.json`).
-  `settings.json` holds `hotkey`, `closeToTray`, `lookupContextMode`
+  `settings.json` holds `chatEnabled` and `lookupEnabled` (both default `false`, see below), `hotkey`, `closeToTray`, `lookupContextMode`
   (default `'none'`), `kbAutoMaintain` (default `true`), `guidanceMarks` (default `true`), `beliefNotes` (default `false`), `theme`
   (`dark` / `light` / `system`, default `dark`); `save-settings` merges a **partial** patch over the stored settings
   (`mergeAppSettings`), so a caller sends only the fields it changes.
@@ -429,7 +429,15 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 - **`@renderer` path alias** is defined in `electron.vite.config.ts` as
   `src/renderer/src` and available for renderer imports, though current code uses
   relative paths to `shared/` instead.
-- **Tray support**: `index.ts` creates a `Tray` with context menu (New Look-up, Show Delta Explorer, Quit);
+- **Chat and look-up are off by default; the canvas is where people start.** `chatEnabled` and
+  `lookupEnabled` (Settings → General → Features, `FeatureToggles.tsx`) gate them. While chat is off
+  the sidebar has no Chat entry, Home offers "Open the canvas" and Ctrl/Cmd+N starts a new canvas;
+  a saved chat or look-up opened from a history still shows in the chat view. While look-up is off
+  no hotkey is bound (`releaseHotkey` in `config.ts`; startup skips `registerHotkey`), the tray has
+  no New Look-up (`buildTrayMenu`, rebuilt on every config change), and the Look-Up Guide, the
+  hotkey field and the context source are hidden. The renderer reads both through `useFeatures`
+  (`hooks/useFeatures.ts`), which the toggles update live with `announceFeatures`.
+- **Tray support**: `index.ts` creates a `Tray` with context menu (New Look-up while look-ups are on, Show Delta Explorer, Quit);
   `createTray()` is idempotent, so repeated `whenReady` paths cannot stack trays.
   `config.ts:currentCloseToTray` controls whether closing the main window hides to tray
   instead of quitting. The `close` handler in `createWindow` checks

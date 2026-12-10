@@ -27,6 +27,8 @@ const api = {
     probeModel?: string
   ): Promise<ConnectionTestResult> => ipcRenderer.invoke('provider-test', connection, probeModel),
   loadSettings: (): Promise<{
+    chatEnabled: boolean
+    lookupEnabled: boolean
     hotkey: string
     closeToTray: boolean
     lookupContextMode: string
@@ -35,6 +37,8 @@ const api = {
     theme: string
   }> => ipcRenderer.invoke('load-settings'),
   saveSettings: (settings: {
+    chatEnabled?: boolean
+    lookupEnabled?: boolean
     hotkey?: string
     closeToTray?: boolean
     lookupContextMode?: string

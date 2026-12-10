@@ -2,10 +2,13 @@ import { useState, useEffect } from 'react'
 import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
 import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
 import { formatRelativeTime } from '@delta/ui/lib/format'
+import type { Features } from '../../hooks/useFeatures'
 
-type HomeTarget = 'chat' | 'knowledge' | 'lookup-guide'
+type HomeTarget = 'chat' | 'canvas' | 'knowledge' | 'lookup-guide'
 
 interface HomeViewProps {
+  /** Chat and Look-up are switched off by default; Home offers only what is on. */
+  features: Features
   onNavigate?: (view: HomeTarget) => void
   onOpenConversation?: (target: ConversationTarget) => void
   onOpenSearch?: () => void
@@ -25,6 +28,23 @@ function ChatIcon(): React.JSX.Element {
       aria-hidden="true"
     >
       <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
+    </svg>
+  )
+}
+
+function CanvasIcon(): React.JSX.Element {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <rect x="3" y="3" width="11" height="11" rx="1" />
+      <path d="M14 8h6a1 1 0 011 1v11a1 1 0 01-1 1H9a1 1 0 01-1-1v-6" />
     </svg>
   )
 }
@@ -65,6 +85,7 @@ function SearchIcon(): React.JSX.Element {
 }
 
 function HomeView({
+  features,
   onNavigate,
   onOpenConversation,
   onOpenSearch
@@ -109,15 +130,27 @@ function HomeView({
       </div>
       <div className="view-shell-content">
         <div className="home-actions">
-          <button className="home-action" onClick={() => onNavigate?.('chat')}>
-            <span className="home-action-icon">
-              <ChatIcon />
-            </span>
-            <span className="home-action-body">
-              <span className="home-action-title">Start a chat</span>
-              <span className="home-action-desc">Ask anything — Delta Explorer remembers.</span>
-            </span>
-          </button>
+          {features.chat ? (
+            <button className="home-action" onClick={() => onNavigate?.('chat')}>
+              <span className="home-action-icon">
+                <ChatIcon />
+              </span>
+              <span className="home-action-body">
+                <span className="home-action-title">Start a chat</span>
+                <span className="home-action-desc">Ask anything — Delta Explorer remembers.</span>
+              </span>
+            </button>
+          ) : (
+            <button className="home-action" onClick={() => onNavigate?.('canvas')}>
+              <span className="home-action-icon">
+                <CanvasIcon />
+              </span>
+              <span className="home-action-body">
+                <span className="home-action-title">Open the canvas</span>
+                <span className="home-action-desc">Ask anything and explore it card by card.</span>
+              </span>
+            </button>
+          )}
           <button className="home-action" onClick={() => onNavigate?.('knowledge')}>
             <span className="home-action-icon">
               <BookIcon />
@@ -127,16 +160,18 @@ function HomeView({
               <span className="home-action-desc">Curate your recent chats into notes.</span>
             </span>
           </button>
-          <button className="home-action" onClick={() => onNavigate?.('lookup-guide')}>
-            <span className="home-action-icon">
-              <SearchIcon />
-            </span>
-            <span className="home-action-body">
-              <span className="home-action-title">Look something up</span>
-              <span className="home-action-desc">Screen context, one hotkey away.</span>
-              {hotkey && <kbd className="kbd home-action-hotkey">{hotkey}</kbd>}
-            </span>
-          </button>
+          {features.lookup && (
+            <button className="home-action" onClick={() => onNavigate?.('lookup-guide')}>
+              <span className="home-action-icon">
+                <SearchIcon />
+              </span>
+              <span className="home-action-body">
+                <span className="home-action-title">Look something up</span>
+                <span className="home-action-desc">Screen context, one hotkey away.</span>
+                {hotkey && <kbd className="kbd home-action-hotkey">{hotkey}</kbd>}
+              </span>
+            </button>
+          )}
         </div>
 
         {onOpenConversation && recent.length > 0 && (
