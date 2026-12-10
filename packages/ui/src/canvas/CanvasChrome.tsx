@@ -89,20 +89,25 @@ export function CanvasZoomBar({
   zoomValueRef,
   viewportRef,
   minimapOpen,
+  reading,
   helpOpen,
   onZoomBy,
   onShowEverything,
   onToggleMinimap,
+  onToggleReading,
   onToggleHelp
 }: {
   /** Painted with the live zoom outside React, as the plane moves. */
   zoomValueRef: RefObject<HTMLSpanElement | null>
   viewportRef: RefObject<CanvasViewport>
   minimapOpen: boolean
+  /** Reading mode is on (T81). */
+  reading: boolean
   helpOpen: boolean
   onZoomBy: (factor: number) => void
   onShowEverything: () => void
   onToggleMinimap: () => void
+  onToggleReading: () => void
   onToggleHelp: () => void
 }): React.JSX.Element {
   return (
@@ -151,6 +156,15 @@ export function CanvasZoomBar({
         onClick={onToggleMinimap}
       >
         <CanvasIcon name="map" />
+      </button>
+      <button
+        type="button"
+        className={`canvas-tool${reading ? ' is-toggled' : ''}`}
+        aria-pressed={reading}
+        data-tip="Reading mode: cards off the selected card's thread step aside  (L)"
+        onClick={onToggleReading}
+      >
+        Read
       </button>
       <button
         type="button"

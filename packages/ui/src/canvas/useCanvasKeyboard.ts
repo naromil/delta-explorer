@@ -25,8 +25,12 @@ export interface CanvasKeyboardActions {
    * Returns false when the card was not answering.
    */
   stopAnswer?: ((id: string) => boolean) | null
+  /** Esc in reading mode (T81) brings back the cards that stepped aside, before the selection. */
+  leaveReading?: (() => void) | null
   /** Esc with nothing left to cancel, such as closing the extension's canvas overlay. */
   escapeIdle?: (() => void) | null
+  /** L: reading mode on or off (T81). */
+  toggleReading?: () => void
   toggleHelp: () => void
   holdSpace: (held: boolean) => void
   chooseTool: (tool: CanvasTool) => void
@@ -128,6 +132,10 @@ function handleEscape(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
     e.preventDefault()
     return
   }
+  if (actions.leaveReading) {
+    actions.leaveReading()
+    return
+  }
   const idle =
     actions.selectedRef.current.size > 0
       ? actions.clearSelection
@@ -170,6 +178,9 @@ function handlePlainKey(e: KeyboardEvent, actions: CanvasKeyboardActions): void 
     actions.toggleOutline()
   } else if (key === 'm') {
     actions.toggleMinimap()
+  } else if (key === 'l' && actions.toggleReading) {
+    e.preventDefault()
+    actions.toggleReading()
   } else if (key === 'z') {
     actions.zoomToSelection()
   } else if (key === 'n') {

@@ -68,6 +68,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['O'], what: 'Outline of every card' },
       { keys: ['Ctrl', 'F'], what: 'Search this canvas' },
       { keys: ['M'], what: 'Show or hide the map' },
+      {
+        keys: ['L'],
+        what: 'Reading mode: cards off the selected card’s thread step aside; L or Esc leaves'
+      },
       { keys: ['PgUp', 'PgDn'], what: 'Scroll the focused card' },
       { keys: ['Z'], what: 'Zoom to the selection' },
       { keys: ['+', '−', '0', '1'], what: 'Zoom in, zoom out, show everything, 100%' },

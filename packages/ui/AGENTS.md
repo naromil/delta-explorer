@@ -134,6 +134,16 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   `visibility: hidden`, never `display: none`, because a card finishing out there still measures its
   answer. `.canvas-card-body` has `scrollbar-gutter: stable`: without it a fitted answer can wrap one
   line longer under the scrollbar it had, and so keep the scrollbar.
+- **Reading mode is view-only** (T81, `reading-mode.ts`). L, or the zoom bar's Read, reads the
+  selected card (else `currentIdRef`'s, else the newest answer); `select()` moves it with any
+  later single selection (#158), and L or Esc (after a cancel or a stopped answer, before clearing
+  the selection) leaves. `readingThread` is the card read, what it continues or expands from up to
+  the start, and its continuations; `readingAsides` gives every other expansion card and added
+  (`spawned`) card a `scale` into `ASIDE_SIZE` with a `dx`/`dy` that keeps the side facing its
+  host still. `CanvasCardView` draws that as `translate() scale()` on its own transform
+  (`transform-origin: 0 0`, so it eases both ways), `is-aside` dims it and shows its face, and its
+  links dim. No rect changes, nothing is saved or undone; an aside card without a summary is
+  summed up as on zoom-out.
 - **Collapsing goes through `resizeCard`** (`setCardCollapsed`), so what is joined below follows.
   `collapsedFrom` is the height to return to, and anything sizing from a card (`openCardSize`) must use
   that, not `rect.h`. Regenerate

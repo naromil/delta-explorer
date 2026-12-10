@@ -122,6 +122,8 @@
   position: absolute;
   top: 0;
   left: 0;
+  /* Reading mode scales an aside card from here; its rect's translate already places it. */
+  transform-origin: 0 0;
   z-index: 1;
   cursor: default;
   transition:
@@ -589,6 +591,69 @@
 .canvas-surface[data-far] .canvas-card-resize,
 .canvas-surface[data-far] .canvas-continue {
   visibility: hidden;
+}
+
+/* ---- Reading mode (T81): off the thread read, a card steps aside. It is drawn smaller (a
+   `scale()` on its transform, `--aside-scale`) and dimmed, and shows its face as it would far
+   out, fading in over the answer while it shrinks; the answer hides once it has settled. ---- */
+
+.canvas-card.is-aside {
+  opacity: 0.6;
+}
+
+.canvas-card.is-aside .canvas-card-lod {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 6;
+  line-clamp: 6;
+  padding: calc(8px / (var(--canvas-zoom) * var(--aside-scale)));
+  font-size: calc(12px / (var(--canvas-zoom) * var(--aside-scale)));
+  line-height: 1.3;
+  color: var(--text-1);
+  background: var(--card-header, var(--surface-2));
+  box-shadow: inset 0 0 0 calc(1px / (var(--canvas-zoom) * var(--aside-scale))) var(--border-strong);
+  opacity: 1;
+  pointer-events: auto;
+  cursor: pointer;
+  user-select: none;
+  animation: canvas-aside-face-in var(--canvas-settle) var(--canvas-ease) both;
+}
+
+.canvas-card.is-aside .canvas-card-lod.is-summary {
+  --face-size: max(var(--face-fit), calc(9px / (var(--canvas-zoom) * var(--aside-scale))));
+  --face-lines: max(
+    1,
+    round(down, calc((var(--face-h) - 1.2 * var(--face-size)) / (1.3 * var(--face-size))), 1)
+  );
+  -webkit-line-clamp: var(--face-lines);
+  line-clamp: var(--face-lines);
+  padding: 0.6em 0.6em max(0.6em, calc(var(--face-h) - 0.6em - var(--face-lines) * 1.3em));
+  font-size: var(--face-size);
+  overflow: clip;
+  overflow-clip-margin: content-box;
+}
+
+/* Kept in layout, like far out, as an aside card finishing its answer still measures it. */
+.canvas-card.is-aside .canvas-card-header,
+.canvas-card.is-aside .canvas-card-body {
+  visibility: hidden;
+  transition: visibility 0s linear var(--canvas-settle);
+}
+
+.canvas-card.is-aside .canvas-card-resize,
+.canvas-card.is-aside .canvas-continue {
+  visibility: hidden;
+}
+
+@keyframes canvas-aside-face-in {
+  from {
+    opacity: 0;
+  }
 }
 
 .canvas-skeleton {

@@ -13,7 +13,8 @@ function actionsWith(selected: string[] = []): CanvasKeyboardActions {
     closeHelp: null,
     cancelPlacing: null,
     cancelDraft: null,
-    resetTool: null
+    resetTool: null,
+    leaveReading: null
   }
   return new Proxy(refs as unknown as CanvasKeyboardActions, {
     get: (target, name, receiver) => {
@@ -66,6 +67,22 @@ describe('canvas keys', () => {
     const e = press(key, actions)
     expect(actions[action]).toHaveBeenCalledOnce()
     expect(e.preventDefault).toHaveBeenCalled()
+  })
+
+  it('L turns reading mode on and off, with or without a selection, never Ctrl+L', () => {
+    const actions = actionsWith()
+    const e = press('l', actions)
+    expect(actions.toggleReading).toHaveBeenCalledOnce()
+    expect(e.preventDefault).toHaveBeenCalled()
+    const selected = actionsWith(['card'])
+    press('L', selected)
+    expect(selected.toggleReading).toHaveBeenCalledOnce()
+    const ctrl = actionsWith()
+    handleKeyDown(
+      { ...press('Shift', ctrl), key: 'l', ctrlKey: true } as unknown as KeyboardEvent,
+      ctrl
+    )
+    expect(ctrl.toggleReading).not.toHaveBeenCalled()
   })
 
   it('leaves a key alone when it is being typed into a field', () => {
@@ -168,6 +185,20 @@ describe('canvas keys', () => {
     expect(actions.stopAnswer).toHaveBeenCalledWith('card')
     expect(e.preventDefault).toHaveBeenCalled()
     expect(actions.clearSelection).not.toHaveBeenCalled()
+  })
+
+  // Reading mode (T81): Esc brings the aside cards back first, the selection stays.
+  it('leaves reading mode before it clears the selection, after stopping an answer', () => {
+    const actions = actionsWith(['card'])
+    const leave = vi.fn()
+    Object.assign(actions, { leaveReading: leave })
+    vi.mocked(actions.stopAnswer!).mockReturnValue(false)
+    escapeOnCard('card', actions)
+    expect(leave).toHaveBeenCalledOnce()
+    expect(actions.clearSelection).not.toHaveBeenCalled()
+    vi.mocked(actions.stopAnswer!).mockReturnValue(true)
+    escapeOnCard('card', actions)
+    expect(leave).toHaveBeenCalledOnce()
   })
 
   it('clears the selection when the focused card is not answering', () => {
