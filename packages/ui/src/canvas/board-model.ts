@@ -94,6 +94,8 @@ export interface Draft {
   context?: CanvasContextLink[]
   /** Dimensions its answer may choose: all of a default size, none of one the user drew. */
   unfixed?: CanvasAxes
+  /** Put down centred on a point: its first fit keeps that centre (#151). */
+  centred?: true
 }
 
 /** A chosen expansion waiting for the rectangle that decides its size. */
@@ -193,6 +195,7 @@ export const WHEEL_LATCH_MS = 160
 /** The draft at its new size; a dimension the user changed is theirs from then on. */
 export function withDraftRect(draft: Draft, before: CanvasRect, rect: CanvasRect): Draft {
   const unfixed = unfixedAfterResize(draft.unfixed, before, rect)
-  const resized = { ...draft, rect }
+  // A draft the user moved or sized is placed by them, not around the pointer.
+  const resized = withoutField({ ...draft, rect }, 'centred')
   return unfixed ? { ...resized, unfixed } : withoutField(resized, 'unfixed')
 }

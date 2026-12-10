@@ -265,7 +265,9 @@ export interface CanvasState {
     context?: readonly CanvasContextLink[],
     spawned?: CanvasSpawnedForm,
     /** Dimensions the answer may choose (all by default); one the user sized is fixed. */
-    unfixed?: CanvasAxes
+    unfixed?: CanvasAxes,
+    /** Put down centred on a point, so its first fit keeps that centre (#151). */
+    centred?: boolean
   ) => string
   /** Puts a page on the canvas as the first context of every session continuing it. */
   addPage: (rect: CanvasRect | undefined, page: CanvasPageInput) => string

@@ -636,7 +636,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       sources: readonly string[] = [],
       context: readonly CanvasContextLink[] = [],
       spawned: CanvasSpawnedForm = {},
-      unfixed: CanvasAxes = BOTH_AXES
+      unfixed: CanvasAxes = BOTH_AXES,
+      centred = false
     ): string => {
       const userTurnId = allocateTurnId()
       const turnId = allocateTurnId()
@@ -650,7 +651,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
         ...(sources.length > 0 ? { sources: [...sources] } : {}),
         ...(spawned.spawned ? { spawned: true as const } : {}),
         ...(spawned.relation ? { relation: spawned.relation } : {}),
-        ...(unfixed.w || unfixed.h ? { unfixed: { ...unfixed } } : {})
+        ...(unfixed.w || unfixed.h ? { unfixed: { ...unfixed } } : {}),
+        ...(centred && (unfixed.w || unfixed.h) ? { centred: true as const } : {})
       }
       if (metaRef.current.title === UNTITLED) nameCanvas(question)
       updateDoc((prev) => ({

@@ -20,6 +20,7 @@ import {
   continuationCandidates,
   continuationParent,
   fitCardToAnswer,
+  withSizeFixed,
   fittedCardSize,
   unfixedAfterResize,
   unfixedAxes,
@@ -1239,6 +1240,31 @@ describe('a card sized by its answer', () => {
   it('leaves a card the user sized alone, and every card from before', () => {
     const cards = [message('a', 1, rect(0, 0, 400, 280))]
     expect(fitCardToAnswer(cards, 'a', () => 900)).toEqual([])
+  })
+
+  it('keeps the centre of a card put down centred while nothing joins it (#151)', () => {
+    const centred = { ...open(message('a', 1, rect(-280, -220, 560, 440))), centred: true as const }
+    expect(fitCardToAnswer([centred], 'a', () => 200)).toEqual([
+      { id: 'a', rect: rect(-280, -100, 560, 200) }
+    ])
+    // Joined to another card, it sizes from its free sides as before: here it stays on b.
+    const below = message('b', 3, rect(-280, 220, 560, 100))
+    expect(fitCardToAnswer([centred, below], 'a', () => 200)).toEqual([
+      { id: 'a', rect: rect(-280, 20, 560, 200) }
+    ])
+  })
+
+  it('grows a centred card evenly and pushes what it reaches', () => {
+    const centred = { ...open(message('a', 1, rect(0, 0, 400, 200))), centred: true as const }
+    const below = message('b', 3, rect(0, 250, 400, 100))
+    const updates = fitCardToAnswer([centred, below], 'a', () => 400)
+    expect(updates).toContainEqual({ id: 'a', rect: rect(0, -100, 400, 400) })
+    expect(updates).toContainEqual({ id: 'b', rect: rect(0, 300, 400, 100) })
+  })
+
+  it('forgets the centre once the card is sized', () => {
+    const centred = { ...open(message('a', 1, rect(0, 0, 400, 200))), centred: true as const }
+    expect(withSizeFixed(centred)).toEqual(message('a', 1, rect(0, 0, 400, 200)))
   })
 
   it('fits the height and keeps the width when the answer is not taller than wide', () => {

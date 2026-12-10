@@ -1459,7 +1459,7 @@ function CanvasBoard({
         cardRects(cardsRef.current),
         NEW_SESSION_GAP / 2
       )
-      openDraft({ rect, sessions: [] })
+      openDraft({ rect, sessions: [], centred: true })
     },
     [openDraft]
   )
@@ -1472,7 +1472,16 @@ function CanvasBoard({
         cardRects(cardsRef.current),
         NEW_SESSION_GAP / 2
       )
-      currentIdRef.current = canvas.ask(rect, dropQuestion(items), undefined)
+      currentIdRef.current = canvas.ask(
+        rect,
+        dropQuestion(items),
+        undefined,
+        [],
+        [],
+        {},
+        BOTH_AXES,
+        true
+      )
       select([])
     }
   }, [canvas, pointerInWorld, select])
@@ -2264,7 +2273,8 @@ function CanvasBoard({
       draft?.sourceIds,
       draft?.context?.filter((link) => known.has(link.from) && !inHistory.includes(link.from)),
       {},
-      draft?.unfixed ?? {}
+      draft?.unfixed ?? {},
+      draft?.centred === true
     )
     currentIdRef.current = id
     select([])
@@ -2287,7 +2297,8 @@ function CanvasBoard({
       sessions: draft.sessions,
       ...(draft.sourceIds ? { sourceIds: draft.sourceIds } : {}),
       ...(draft.context ? { context: draft.context } : {}),
-      ...(draft.unfixed ? { unfixed: draft.unfixed } : {})
+      ...(draft.unfixed ? { unfixed: draft.unfixed } : {}),
+      ...(draft.centred ? { centred: draft.centred } : {})
     })
   }
 

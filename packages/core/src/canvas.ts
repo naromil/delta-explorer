@@ -57,6 +57,8 @@ export interface CanvasMessageCard {
   collapsedFrom?: number
   /** Sides its answer may still size; see `fitCardToAnswer`. */
   unfixed?: CanvasAxes
+  /** Put down centred on a point: its first fit keeps that centre while nothing joins it. */
+  centred?: true
 }
 
 /** One expansion, linked from its term in `hostId`, and otherwise a card like any other. */
@@ -878,9 +880,10 @@ export function resizeFollowerIds(
  * or on each axis the side with nothing joined to it (`free`), so what is joined to the card
  * stays where it is. When both sides are joined, the side joined to the card's parent stays
  * and the other moves (T56); the right or bottom when neither or both hold the parent, or
- * when both sides are free.
+ * when both sides are free. `centre` moves both sides of each axis evenly, so the card keeps
+ * its centre: the first fit of a card put down centred on the pointer with nothing joined (#151).
  */
-export type ResizeFrom = 'far' | 'free'
+export type ResizeFrom = 'far' | 'free' | 'centre'
 
 /** The card a card continues or expands: what a `free` resize keeps it against. */
 function parentCardId(cards: CanvasCard[], id: string): string | undefined {
@@ -945,9 +948,29 @@ function resizeAlongFrom(
   from: ResizeFrom,
   parentId?: string
 ): boolean {
+  if (from === 'centre') {
+    // Half the change at the left or top edge, the rest at the right or bottom one.
+    const start = (rects.get(id) as CanvasRect)[dimension]
+    const half = start + Math.round((length - start) / 2)
+    return (
+      resizeAlongNear(rects, id, dimension, half, reach) &&
+      resizeAlong(rects, id, dimension, length, reach)
+    )
+  }
   if (from === 'far' || !resizesFromNear(rects, id, dimension, parentId)) {
     return resizeAlong(rects, id, dimension, length, reach)
   }
+  return resizeAlongNear(rects, id, dimension, length, reach)
+}
+
+/** `resizeAlong` moving the left or top edge instead, writing the result back into `rects`. */
+function resizeAlongNear(
+  rects: CardRects,
+  id: string,
+  dimension: CardDimension,
+  length: number,
+  reach: ResizeReach
+): boolean {
   const before = mirroredRects(rects, dimension)
   const mirrored = new Map(before)
   if (!resizeAlong(mirrored, id, dimension, length, reach)) return false
@@ -1205,7 +1228,11 @@ export function fitCardToAnswer(
   if (!card || card.kind === 'note' || card.collapsedFrom !== undefined) return []
   const size = fittedCardSize(card, unfixedAxes(cards, id), measure)
   if (!size || (size.w === card.rect.w && size.h === card.rect.h)) return []
-  const updates = resizeCardKeepingClear(cards, id, size, 'free') ?? []
+  const joined = cards.some(
+    (other) => other.id !== id && sharedSide(card.rect, other.rect) !== undefined
+  )
+  const from = card.kind === 'message' && card.centred && !joined ? 'centre' : 'free'
+  const updates = resizeCardKeepingClear(cards, id, size, from) ?? []
   const own = updates.find((update) => update.id === id)?.rect
   return own && (own.w !== card.rect.w || own.h !== card.rect.h) ? updates : []
 }
@@ -1241,8 +1268,9 @@ export function withUserMoves(cards: CanvasCard[], updates: CanvasMoveUpdate[]):
 
 /** The card with its size fixed, as it is once its answer has sized it. */
 export function withSizeFixed(card: CanvasCard): CanvasCard {
-  if (card.kind === 'note' || card.kind === 'page' || !card.unfixed) return card
-  return withoutField(card, 'unfixed')
+  const placed = card.kind === 'message' && card.centred ? withoutField(card, 'centred') : card
+  if (placed.kind === 'note' || placed.kind === 'page' || !placed.unfixed) return placed
+  return withoutField(placed, 'unfixed')
 }
 
 /* ---- Session history ---- */
@@ -1729,6 +1757,10 @@ function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
   }
   if (next.kind !== 'message') return next
   if (next.spawned !== undefined && next.spawned !== true) next = withoutField(next, 'spawned')
+  // Centring only matters to a first fit still to come.
+  if (next.centred !== undefined && (next.centred !== true || next.unfixed === undefined)) {
+    next = withoutField(next, 'centred')
+  }
   if (next.relation !== undefined) {
     const relation = typeof next.relation === 'string' ? next.relation.trim() : ''
     if (relation === '') next = withoutField(next, 'relation')
