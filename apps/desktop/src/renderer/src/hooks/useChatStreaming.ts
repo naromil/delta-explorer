@@ -13,7 +13,7 @@ import type { ExpansionTarget, GuidanceMark, RemovedExpansion } from '@delta/cor
 import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
-  setGuidanceMarksInTurns,
+  setGuidanceInTurns,
   setGuidanceStatusInTurns,
   beliefFeedbackFor
 } from '@delta/core/guidance'
@@ -653,8 +653,9 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   )
 
   /**
-   * After an answer, the guidance pass marks a few of its passages. The look-up popup is left
-   * out; the reply is placed only if that answer is still the same text.
+   * After an answer, the guidance pass marks a few of its passages and sums it up (T80; the
+   * summary is kept with the answer). The look-up popup is left out; the reply is placed only
+   * if that answer is still the same text.
    */
   useEffect(() => {
     if (answeredRef.current.length === 0) return
@@ -666,8 +667,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       if (!request) continue
       const { source, messages } = request
       void window.api.chatGuidance(messages).then(
-        (proposals) => {
-          if (proposals.length === 0) return
+        ({ summary, proposals }) => {
+          if (proposals.length === 0 && !summary) return
           setState((prev) => {
             const target = guidanceTarget(prev.turns, scope)
             if (target?.source !== source) return prev
@@ -678,8 +679,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
               guidanceMarkLimit(source),
               guidanceAnchor(source)
             )
-            if (marks.length === 0) return prev
-            return { ...prev, turns: setGuidanceMarksInTurns(prev.turns, scope, marks) }
+            if (marks.length === 0 && !summary) return prev
+            return { ...prev, turns: setGuidanceInTurns(prev.turns, scope, marks, summary) }
           })
           requestSave(false)
         },

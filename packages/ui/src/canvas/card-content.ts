@@ -13,6 +13,8 @@ export interface CanvasCardContent {
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
   marks?: GuidanceMark[]
+  /** The answer's 40–80-word summary from the guidance pass (T80). */
+  summary?: string
   status: CanvasCardStatus
   failure?: string
 }
@@ -44,6 +46,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
       expansions: turn?.expansions ?? [],
       highlights: turn?.highlights,
       marks: turn?.marks,
+      summary: turn?.summary,
       status: streaming ? 'streaming' : failed ? 'failed' : 'done',
       ...(failed ? { failure: blank ? 'Stopped before an answer.' : content } : {})
     }
@@ -56,6 +59,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
     expansions: node?.children ?? [],
     highlights: node?.highlights,
     marks: node?.marks,
+    summary: node?.summary,
     status: node?.status === 'loading' ? 'streaming' : node?.status === 'error' ? 'failed' : 'done',
     ...(node?.status === 'error' ? { failure: node.error ?? 'The answer failed.' } : {})
   }

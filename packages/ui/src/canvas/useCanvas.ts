@@ -41,7 +41,7 @@ import { settleSpawns, soundSpawn, spawnRect, spawnRole } from '@delta/core/canv
 import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
-  setGuidanceMarksInTurns,
+  setGuidanceInTurns,
   setGuidanceStatusInTurns,
   beliefFeedbackFor
 } from '@delta/core/guidance'
@@ -544,8 +544,8 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
   )
 
   /**
-   * After an answer, the host's guidance pass marks a few of its passages. It is placed only
-   * when that answer is still the same text, and never twice on one answer.
+   * After an answer, the host's guidance pass marks a few of its passages and sums it up (T80).
+   * Both are kept only when that answer is still the same text, and never twice on one answer.
    */
   const askGuidance = useCallback(
     (scope: GuidanceScope): void => {
@@ -557,9 +557,9 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       const messages = guidanceMessages(scope, source)
       if (!messages) return
       void guidance(messages).then(
-        (proposals) => {
+        ({ summary, proposals }) => {
           const current = guidanceTarget(docRef.current.turns, scope)
-          if (proposals.length === 0 || current?.source !== source) return
+          if (current?.source !== source) return
           const marks = placeGuidanceMarks(
             source,
             current.expansions,
@@ -567,10 +567,10 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
             guidanceMarkLimit(source),
             guidanceAnchor(source)
           )
-          if (marks.length === 0) return
+          if (marks.length === 0 && !summary) return
           updateDoc((prev) => ({
             ...prev,
-            turns: setGuidanceMarksInTurns(prev.turns, scope, marks)
+            turns: setGuidanceInTurns(prev.turns, scope, marks, summary)
           }))
           requestSave(false)
         },

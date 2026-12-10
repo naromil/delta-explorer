@@ -79,22 +79,27 @@ declare global {
         materials?: string[]
       }) => void
       chatImageSupport: (role: string) => Promise<'yes' | 'no' | 'unknown'>
-      /** Passages of the last answer worth exploring (`[]` when off or on any failure). */
+      /**
+       * The last answer's summary and the passages in it worth exploring (no summary and `[]`
+       * when off or on any failure).
+       */
       chatGuidance: (
         messages: Array<{
           role: string
           content: string
           images?: Array<{ mediaType: string; data: string }>
         }>
-      ) => Promise<
-        Array<{
+      ) => Promise<{
+        /** What the answer says in 40–80 words (T80). */
+        summary?: string
+        proposals: Array<{
           quote: string
           kind: 'gray-area' | 'conflict'
           question: string
           /** A conflict's belief, copied from a belief note (belief notes switched on). */
           belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
         }>
-      >
+      }>
       /**
        * Expand or Silence on a Delta mark that named a belief: main adds a dated line to that
        * belief note. `false` when belief notes are off or the belief is gone.

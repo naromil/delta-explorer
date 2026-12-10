@@ -46,13 +46,17 @@ describe('generateGuidance', () => {
     vi.restoreAllMocks()
   })
 
-  it('asks the assistant after its answer, with the notes, and reads the proposals', async () => {
+  it('asks the assistant after its answer, with the notes, and reads the summary and proposals', async () => {
     callProviderStream.mockReturnValue(
-      streamOf('[{"quote": "a lock and its key", "kind": "conflict", ', '"question": "Rigid?"}]')
+      streamOf(
+        '{"summary": "Enzymes change shape to fit.", "marks": [{"quote": "a lock and its key", ',
+        '"kind": "conflict", "question": "Rigid?"}]}'
+      )
     )
-    await expect(generateGuidance(conversation)).resolves.toEqual([
-      { quote: 'a lock and its key', kind: 'conflict', question: 'Rigid?' }
-    ])
+    await expect(generateGuidance(conversation)).resolves.toEqual({
+      summary: 'Enzymes change shape to fit.',
+      proposals: [{ quote: 'a lock and its key', kind: 'conflict', question: 'Rigid?' }]
+    })
     const [messages, role, signal] = callProviderStream.mock.calls[0]
     expect(role).toBe('chat')
     expect(signal).toBeInstanceOf(AbortSignal)
@@ -63,10 +67,10 @@ describe('generateGuidance', () => {
 
   it('asks nothing when the setting is off or the request does not end with an answer', async () => {
     settings.guidanceMarks = false
-    await expect(generateGuidance(conversation)).resolves.toEqual([])
+    await expect(generateGuidance(conversation)).resolves.toEqual({ proposals: [] })
     settings.guidanceMarks = true
-    await expect(generateGuidance(conversation.slice(0, 2))).resolves.toEqual([])
-    await expect(generateGuidance('junk')).resolves.toEqual([])
+    await expect(generateGuidance(conversation.slice(0, 2))).resolves.toEqual({ proposals: [] })
+    await expect(generateGuidance('junk')).resolves.toEqual({ proposals: [] })
     expect(callProviderStream).not.toHaveBeenCalled()
   })
 
@@ -75,7 +79,7 @@ describe('generateGuidance', () => {
       yield '['
       throw new Error('connection reset')
     })
-    await expect(generateGuidance(conversation)).resolves.toEqual([])
+    await expect(generateGuidance(conversation)).resolves.toEqual({ proposals: [] })
   })
 
   describe('with belief notes switched on (#129)', () => {
@@ -111,20 +115,22 @@ describe('generateGuidance', () => {
           ' {"quote": "fit", "kind": "conflict", "question": "How?", "belief": "made-up"}]'
         )
       )
-      await expect(generateGuidance(conversation)).resolves.toEqual([
-        {
-          quote: 'a lock and its key',
-          kind: 'conflict',
-          question: 'Rigid?',
-          belief: {
-            ref: 'beliefs/biology.md#enzymes-are-rigid',
-            quote: 'an enzyme is basically a rigid lock',
-            date: '2026-11-28',
-            kind: 'said'
-          }
-        },
-        { quote: 'fit', kind: 'conflict', question: 'How?' }
-      ])
+      await expect(generateGuidance(conversation)).resolves.toEqual({
+        proposals: [
+          {
+            quote: 'a lock and its key',
+            kind: 'conflict',
+            question: 'Rigid?',
+            belief: {
+              ref: 'beliefs/biology.md#enzymes-are-rigid',
+              quote: 'an enzyme is basically a rigid lock',
+              date: '2026-11-28',
+              kind: 'said'
+            }
+          },
+          { quote: 'fit', kind: 'conflict', question: 'How?' }
+        ]
+      })
       expect(beliefsForGuidance.mock.calls[0][0]).toEqual(conversation)
       expect(callProviderStream.mock.calls[0][0][3].content).toContain('- id: enzymes-are-rigid')
     })

@@ -18,6 +18,7 @@ import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
 import type { CornerName } from './board-helpers'
 import { cardKeyAction } from './card-keys'
+import { summaryFontSize } from './far-face'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
@@ -58,6 +59,8 @@ interface CanvasCardViewProps extends CanvasCardActions {
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
   marks?: GuidanceMark[]
+  /** What the answer says in 40–80 words: the card's face far out instead of `caption` (T80). */
+  summary?: string
   status: CanvasCardStatus
   /** Why the card has no answer, when `status` is `failed`. */
   failure?: string
@@ -172,7 +175,7 @@ function CardQuestionEditor({
 
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
-  const { marks, onGuidance } = props
+  const { marks, summary, onGuidance } = props
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
@@ -300,6 +303,15 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const pageUrl = card.kind === 'page' ? safeHref(card.url) : undefined
   const copyLabel = answered ? 'Copy answer' : 'Copy the page text'
   const label = question ? `${caption}: ${question}` : caption
+  // Far out a finished card shows what its answer says, sized to fill the card (T80); one
+  // collapsed to its title, or without a summary yet, shows its question as before.
+  const face = summary && status === 'done' && !collapsed ? summary : undefined
+  const faceStyle = face
+    ? ({
+        '--face-fit': `${summaryFontSize(rect.w, rect.h, face)}px`,
+        '--face-h': `${rect.h}px`
+      } as React.CSSProperties)
+    : undefined
 
   return (
     <article
@@ -542,11 +554,12 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           />
         )}
         <div
-          className="canvas-card-lod"
+          className={face ? 'canvas-card-lod is-summary' : 'canvas-card-lod'}
+          style={faceStyle}
           onPointerDown={(e) => onDragStart(e, card.id)}
           onContextMenu={(e) => onCardMenu(e, card.id)}
         >
-          {label}
+          {face ?? label}
         </div>
       </div>
       {canContinue && handleRight ? (

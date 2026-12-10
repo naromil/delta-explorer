@@ -125,6 +125,7 @@ import {
   saveMinimapPreference
 } from './board-helpers'
 import { cardContent } from './card-content'
+import { farFade, paintFarFade } from './far-face'
 import { createRightDrag } from './right-drag'
 import {
   cardMenuItems,
@@ -301,6 +302,8 @@ function CanvasBoard({
   const motionRef = useRef<ViewportMotion | null>(null)
 
   const viewportRef = useRef(viewport)
+  /** The fade last painted, so a frame that does not change it restyles no card. */
+  const farFadeRef = useRef(-1)
   const paintViewport = useCallback((next: CanvasViewport): void => {
     viewportRef.current = next
     const { x, y, zoom } = next
@@ -311,6 +314,12 @@ function CanvasBoard({
     if (surfaceRef.current) {
       surfaceRef.current.style.backgroundSize = `${grid}px ${grid}px`
       surfaceRef.current.style.backgroundPosition = `${x}px ${y}px`
+      // Frame by frame, unlike `data-far`: zooming out, the answers fade into their faces.
+      const fade = farFade(zoom)
+      if (fade !== farFadeRef.current) {
+        farFadeRef.current = fade
+        paintFarFade(surfaceRef.current, fade)
+      }
     }
     if (zoomValueRef.current) zoomValueRef.current.textContent = `${Math.round(zoom * 100)}%`
     minimapRef.current?.paint(next)

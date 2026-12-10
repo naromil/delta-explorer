@@ -517,13 +517,16 @@
   display: none;
 }
 
-/* ---- Far out, a card is its title, at a size that can still be read ---- */
+/* ---- Far out, a card is its face: its summary fitted to it, or its title at a size that can
+   still be read. Zooming out across a band of zooms (`data-lod`, frame by frame, `--canvas-far`
+   from 0 to 1) the answer fades out over the first half and the face in over the second, so
+   the two never show through each other; the answer hides once the face is whole. ---- */
 
 .canvas-card-lod {
   display: none;
 }
 
-.canvas-surface[data-far] .canvas-card-lod {
+.canvas-surface[data-lod] .canvas-card-lod {
   position: absolute;
   inset: 0;
   z-index: 2;
@@ -540,18 +543,49 @@
   background: var(--card-header, var(--surface-2));
   /* The card's own 1px border is thinner than a pixel out here. */
   box-shadow: inset 0 0 0 calc(1px / var(--canvas-zoom)) var(--border-strong);
+  opacity: calc(2 * var(--canvas-far, 1) - 1);
+  /* Half faded in, the answer under it still takes the pointer. */
+  pointer-events: none;
   cursor: grab;
   user-select: none;
 }
 
-.canvas-surface[data-far] .canvas-card--note .canvas-card-lod {
+.canvas-surface[data-far] .canvas-card-lod {
+  pointer-events: auto;
+}
+
+/* The summary fills the card at the size that fits it (`--face-fit`), never below 9px on the
+   screen; it shows the whole lines that then fit in the card's height (`--face-h`), and the
+   bottom padding takes the rest, so no cut-off line shows under the last. */
+.canvas-surface[data-lod] .canvas-card-lod.is-summary {
+  --face-size: max(var(--face-fit), calc(9px / var(--canvas-zoom)));
+  --face-lines: max(
+    1,
+    round(down, calc((var(--face-h) - 1.2 * var(--face-size)) / (1.3 * var(--face-size))), 1)
+  );
+  -webkit-line-clamp: var(--face-lines);
+  line-clamp: var(--face-lines);
+  padding: 0.6em 0.6em max(0.6em, calc(var(--face-h) - 0.6em - var(--face-lines) * 1.3em));
+  font-size: var(--face-size);
+  /* Lines past the clamp are still laid out: only the content box is painted. */
+  overflow: clip;
+  overflow-clip-margin: content-box;
+}
+
+.canvas-surface[data-lod] .canvas-card--note .canvas-card-lod {
   background: var(--note-paper);
 }
 
+.canvas-surface[data-lod='fade'] .canvas-card-header,
+.canvas-surface[data-lod='fade'] .canvas-card-body,
+.canvas-surface[data-lod='fade'] .canvas-note-body {
+  opacity: calc(1 - 2 * var(--canvas-far));
+}
+
 /* Kept in layout, as a card finishing out here still measures its answer's height. */
-.canvas-surface[data-far] .canvas-card-header,
-.canvas-surface[data-far] .canvas-card-body,
-.canvas-surface[data-far] .canvas-note-body,
+.canvas-surface[data-lod='far'] .canvas-card-header,
+.canvas-surface[data-lod='far'] .canvas-card-body,
+.canvas-surface[data-lod='far'] .canvas-note-body,
 .canvas-surface[data-far] .canvas-card-resize,
 .canvas-surface[data-far] .canvas-continue {
   visibility: hidden;

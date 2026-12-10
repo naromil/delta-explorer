@@ -1,6 +1,6 @@
 import type { ProviderMessage } from '@delta/core/messages'
 import type { RoleId } from '../shared/models'
-import type { GuidanceProposal } from '@delta/core/guidance'
+import type { GuidanceResult } from '@delta/core/guidance'
 import { parseGuidanceReply } from '@delta/core/guidance'
 import { buildGuidanceInstruction, guidanceMarkLimit } from '@delta/core/prompts'
 import { resolveProposalBeliefs } from '@delta/core/beliefs'
@@ -25,19 +25,22 @@ function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
   }
 }
 
+const NONE: GuidanceResult = { proposals: [] }
+
 /**
  * The guidance pass after an answer: `raw` is the conversation ending with that answer, as a
  * follow-up would send it. The assistant's model, without tools, names a few passages worth
- * exploring; the user's auto-loaded notes let it skip what they know. Never throws: guidance
- * is optional, so a failure, a timeout or the setting being off is simply no marks.
+ * exploring and sums the answer up (T80); the user's auto-loaded notes let it skip what they
+ * know. Never throws: guidance is optional, so a failure, a timeout or the setting being off is
+ * simply no marks and no summary.
  */
-export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]> {
+export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
   const settings = loadAppSettings()
-  if (!settings.guidanceMarks) return []
+  if (!settings.guidanceMarks) return NONE
   const messages = parseProviderMessages(raw)
-  if (!messages || messages.at(-1)?.role !== 'assistant') return []
+  if (!messages || messages.at(-1)?.role !== 'assistant') return NONE
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
-  if (!fitted) return []
+  if (!fitted) return NONE
   const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '')
   // Belief notes (#129): what this user said on the answer's subjects, so a Delta mark can
   // push against it. Switched off, or with none on these subjects, the request is as before.
@@ -58,9 +61,13 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceProposal[]
     )) {
       reply += chunk
     }
-    return resolveProposalBeliefs(parseGuidanceReply(reply), beliefs.offered).slice(0, limit * 2)
+    const { summary, proposals } = parseGuidanceReply(reply)
+    return {
+      ...(summary ? { summary } : {}),
+      proposals: resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
+    }
   } catch (err) {
     console.warn('Could not mark guidance:', err)
-    return []
+    return NONE
   }
 }

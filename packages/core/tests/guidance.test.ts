@@ -7,10 +7,11 @@ import {
   parseGuidanceReply,
   placeGuidanceMarks,
   quoteWordCount,
-  setGuidanceMarksInTurns,
+  setGuidanceInTurns,
   setGuidanceStatusInTurns,
   soundGuidanceMarks,
-  soundTurnMarks
+  soundTurnMarks,
+  SUMMARY_LIMIT
 } from '../src/guidance'
 import type { ExpansionNode, GuidanceMark, RichTextTurn } from '../src/rich-text'
 import { restartExpansion } from '../src/rich-text'
@@ -48,7 +49,7 @@ describe('the guidance reply', () => {
   it('is read from a JSON array, fenced or not', () => {
     const reply =
       'Sure:\n```json\n[{"quote": " lock  and its key ", "kind": "conflict", "question": "Is it really rigid?"}]\n```'
-    expect(parseGuidanceReply(reply)).toEqual([
+    expect(parseGuidanceReply(reply).proposals).toEqual([
       { quote: 'lock and its key', kind: 'conflict', question: 'Is it really rigid?' }
     ])
   })
@@ -60,9 +61,9 @@ describe('the guidance reply', () => {
       { quote: 'a', kind: 'gray-area' },
       { quote: 'a', kind: 'gray-area', question: 'q' }
     ])
-    expect(parseGuidanceReply(reply)).toHaveLength(1)
-    expect(parseGuidanceReply('[not json')).toEqual([])
-    expect(parseGuidanceReply('{"quote": "a"}')).toEqual([])
+    expect(parseGuidanceReply(reply).proposals).toHaveLength(1)
+    expect(parseGuidanceReply('[not json')).toEqual({ proposals: [] })
+    expect(parseGuidanceReply('{"quote": "a"}')).toEqual({ proposals: [] })
   })
 
   it('keeps the side and size a card asks for, and drops unknown ones', () => {
@@ -70,7 +71,7 @@ describe('the guidance reply', () => {
       { quote: 'a', kind: 'gray-area', question: 'q', side: 'left', size: 'large' },
       { quote: 'b', kind: 'conflict', question: 'q', side: 'above', size: 'huge' }
     ])
-    const [first, second] = parseGuidanceReply(reply)
+    const [first, second] = parseGuidanceReply(reply).proposals
     expect(first).toMatchObject({ side: 'left', size: 'large' })
     expect(second).not.toHaveProperty('side')
     expect(second).not.toHaveProperty('size')
@@ -97,7 +98,7 @@ describe('the guidance reply', () => {
     ])
     expect(quoteWordCount('**Composition:** *Why* this rule?')).toBe(4)
     expect(quoteWordCount('(AB)x = A(Bx)')).toBe(2)
-    expect(parseGuidanceReply(reply).map((item) => item.question)).toEqual(['Why?', 'q'])
+    expect(parseGuidanceReply(reply).proposals.map((item) => item.question)).toEqual(['Why?', 'q'])
   })
 
   it('allows one mark per so many words of the answer, at least one', () => {
@@ -207,21 +208,31 @@ describe('mark actions', () => {
   ]
 
   it('set marks once per answer, on a turn or inside an expansion', () => {
-    const once = setGuidanceMarksInTurns(turns, { turnId: 1 }, [mark(8, 13)])
+    const once = setGuidanceInTurns(turns, { turnId: 1 }, [mark(8, 13)], undefined)
     expect(once[0].marks).toEqual([mark(8, 13)])
-    expect(setGuidanceMarksInTurns(once, { turnId: 1 }, [mark(0, 3)])[0].marks).toEqual([
+    expect(setGuidanceInTurns(once, { turnId: 1 }, [mark(0, 3)], undefined)[0].marks).toEqual([
       mark(8, 13)
     ])
-    const nested = setGuidanceMarksInTurns(turns, { turnId: 1, expansionId: 5 }, [mark(3, 12)])
+    const nested = setGuidanceInTurns(
+      turns,
+      { turnId: 1, expansionId: 5 },
+      [mark(3, 12)],
+      undefined
+    )
     expect(nested[0].expansions[0].marks).toEqual([mark(3, 12)])
-    expect(setGuidanceMarksInTurns(turns, { turnId: 9 }, [mark(0, 1)])).toBe(turns)
+    expect(setGuidanceInTurns(turns, { turnId: 9 }, [mark(0, 1)], undefined)).toBe(turns)
   })
 
   it('record Expand and Silence, which hide the mark but keep it for the curator', () => {
-    let next = setGuidanceMarksInTurns(turns, { turnId: 1 }, [
-      mark(answer.indexOf('a lock'), answer.indexOf('a lock') + 18, { kind: 'conflict' }),
-      mark(answer.indexOf('loses'), answer.indexOf('loses') + 5)
-    ])
+    let next = setGuidanceInTurns(
+      turns,
+      { turnId: 1 },
+      [
+        mark(answer.indexOf('a lock'), answer.indexOf('a lock') + 18, { kind: 'conflict' }),
+        mark(answer.indexOf('loses'), answer.indexOf('loses') + 5)
+      ],
+      undefined
+    )
     next = setGuidanceStatusInTurns(next, { turnId: 1 }, answer.indexOf('a lock'), 'expanded')
     next = setGuidanceStatusInTurns(next, { turnId: 1 }, answer.indexOf('loses'), 'silenced')
     expect(openGuidanceMarks(next[0].marks)).toEqual([])
@@ -232,8 +243,83 @@ describe('mark actions', () => {
   })
 
   it('go with an expansion answer that is regenerated', () => {
-    const marked = setGuidanceMarksInTurns(turns, { turnId: 1, expansionId: 5 }, [mark(3, 12)])
+    const marked = setGuidanceInTurns(turns, { turnId: 1, expansionId: 5 }, [mark(3, 12)], 'Old.')
     expect(restartExpansion(marked, 5)[0].expansions[0].marks).toBeUndefined()
+    expect(restartExpansion(marked, 5)[0].expansions[0].summary).toBeUndefined()
+  })
+})
+
+describe('the answer summary (T80)', () => {
+  const turns: RichTextTurn[] = [
+    { id: 1, content: answer, expansions: [node(5, 0, 7, 'An expansion answer here.')] }
+  ]
+
+  it('is read with the marks from the object reply, fenced or not', () => {
+    const reply =
+      'Here:\n```json\n{"summary": "  Enzymes  bend\\nto fit. ", "marks": [{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?"}]}\n```'
+    expect(parseGuidanceReply(reply)).toEqual({
+      summary: 'Enzymes bend to fit.',
+      proposals: [{ quote: 'a lock and its key', kind: 'conflict', question: 'Rigid?' }]
+    })
+  })
+
+  it('may come without marks, and a reply with neither is nothing', () => {
+    expect(parseGuidanceReply('{"summary": "It says this.", "marks": []}')).toEqual({
+      summary: 'It says this.',
+      proposals: []
+    })
+    expect(parseGuidanceReply('{"summary": 3, "marks": "no"}')).toEqual({ proposals: [] })
+    expect(parseGuidanceReply('{"summary": "cut')).toEqual({ proposals: [] })
+  })
+
+  it('is cut to its limit, not dropped', () => {
+    const long = 'word '.repeat(400)
+    const { summary } = parseGuidanceReply(JSON.stringify({ summary: long, marks: [] }))
+    expect(summary).toHaveLength(SUMMARY_LIMIT)
+  })
+
+  it('is set once per answer with or without marks, on a turn or inside an expansion', () => {
+    const once = setGuidanceInTurns(turns, { turnId: 1 }, [], 'First.')
+    expect(once[0].summary).toBe('First.')
+    expect('marks' in once[0]).toBe(false)
+    const again = setGuidanceInTurns(once, { turnId: 1 }, [mark(8, 13)], 'Second.')
+    expect(again[0].summary).toBe('First.')
+    expect(again[0].marks).toEqual([mark(8, 13)])
+    const nested = setGuidanceInTurns(turns, { turnId: 1, expansionId: 5 }, [], 'Nested.')
+    expect(nested[0].expansions[0].summary).toBe('Nested.')
+    expect('summary' in nested[0]).toBe(false)
+  })
+
+  it('is made sound at load: text only, and only on an answer that has text', () => {
+    const stored = [
+      {
+        id: 1,
+        content: 'An answer.',
+        summary: '  It  says so. ',
+        expansions: [
+          { ...node(2, 0, 2, 'Nested.'), summary: 42 as never },
+          { ...node(3, 3, 5, ''), summary: 'Of nothing.' }
+        ]
+      },
+      { id: 2, content: '', summary: 'Stale.', expansions: [] }
+    ] as RichTextTurn[]
+    const [first, second] = soundTurnMarks(stored)
+    expect(first.summary).toBe('It says so.')
+    expect('summary' in first.expansions[0]).toBe(false)
+    expect('summary' in first.expansions[1]).toBe(false)
+    expect('summary' in second).toBe(false)
+  })
+
+  it('is asked for in the reply, at 40 to 80 words, with and without beliefs', () => {
+    for (const instruction of [
+      buildGuidanceInstruction(2, []),
+      buildGuidanceInstruction(2, [], 'beliefs here')
+    ]) {
+      expect(instruction).toContain('in 40 to 80 words')
+      expect(instruction).toContain('{"summary": "the summary", "marks": [')
+    }
+    expect(buildGuidanceInstruction(2, [], 'beliefs here')).toContain('"belief": "a belief id')
+    expect(buildGuidanceInstruction(2, [])).not.toContain('"belief"')
   })
 })
 
@@ -259,7 +345,7 @@ describe('Delta marks that name a belief (#129)', () => {
     const reply =
       '[{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?", "belief": "Enzymes are rigid"},' +
       ' {"quote": "loses its shape", "kind": "gray-area", "question": "Why?", "belief": "x"}]'
-    expect(parseGuidanceReply(reply)).toEqual([
+    expect(parseGuidanceReply(reply).proposals).toEqual([
       {
         quote: 'a lock and its key',
         kind: 'conflict',

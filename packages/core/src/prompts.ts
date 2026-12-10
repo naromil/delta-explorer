@@ -213,8 +213,15 @@ export const GUIDANCE_QUOTE_WORDS = 8
 export const GUIDANCE_QUOTE_WORDS_ACCEPTED = 12
 
 /**
+ * How long the summary of an answer is (*Critique on Sensecape*: "40-80 words … which is very
+ * much enough"): a zoomed-out card shows it instead of the question (T80).
+ */
+export const GUIDANCE_SUMMARY_WORDS = { min: 40, max: 80 } as const
+
+/**
  * The second pass after an answer: it points at a few passages worth the user's attention
  * instead of suggesting next steps, and leaves out what the notes say the user already knows.
+ * It also sums the answer up, for the card's face when the canvas is zoomed out (T80).
  */
 export function buildGuidanceInstruction(
   limit: number,
@@ -228,9 +235,8 @@ export function buildGuidanceInstruction(
     `Choose at most ${limit}, only ones of real interest to this user given what you know about them, and none at all when nothing qualifies: zero is a good answer. Leave out anything the notes say they already know or have shown no interest in.`,
     `For each, copy the passage exactly as it appears in your previous message: a short phrase of at most ${GUIDANCE_QUOTE_WORDS} words, the words that carry the idea, never a whole sentence and never more than one, within one paragraph, list item, table cell or line of code. Write the question the user would ask when exploring it, in their voice and in a few words.`,
     'On a canvas, exploring a passage opens a new card beside the answer, and the size is the room it opens with; it grows when its answer needs more. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case; when the request says where a card on each side would land, prefer one that lands close. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
-    beliefs
-      ? 'Reply with only a JSON array, no other text, in this form: [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large", "belief": "a belief id, only on a conflict, or leave it out"}]. Reply [] when nothing qualifies.'
-      : 'Reply with only a JSON array, no other text, in this form: [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"}]. Reply [] when nothing qualifies.',
+    `Also sum up your previous message in ${GUIDANCE_SUMMARY_WORDS.min} to ${GUIDANCE_SUMMARY_WORDS.max} words, fewer when the message itself is short: what it says, its main points and conclusion, not the question it answered and not what it is "about". Someone glancing at it should know what they would read. Write it as plain sentences in the language of the message, with no markdown, lists, formulas or quotation of headings.`,
+    `Reply with only a JSON object, no other text, in this form: {"summary": "the summary", "marks": [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"${beliefs ? ', "belief": "a belief id, only on a conflict, or leave it out"' : ''}}]}. Give "marks": [] when nothing qualifies; the summary is always given.`,
     ...(beliefs ? [buildGuidanceBeliefsNote(beliefs)] : []),
     ...(autoLoaded.length > 0
       ? [

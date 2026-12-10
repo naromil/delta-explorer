@@ -14,7 +14,7 @@ import type {
   ConversationTarget,
   ProviderMessage
 } from '@delta/core/conversation'
-import type { BeliefFeedback, GuidanceProposal } from '@delta/core/guidance'
+import type { BeliefFeedback, GuidanceResult } from '@delta/core/guidance'
 import type { MaterialRef } from '@delta/core/materials'
 
 export type ImageSupport = 'yes' | 'no' | 'unknown'
@@ -77,10 +77,11 @@ export interface UiHost {
   generateTitle?: (firstMessage: string) => Promise<string | null>
   imageSupport: (role: 'chat' | 'lookup') => Promise<ImageSupport>
   /**
-   * Passages of the answer that ends `messages` worth exploring (gray areas and conflicts);
-   * `[]` when guidance is off or failed. A host without it shows no guidance marks.
+   * Passages of the answer that ends `messages` worth exploring (gray areas and conflicts), and
+   * its 40–80-word summary (T80); no proposals and no summary when guidance is off or failed. A
+   * host without it shows no guidance marks, and its cards show their question far out.
    */
-  guidance?: (messages: ProviderMessage[]) => Promise<GuidanceProposal[]>
+  guidance?: (messages: ProviderMessage[]) => Promise<GuidanceResult>
   /**
    * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to
    * that belief note. A host without it keeps no belief notes.

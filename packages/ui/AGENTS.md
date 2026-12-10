@@ -122,8 +122,14 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   drag or Alt+arrows, and may grow over other cards. Standing cards resize with Alt+Shift+arrows
   (`resizeSelection`, right/down grow, left/up shrink, from their free sides); both key steps are
   `resizeKeyStep`, two spaces between the dots as they show at the current zoom. Resizing fixes the dimension it changed (`withDraftRect`), so the answer keeps it.
-- **Far out, a card is its title.** Below `FAR_ZOOM` the surface gets `data-far` at rest, and
-  `.canvas-card-lod` covers the card with its title scaled against the zoom. The header and body are
+- **Far out, a card is its face** (T80). Zooming out across `FAR_FADE_BAND` (`far-face.ts`, centred
+  on `FAR_ZOOM`) `paintViewport` sets `data-lod` (`fade`, then `far`) and `--canvas-far` frame by
+  frame, in `farFade`'s steps: the answer fades out over the band's first half and
+  `.canvas-card-lod` in over its second, so the two never show through each other. The face is the answer's
+  guidance-pass summary sized to fill the card (`summaryFontSize` → `--face-fit`, with a legible floor and
+  the lines that fit worked out in CSS from `--face-h`), or its title scaled against the zoom when
+  there is no summary or the card is collapsed. Below `FAR_ZOOM` the surface also gets `data-far` at
+  rest, which gives the face the pointer. Under a whole face (`data-lod='far'`) the header and body are
   `visibility: hidden`, never `display: none`, because a card finishing out there still measures its
   answer. `.canvas-card-body` has `scrollbar-gutter: stable`: without it a fitted answer can wrap one
   line longer under the scrollbar it had, and so keep the scrollbar.

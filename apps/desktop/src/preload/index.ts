@@ -103,14 +103,15 @@ const api = {
       content: string
       images?: Array<{ mediaType: string; data: string }>
     }>
-  ): Promise<
-    Array<{
+  ): Promise<{
+    summary?: string
+    proposals: Array<{
       quote: string
       kind: 'gray-area' | 'conflict'
       question: string
       belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
     }>
-  > => ipcRenderer.invoke('chat-guidance', messages),
+  }> => ipcRenderer.invoke('chat-guidance', messages),
   beliefFeedback: (payload: {
     ref: string
     outcome: 'expanded' | 'silenced'
