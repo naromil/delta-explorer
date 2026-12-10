@@ -12,6 +12,7 @@ import { ExpansionHistoryContext, ToolActivityContext } from '@delta/ui/conversa
 import { useChatStreaming } from './hooks/useChatStreaming'
 import { useExpansionHistory } from './hooks/useExpansionHistory'
 import MemoryIndicator from './components/MemoryIndicator'
+import SidebarRecents from './components/SidebarRecents'
 import { ShortcutsDialog } from './components/KeyboardShortcuts'
 import type { FindRequest } from './components/conversation/find-text'
 import type { ImageAttachment } from '@delta/core/attachments'
@@ -25,11 +26,14 @@ const mainNavEntries: Array<{ view: View; label: string; icon: string; feature?:
   [
     { view: 'home', label: 'Home', icon: 'home' },
     { view: 'chat', label: 'Chat', icon: 'chat', feature: 'chat' },
-    { view: 'canvas', label: 'Canvas', icon: 'canvas' },
     { view: 'explored', label: 'Explored', icon: 'explored' },
     { view: 'knowledge', label: 'Knowledge Base', icon: 'knowledge' },
-    { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' }
+    { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' },
+    { view: 'canvas', label: 'Canvas', icon: 'canvas' }
   ]
+
+/** Each launch starts on a new canvas; the last one is a click away in the recents. */
+const CANVAS_OPTIONS = { startFresh: true }
 
 const settingsNavEntry: { view: View; label: string; icon: string } = {
   view: 'settings',
@@ -133,8 +137,10 @@ const ICONS: Record<string, React.JSX.Element> = {
   )
 }
 
+const RECENT_ICONS = { chat: ICONS.chat, lookup: ICONS.lookup, canvas: ICONS.canvas }
+
 function App(): React.JSX.Element {
-  const [view, setView] = useState<View>('home')
+  const [view, setView] = useState<View>('canvas')
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
   const [transferKey, setTransferKey] = useState(0)
   const [showSearch, setShowSearch] = useState(false)
@@ -191,7 +197,7 @@ function App(): React.JSX.Element {
 
   const expansionHistory = useExpansionHistory(conversationId, state.turns)
 
-  const canvas = useCanvas()
+  const canvas = useCanvas(undefined, CANVAS_OPTIONS)
   const { openCanvas, newCanvas, canvasId } = canvas
 
   const features = useFeatures()
@@ -226,7 +232,7 @@ function App(): React.JSX.Element {
       .then((config) => {
         if (cancelled || !hasNoConnections(config)) return
         setSettingsTab('models')
-        setView((current) => (current === 'home' ? 'settings' : current))
+        setView((current) => (current === 'canvas' ? 'settings' : current))
       })
       .catch(() => {})
     return () => {
@@ -354,6 +360,12 @@ function App(): React.JSX.Element {
             </button>
           ))}
         </nav>
+        <SidebarRecents
+          activeId={view === 'canvas' ? canvasId : view === 'chat' ? conversationId : null}
+          icons={RECENT_ICONS}
+          onOpen={openConversation}
+          onSeeAll={openSearch}
+        />
         <div className="sidebar-divider sidebar-divider--bottom" />
         <nav className="sidebar-nav">
           <button

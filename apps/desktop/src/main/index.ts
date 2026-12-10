@@ -55,6 +55,7 @@ import {
   listConversations,
   markConversationKbFed,
   listUnfedConversations,
+  onConversationListChanged,
   searchConversations
 } from './conversations'
 import { registerKbIpcHandlers } from './kb/handlers'
@@ -280,6 +281,7 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle('conversation-list', async () => {
       return await listConversations()
     })
+    onConversationListChanged(broadcastConversationListChanged)
     ipcMain.on('conversation-open', (_event, target: unknown) => {
       if (isConversationTarget(target)) openConversationWindow(target)
     })
@@ -367,6 +369,14 @@ function formatStreamError(err: unknown): string {
 function safeSend(sender: WebContents, channel: string, payload: unknown): void {
   if (sender.isDestroyed()) return
   sender.send(channel, payload)
+}
+
+/** Every window's lists of conversations (the sidebar's recents, the popup's history) refresh. */
+function broadcastConversationListChanged(): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (win.isDestroyed() || win.webContents.isDestroyed()) continue
+    win.webContents.send('conversation-list-changed')
+  }
 }
 
 /** Chat, the look-up popup, the canvas and expansions all answer through one role. */

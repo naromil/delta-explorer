@@ -158,6 +158,8 @@ declare global {
       loadConversation: (id: string) => Promise<ConversationRecord | null>
       deleteConversation: (id: string) => Promise<void>
       listConversations: () => Promise<ConversationMeta[]>
+      /** A conversation was saved or deleted, by any window or the curator. */
+      onConversationListChanged: (cb: () => void) => () => void
       /** Raises the popup holding it, or opens it in the main window's view for its type. */
       openConversation: (target: ConversationTarget) => void
       onConversationOpen: (cb: (target: ConversationTarget) => void) => () => void

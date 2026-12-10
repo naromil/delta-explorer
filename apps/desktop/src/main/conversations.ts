@@ -40,6 +40,28 @@ export function onConversationSaved(listener: ConversationSavedListener): () => 
   }
 }
 
+type ConversationListListener = () => void
+
+const listListeners = new Set<ConversationListListener>()
+
+/** Notifies listeners after every write or delete, so lists of conversations can refresh. */
+export function onConversationListChanged(listener: ConversationListListener): () => void {
+  listListeners.add(listener)
+  return () => {
+    listListeners.delete(listener)
+  }
+}
+
+function notifyConversationListChanged(): void {
+  for (const listener of listListeners) {
+    try {
+      listener()
+    } catch (err) {
+      console.warn('Conversation list listener failed:', err)
+    }
+  }
+}
+
 function notifyConversationSaved(record: ConversationRecord): void {
   for (const listener of savedListeners) {
     try {
@@ -134,6 +156,7 @@ async function writeConversation(
   // Notify with what actually landed on disk, so a preserved `kbFed` is not
   // mistaken for a freshly unfed conversation.
   notifyConversationSaved(next)
+  notifyConversationListChanged()
 }
 
 /** Per-id save chains: overlapping autosaves can never finish out of order. */
@@ -205,6 +228,7 @@ export function deleteConversation(id: string): Promise<void> {
     await removeFile(filePath)
     const metaPath = conversationMetaPath(id)
     if (metaPath) await removeFile(metaPath)
+    notifyConversationListChanged()
   })
 }
 

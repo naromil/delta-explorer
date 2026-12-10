@@ -110,6 +110,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `load-settings` / `save-settings`         | Renderer ↔ Main | Settings; save takes a partial patch, registers hotkey first, `{ success, hotkeyMode, error? }`    |
 | `conversation-save` / `-load` / `-delete` | Renderer → Main | Conversation CRUD to `{userData}/conversations/` (atomic writes)                                   |
 | `conversation-list`                       | Renderer → Main | List conversations of every type (metadata sorted by updatedAt desc)                               |
+| `conversation-list-changed`               | Main → Renderer | A conversation was saved or deleted (`onConversationListChanged`); the sidebar's recents refresh   |
 | `conversation-search`                     | Renderer → Main | Search every type's titles/content; results extend meta with `matchedIn`/`snippet`                 |
 | `conversation-open`                       | Both            | Any window asks main to open `{id, source}`; main raises a live popup or tells the main window     |
 | `conversation-list-unfed` / `-kb-fed`     | Renderer → Main | KB model integration: list unfed; mark fed                                                         |
@@ -567,7 +568,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   moves older `state.context`/`state.canvas` into place, so old files are rewritten on their next save.
   The chat hook's `ConversationState` is not a record; `linearStateOf`/`linearRecordOf` convert at the boundary.
 - **Every history lists every type, and a type opens in its own view.** The Ctrl/Cmd+K list, Home's
-  recents, the canvas history menu and the popup's history button all show all three. A selection goes
+  recents, the sidebar's Recent list (`SidebarRecents`, the newest 30 under the tabs, Canvas the last tab), the canvas history menu and the popup's history button all show all three. A selection goes
   through `conversation-open`: `App` shows a canvas in the canvas view and a chat or look-up in the chat
   view. A look-up opened there keeps `source: 'lookup'` (`ConversationMeta.source` in the hook), its
   context still reaches the model and shows under "Screen context". A popup that saved a record holds
@@ -812,7 +813,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   Ctrl/Cmd+K (search), Ctrl/Cmd+, (Settings) and Ctrl/Cmd+/ (shortcut list) listeners, the `ConversationSearch`
   modal, the `ShortcutsDialog` (`components/KeyboardShortcuts.tsx`, whose `SHORTCUTS` the Look-Up Guide
   renders too, so add a key there once) and the composer draft, so they
-  work from every view and the draft survives `Conversation` unmounting. The Home view lists the
+  work from every view and the draft survives `Conversation` unmounting. The window opens on the
+  canvas view with a new, empty canvas (`useCanvas(…, { startFresh: true })`), never the last one. The Home view lists the
   five most recent conversations (`conversation-list`), with "See all conversations" under them
   opening the same Ctrl/Cmd+K list, which shows every conversation on an empty query. On startup, a config with no connection
   (`hasNoConnections` in `shared/models.ts`) opens Settings on the Models tab instead of Home, unless

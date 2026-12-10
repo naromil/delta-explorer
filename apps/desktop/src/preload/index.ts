@@ -222,6 +222,11 @@ const api = {
     ipcRenderer.invoke('conversation-load', id),
   deleteConversation: (id: string): Promise<void> => ipcRenderer.invoke('conversation-delete', id),
   listConversations: () => ipcRenderer.invoke('conversation-list'),
+  onConversationListChanged: (cb: () => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('conversation-list-changed', handler)
+    return () => ipcRenderer.removeListener('conversation-list-changed', handler)
+  },
   openConversation: (target: ConversationTarget): void =>
     ipcRenderer.send('conversation-open', target),
   onConversationOpen: (cb: (target: ConversationTarget) => void) => {
