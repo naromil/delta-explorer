@@ -55,7 +55,7 @@ export interface CanvasMessageCard {
   color?: CanvasColor
   /** Shown as its title alone; this is the height to return to. */
   collapsedFrom?: number
-  /** Sides its answer may still size; see `fitCardToAnswer`. */
+  /** `w`: its answer may still choose its width (the height always follows); see `unfixedAxes`. */
   unfixed?: CanvasAxes
   /** Put down centred on a point: its first fit keeps that centre while nothing joins it. */
   centred?: true
@@ -1161,56 +1161,50 @@ const FIT_TALL_RATIO = 1
 const FIT_WIDTH_STEP = 40
 
 /**
- * The dimensions of a card its answer may still choose: those it was put down with unfixed,
- * less one that a fixed card joined to it pins. A card above or below with the same width pins
- * its width; one beside it with the same height pins its height.
+ * The dimensions of a card its answer may still choose. The height always follows the answer
+ * (the user: "height always adapts when the output is formed"); the width only while the card
+ * was put down unfixed and nothing fixed it since: the user resizing it, its first answer, or a
+ * fixed card of the same width joined above or below.
  */
 export function unfixedAxes(cards: CanvasCard[], id: string): CanvasAxes {
   const card = cardById(cards, id)
-  if (!card || card.kind === 'note' || card.kind === 'page' || !card.unfixed) return {}
-  const axes: CanvasAxes = { ...card.unfixed }
-  const fixed = (other: CanvasCard, axis: 'w' | 'h'): boolean =>
-    other.kind === 'note' || other.kind === 'page' || other.unfixed?.[axis] !== true
-  for (const other of cards) {
-    if (other.id === id) continue
+  if (!card || card.kind === 'note' || card.kind === 'page') return {}
+  if (card.unfixed?.w !== true) return { h: true }
+  const pinned = cards.some((other) => {
+    if (other.id === id) return false
     const side = sharedSide(card.rect, other.rect)
-    if (side === undefined) continue
-    const axis = side === 'top' || side === 'bottom' ? 'w' : 'h'
-    if (fixed(other, axis) && Math.abs(other.rect[axis] - card.rect[axis]) <= SIDE_EPSILON) {
-      delete axes[axis]
-    }
-  }
-  return axes
+    if (side !== 'top' && side !== 'bottom') return false
+    const fixed = other.kind === 'note' || other.kind === 'page' || other.unfixed?.w !== true
+    return fixed && Math.abs(other.rect.w - card.rect.w) <= SIDE_EPSILON
+  })
+  return pinned ? { h: true } : { w: true, h: true }
 }
 
 /**
- * The size that shows a card's whole answer, choosing only the `axes` that are open:
- * `measure(width)` is the height the card needs at that width, or null when it cannot tell.
- * A card never narrows; it widens, up to a readable line, while its answer would leave it
- * taller than wide, or, with its height fixed, until the answer fits that height.
+ * The size that shows a card's whole answer: `measure(width)` is the height the card needs at
+ * that width, or null when it cannot tell. The height always fits the answer, shorter or taller.
+ * With `axes.w`, a card also widens, up to a readable line, while its answer would leave it
+ * taller than wide; it never narrows.
  */
 export function fittedCardSize(
   card: CanvasCard,
   axes: CanvasAxes,
   measure: (width: number) => number | null
 ): { w: number; h: number } | null {
-  if (card.kind === 'note' || card.kind === 'page' || (!axes.w && !axes.h)) return null
+  if (card.kind === 'note' || card.kind === 'page') return null
   const minimum = minCardSize(card)
   const maxWidth = Math.max(FIT_MAX_WIDTH[card.kind], card.rect.w)
-  const fits = (width: number, height: number): boolean =>
-    axes.h ? height <= width * FIT_TALL_RATIO : height <= card.rect.h
   let w = card.rect.w
   let needed = measure(w)
   if (needed === null) return null
-  while (axes.w && !fits(w, needed) && w < maxWidth) {
+  while (axes.w && needed > w * FIT_TALL_RATIO && w < maxWidth) {
     const wider = Math.min(w + FIT_WIDTH_STEP, maxWidth)
     const next = measure(wider)
     if (next === null) break
     w = wider
     needed = next
   }
-  const h = axes.h ? Math.max(Math.ceil(needed), minimum.h) : card.rect.h
-  return { w, h }
+  return { w, h: Math.max(Math.ceil(needed), minimum.h) }
 }
 
 /**
@@ -1266,7 +1260,7 @@ export function withUserMoves(cards: CanvasCard[], updates: CanvasMoveUpdate[]):
   })
 }
 
-/** The card with its size fixed, as it is once its answer has sized it. */
+/** The card with its width fixed, as it is once its answer has sized it; its height still follows the next answer. */
 export function withSizeFixed(card: CanvasCard): CanvasCard {
   const placed = card.kind === 'message' && card.centred ? withoutField(card, 'centred') : card
   if (placed.kind === 'note' || placed.kind === 'page' || !placed.unfixed) return placed

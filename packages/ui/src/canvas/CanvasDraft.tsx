@@ -205,13 +205,13 @@ function CanvasDraft({
               </select>
             </label>
           )}
-          {unfixed?.w || unfixed?.h ? (
-            <span title="The card grows to show the whole answer. Drag the corner or press Alt+arrows to choose its size yourself.">
+          {unfixed?.w ? (
+            <span title="The card grows to show the whole answer. Drag the corner or press Alt+arrows to choose its width yourself.">
               Grows to fit
             </span>
           ) : (
-            <span title="You chose this size, so a longer answer scrolls inside it.">
-              Fixed size
+            <span title="You chose this width; the height still follows the answer.">
+              Fixed width
             </span>
           )}
         </div>

@@ -165,12 +165,14 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   No tools means no cards: a tool-less model, an expand, or the extension's host (which ignores the
   flag) answer as before. Claude Code reaches the tools over MCP like the memory tools.
 - **The model chooses the answer's length; the card follows** (the essay "Word Limit and Model
-  Response"). No request says how long to write. A card put down at a default size (a click, `+`, Enter,
-  a spawned or guidance card) is `unfixed` on both dimensions (`CanvasAxes`); one the user dragged out is
-  fixed, and a resize by handle or key fixes the dimension it changed (`withUserMoves`, `withDraftRect`).
-  A fixed card joined above or below with the same width pins the width, beside it with the same height
-  the height (`unfixedAxes`). Cards from before have no field, so they are fixed. The draft says which
-  ("Grows to fit" / "Fixed size").
+  Response"). No request says how long to write. The height always follows the answer: every finished
+  answer (first, regenerate, edit) fits it, taller or shorter, whatever size the card was drawn or
+  resized to (the user, 2026-12-09). Only the width can be fixed. A card put down at a default size (a
+  click, `+`, Enter, a spawned or guidance card) has `unfixed.w`, so its first answer may widen it; one
+  the user dragged out has a fixed width, a resize by handle or key that changes the width fixes it
+  (`withUserMoves`, `withDraftRect`), and the first fit fixes it too (`withSizeFixed`). A fixed card
+  joined above or below with the same width pins the width (`unfixedAxes`); `unfixed.h` is still
+  stored but no longer read. The draft says which ("Grows to fit" / "Fixed width").
 - **A drag moves what was chosen; touching cards are joined when resizing.** A plain drag
   or nudge moves only the selection. Shift+drag moves the card with all its descendants
   (`cascadeCardIds`: continuations and expansions, wherever they stand), but not a card that only

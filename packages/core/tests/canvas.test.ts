@@ -1237,9 +1237,14 @@ describe('a card sized by its answer', () => {
     (width: number): number =>
       Math.ceil(area / width)
 
-  it('leaves a card the user sized alone, and every card from before', () => {
+  it('fits the height of a card the user sized, and of a card from before, but keeps its width', () => {
     const cards = [message('a', 1, rect(0, 0, 400, 280))]
-    expect(fitCardToAnswer(cards, 'a', () => 900)).toEqual([])
+    expect(fitCardToAnswer(cards, 'a', () => 900)).toEqual([
+      { id: 'a', rect: rect(0, 0, 400, 900) }
+    ])
+    expect(fitCardToAnswer(cards, 'a', () => 180)).toEqual([
+      { id: 'a', rect: rect(0, 0, 400, 180) }
+    ])
   })
 
   it('keeps the centre of a card put down centred while nothing joins it (#151)', () => {
@@ -1288,11 +1293,6 @@ describe('a card sized by its answer', () => {
     })
   })
 
-  it('widens a card with a fixed height until the answer fits that height', () => {
-    const card = open(message('a', 1, rect(0, 0, 400, 280)), { w: true })
-    expect(fittedCardSize(card, { w: true }, flowing(480 * 280))).toEqual({ w: 480, h: 280 })
-  })
-
   it('never narrows a card, however short its answer', () => {
     const card = open(message('a', 1, rect(0, 0, 400, 280)))
     expect(fittedCardSize(card, { w: true, h: true }, () => 60)).toEqual({ w: 400, h: 120 })
@@ -1306,12 +1306,14 @@ describe('a card sized by its answer', () => {
     expect(unfixedAxes(cards, 'a')).toEqual({ h: true })
   })
 
-  it('pins the height to a fixed card beside it of the same height', () => {
+  it('always leaves the height to the answer, even beside a fixed card of the same height', () => {
     const cards = [
       message('parent', 1, rect(0, 0, 400, 280)),
-      open(message('a', 3, rect(400, 0, 400, 280), 'parent'))
+      open(message('a', 3, rect(400, 0, 400, 280), 'parent')),
+      message('fixed', 5, rect(0, 600, 400, 280))
     ]
-    expect(unfixedAxes(cards, 'a')).toEqual({ w: true })
+    expect(unfixedAxes(cards, 'a')).toEqual({ w: true, h: true })
+    expect(unfixedAxes(cards, 'fixed')).toEqual({ h: true })
   })
 
   it('is not pinned by a neighbour of another size, or one still unfixed itself', () => {
