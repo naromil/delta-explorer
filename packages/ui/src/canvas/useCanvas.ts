@@ -33,6 +33,7 @@ import { CONVERSATION_TITLE_MAX_LENGTH, buildConversationTitle } from '@delta/co
 import {
   expansionCardRequest,
   messageCardRequest,
+  withAddedCardHistory,
   withSpawnDistances
 } from '@delta/core/canvas-request'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
@@ -397,11 +398,17 @@ export function useCanvas(asker?: CanvasAsker | null): CanvasState {
       }
       const { turns, layout } = docRef.current
       const messages = messageCardRequest(layout.cards, layout.links, turns, card)
-      // Exploration cards go beside it, so the model hears how far each side would place one.
+      // Exploration cards go beside it, so the model hears how far each side would place one,
+      // and how the user has treated the cards it added before, to judge whether one is welcome.
       startSend(
         card,
         host.canvasTools && !card.spawned
-          ? withSpawnDistances(messages, layout.cards, card.id)
+          ? withAddedCardHistory(
+              withSpawnDistances(messages, layout.cards, card.id),
+              layout.cards,
+              turns,
+              card.id
+            )
           : messages
       )
     },

@@ -4,6 +4,7 @@ import { normalizeCanvasLayout, rectsOverlap } from '../src/canvas'
 import {
   GUIDANCE_CARD_SIZES,
   SPAWN_SIZES,
+  addedCardHistory,
   guidanceCardRect,
   settleSpawns,
   soundSpawn,
@@ -12,8 +13,8 @@ import {
   spawnRole,
   untouchedSpawns
 } from '../src/canvas-spawn'
-import { withSpawnDistances } from '../src/canvas-request'
-import { buildCanvasToolInstructions } from '../src/prompts'
+import { withAddedCardHistory, withSpawnDistances } from '../src/canvas-request'
+import { buildCanvasAddedCardsNote, buildCanvasToolInstructions } from '../src/prompts'
 import type { TidyItems } from '../src/canvas-tidy'
 import type { Turn } from '../src/conversation'
 
@@ -283,5 +284,115 @@ describe('canvas tool instructions (T47)', () => {
     expect(text).not.toContain('never draw a diagram block')
     expect(text).toContain('may go right in your answer as a visual block')
     expect(text).toContain('canvas_add_visual instead when it is large')
+  })
+})
+
+describe('how the user treated the cards the model added (T78)', () => {
+  const card = (
+    id: string,
+    turn: number,
+    extra: Partial<CanvasMessageCard> = {}
+  ): CanvasMessageCard => ({
+    kind: 'message',
+    id,
+    rect: { x: turn * 500, y: 0, w: 400, h: 300 },
+    userTurnId: turn,
+    turnId: turn + 1,
+    ...extra
+  })
+  const turn = (id: number, role: 'user' | 'assistant', content: string): Turn => ({
+    id,
+    role,
+    content,
+    expansions: []
+  })
+  const turns: Turn[] = [
+    turn(10, 'user', 'What is a derivative?'),
+    turn(11, 'assistant', 'A rate of change.'),
+    turn(20, 'user', 'What is a limit?'),
+    turn(21, 'assistant', 'What a function approaches.'),
+    turn(30, 'user', 'Who invented calculus?'),
+    turn(31, 'assistant', 'Newton and Leibniz.'),
+    turn(40, 'user', 'Why does the limit exist?'),
+    turn(41, 'assistant', 'Because the gap closes.'),
+    turn(50, 'user', 'Slope graph'),
+    turn(51, 'assistant', '```graph\ny = x^2\n```'),
+    turn(60, 'user', 'A worked example?'),
+    turn(61, 'assistant', ''),
+    turn(70, 'user', 'And the second derivative?'),
+    turn(71, 'assistant', '')
+  ]
+  const cards: CanvasCard[] = [
+    card('root', 10),
+    card('limit', 20, { parentId: 'root', spawned: true }),
+    card('who', 30, { parentId: 'root', spawned: true }),
+    card('why', 40, { parentId: 'limit' }),
+    card('graph', 50, { parentId: 'root', spawned: true, collapsedFrom: 300 }),
+    card('pending', 60, { parentId: 'root', spawned: true }),
+    card('now', 70, { parentId: 'root' })
+  ]
+
+  it('sorts answered added cards by what the user did with them', () => {
+    expect(addedCardHistory(cards, turns, 'now')).toEqual({
+      asked: 2,
+      followed: ['What is a limit?'],
+      left: ['Who invented calculus?'],
+      folded: ['Slope graph']
+    })
+  })
+
+  it('counts a term expanded in a card, or a question about it, as going on from it', () => {
+    const expanded: CanvasCard[] = [
+      ...cards,
+      {
+        kind: 'expansion',
+        id: 'e',
+        rect: { x: 0, y: 900, w: 300, h: 200 },
+        turnId: 31,
+        expansionId: 1,
+        hostId: 'who'
+      }
+    ]
+    expect(addedCardHistory(expanded, turns, 'now').followed).toContain('Who invented calculus?')
+    const asked = cards.map((item) => (item.id === 'now' ? { ...item, sources: ['graph'] } : item))
+    expect(addedCardHistory(asked, turns, 'why').followed).toContain('Slope graph')
+  })
+
+  it('leaves out the cards under the card being answered again', () => {
+    const history = addedCardHistory(cards, turns, 'root')
+    expect(history).toEqual({ asked: 0, followed: [], left: [], folded: [] })
+  })
+
+  it('says nothing on a fresh canvas, and names each group otherwise', () => {
+    expect(buildCanvasAddedCardsNote({ asked: 0, followed: [], left: [], folded: [] })).toBeNull()
+    expect(buildCanvasAddedCardsNote({ asked: 2, followed: [], left: [], folded: [] })).toContain(
+      'you have added no cards yet'
+    )
+    const note = buildCanvasAddedCardsNote(addedCardHistory(cards, turns, 'now'))!
+    expect(note).toContain('Of the 3 cards you added')
+    expect(note).toContain('- they went on from 1: "What is a limit?"')
+    expect(note).toContain('- they have not gone on from 1: "Who invented calculus?"')
+    expect(note).toContain('- they folded away 1: "Slope graph"')
+  })
+
+  it('goes on the newest user message only', () => {
+    const messages = [
+      { role: 'user' as const, content: 'first' },
+      { role: 'assistant' as const, content: 'answer' },
+      { role: 'user' as const, content: 'second' }
+    ]
+    const sent = withAddedCardHistory(messages, cards, turns, 'now')
+    expect(sent[0].content).toBe('first')
+    expect(sent[2].content).toContain(
+      'second\n\nOn this canvas the user has asked 2 other questions'
+    )
+    expect(withAddedCardHistory(messages, [card('root', 10)], turns, 'root')).toBe(messages)
+  })
+
+  it('asks for judgement, not a card at the start of every canvas', () => {
+    const text = buildCanvasToolInstructions(true)
+    expect(text).not.toContain('a concept the user likely does not know')
+    expect(text).toContain('Being early in a canvas is no reason by itself')
+    expect(text).toContain('A card is as welcome deep into a canvas as at its start')
   })
 })

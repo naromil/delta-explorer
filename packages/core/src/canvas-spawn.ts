@@ -12,6 +12,7 @@ import { cardRects, rectClearOf, rectsOverlap } from './canvas'
 import { tidySelection } from './canvas-tidy'
 import type { TidyItems } from './canvas-tidy'
 import type { GuidanceMark, GuidanceSide, GuidanceSize } from './rich-text'
+import type { Turn } from './conversation'
 
 /**
  * What an exploration card is for, which decides its side: background the answer builds on
@@ -233,4 +234,51 @@ export function settleSpawns(
     return !old || old.x !== update.rect.x || old.y !== update.rect.y
   })
   return changed.length > 0 ? { ok: true, cards: changed, frames } : { ok: false }
+}
+
+/**
+ * How the user has treated the cards the model added on this canvas so far (T78), so the model
+ * can judge whether another would be welcome rather than add one by habit: `followed` cards the
+ * user went on from (a question continuing one, a term expanded in it, or a question asking about
+ * it), `left` answered ones with none of that, `folded` ones they collapsed. Each is named by its
+ * question or title. `asked` counts the questions the user asked themselves, the card being
+ * answered not included. Cards under `cardId` (an answer asked again) and cards still waiting
+ * for their answer are left out: the user has not had a chance to treat them yet.
+ */
+export interface AddedCardHistory {
+  asked: number
+  followed: string[]
+  left: string[]
+  folded: string[]
+}
+
+const HISTORY_NAME_LIMIT = 80
+
+export function addedCardHistory(
+  cards: CanvasCard[],
+  turns: Turn[],
+  cardId: string
+): AddedCardHistory {
+  const text = new Map(turns.map((turn) => [turn.id, turn.content]))
+  const history: AddedCardHistory = { asked: 0, followed: [], left: [], folded: [] }
+  const under = new Set(untouchedSpawns(cards, cardId, new Set(cards.map((card) => card.id))))
+  for (const card of cards) {
+    if (card.kind !== 'message' || card.id === cardId || under.has(card.id)) continue
+    if (!card.spawned) {
+      history.asked += 1
+      continue
+    }
+    if (!(text.get(card.turnId) ?? '').trim()) continue
+    const name = clip(text.get(card.userTurnId), HISTORY_NAME_LIMIT) || 'an added card'
+    const followed = cards.some(
+      (other) =>
+        (other.kind === 'message' && other.parentId === card.id && !other.spawned) ||
+        (other.kind === 'expansion' && other.hostId === card.id) ||
+        (other.kind === 'message' && (other.sources ?? []).includes(card.id))
+    )
+    if (followed) history.followed.push(name)
+    else if (card.collapsedFrom !== undefined) history.folded.push(name)
+    else history.left.push(name)
+  }
+  return history
 }

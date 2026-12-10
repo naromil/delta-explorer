@@ -344,6 +344,33 @@ export function buildCanvasSpawnNote(
   ].join('\n')
 }
 
+/**
+ * How the user has treated the cards the model added on this canvas (T78), for judging whether
+ * another would be welcome. Null when there is nothing to say: no card added yet and no other
+ * question asked, which the instruction already covers.
+ */
+export function buildCanvasAddedCardsNote(history: {
+  asked: number
+  followed: string[]
+  left: string[]
+  folded: string[]
+}): string | null {
+  const { asked, followed, left, folded } = history
+  const added = followed.length + left.length + folded.length
+  if (added === 0 && asked === 0) return null
+  const list = (names: string[]): string => names.map((name) => `"${name}"`).join(', ')
+  const lines = [
+    added === 0
+      ? `On this canvas the user has asked ${asked} other question${asked === 1 ? '' : 's'} of their own, and you have added no cards yet.`
+      : `On this canvas the user has asked ${asked} other question${asked === 1 ? '' : 's'} of their own. Of the ${added} card${added === 1 ? '' : 's'} you added beside your answers:`,
+    ...(followed.length > 0 ? [`- they went on from ${followed.length}: ${list(followed)}`] : []),
+    ...(left.length > 0 ? [`- they have not gone on from ${left.length}: ${list(left)}`] : []),
+    ...(folded.length > 0 ? [`- they folded away ${folded.length}: ${list(folded)}`] : []),
+    'Take this as a sign of how welcome another card would be now, along with what they ask. Do not mention this.'
+  ]
+  return lines.join('\n')
+}
+
 export interface CanvasSourceExcerpt {
   title: string
   text: string
@@ -510,7 +537,7 @@ export function buildCanvasToolInstructions(explore: boolean, preview = false): 
     `Use a visual, in either place, when seeing it helps the user learn: a graph when a function or rate is involved (with a slider when the effect of a quantity is the point), a chart for quantities, a trace for a procedure or a table of values, a network for how several things relate, a mermaid flowchart for a concept map, a diagram for a process, cycle, timeline, structure, comparison or classification, a scene for a setup or construction none of these draws, and a layout when two or three of these belong side by side. At most ${CANVAS_SPAWN_LIMITS.visual} visual cards per answer; usually zero or one visual in all.`,
     ...(explore
       ? [
-          `Use canvas_add_explore when something deserves its own space, or a concept the user likely does not know would stop them understanding: name it briefly in your answer and give it its own card instead of cramming it in. At most ${CANVAS_SPAWN_LIMITS.explore} per answer; add none when the answer is complete as it is. Give each a role: background, deeper or example; the canvas places it by its role and tidies your cards once they are all answered.`
+          `canvas_add_explore opens a follow-up in a card of its own. Add one when you judge this user would be glad of it now: a direction they would want to follow but might not think to ask about, or a gap you have reason to believe they have. Judge from what they asked and how, what your memory says they know and like, and how they have treated the cards you added on this canvas before (you are told this with the question): cards they went on from say more would be welcome, cards they left or folded away say fewer. Being early in a canvas is no reason by itself: you know least about the user there, and a first question is usually the broadest, so its answer should stand on its own rather than split its background off into cards. A card is as welcome deep into a canvas as at its start, often more, once you know what draws them. When you add one, name it briefly in your answer. At most ${CANVAS_SPAWN_LIMITS.explore} per answer; add none when nothing would be welcome. Give each a role: background, deeper or example; the canvas places it by its role and tidies your cards once they are all answered.`
         ]
       : []),
     ...(preview

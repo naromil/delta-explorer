@@ -9,7 +9,7 @@
 import type { CanvasCard, CanvasLink, CanvasMessageCard, CanvasPageCard } from './canvas'
 import { turnOwnerCard, turnsThroughCard, withCanvasContext, withCanvasSources } from './canvas'
 import { requestContext } from './canvas-context'
-import { spawnDistances } from './canvas-spawn'
+import { addedCardHistory, spawnDistances } from './canvas-spawn'
 import { sourceExcerpts } from './canvas-selection'
 import type { ProviderMessage, Turn } from './conversation'
 import { serializeForChat } from './conversation'
@@ -18,6 +18,7 @@ import {
   buildExpandAncestorQuestion,
   buildExpandPromptedInstruction,
   buildExpandUserInstruction,
+  buildCanvasAddedCardsNote,
   buildCanvasSpawnNote,
   buildPageCanvasContextMessage,
   getSystemPrompt
@@ -41,6 +42,24 @@ export function withSpawnDistances(
   const index = messages.findLastIndex((message) => message.role === 'user')
   if (!card || !distances || index < 0) return messages
   const note = buildCanvasSpawnNote(card.rect, distances)
+  return messages.map((message, i) =>
+    i === index ? { ...message, content: `${message.content}\n\n${note}` } : message
+  )
+}
+
+/**
+ * Adds how the user has treated the cards the model added on this canvas to the newest user
+ * message, at request time only, for the judgement of whether to add another (T78).
+ */
+export function withAddedCardHistory(
+  messages: ProviderMessage[],
+  cards: CanvasCard[],
+  turns: Turn[],
+  cardId: string
+): ProviderMessage[] {
+  const note = buildCanvasAddedCardsNote(addedCardHistory(cards, turns, cardId))
+  const index = messages.findLastIndex((message) => message.role === 'user')
+  if (!note || index < 0) return messages
   return messages.map((message, i) =>
     i === index ? { ...message, content: `${message.content}\n\n${note}` } : message
   )
