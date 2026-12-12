@@ -668,7 +668,8 @@ function CanvasBoard({
         rect: outcome.rect,
         ...(sessions.length > 0 ? { parentId: sessions[0] } : {}),
         sessions,
-        ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
+        ...(outcome.sized ? {} : { unfixed: BOTH_AXES }),
+        ...(!outcome.sized && sessions.length === 0 ? { centred: true as const } : {})
       })
       setTool('select')
     },

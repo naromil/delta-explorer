@@ -213,10 +213,15 @@ export function rectFromCorner(point: CanvasPoint, size: { w: number; h: number 
   return { x: point.x, y: point.y, w: size.w, h: size.h }
 }
 
+export function rectCenteredAt(point: CanvasPoint, size: { w: number; h: number }): CanvasRect {
+  return { x: point.x - size.w / 2, y: point.y - size.h / 2, w: size.w, h: size.h }
+}
+
 /**
  * The default-sized rectangle drawn by a click at `point`, extending away from cards whose
  * edge the click lies on, so it joins them by its own side: to the left of a card whose left
- * edge was clicked, above one whose top was. Right and down otherwise, including on a tie.
+ * edge was clicked, above one whose top was, right and down on a tie. A click on no edge puts
+ * it centred on the point, as a double-click does, since its answer sizes it.
  */
 export function clickRectAt(
   point: CanvasPoint,
@@ -238,16 +243,15 @@ export function clickRectAt(
       if (near(rect.y + rect.h, point.y)) onSides.top = true
     }
   }
+  if (!onSides.left && !onSides.right && !onSides.top && !onSides.bottom) {
+    return rectCenteredAt(point, size)
+  }
   return {
     x: onSides.right && !onSides.left ? point.x - size.w : point.x,
     y: onSides.bottom && !onSides.top ? point.y - size.h : point.y,
     w: size.w,
     h: size.h
   }
-}
-
-export function rectCenteredAt(point: CanvasPoint, size: { w: number; h: number }): CanvasRect {
-  return { x: point.x - size.w / 2, y: point.y - size.h / 2, w: size.w, h: size.h }
 }
 
 /** Touching along a side is not overlapping: that is how a session is laid out. */

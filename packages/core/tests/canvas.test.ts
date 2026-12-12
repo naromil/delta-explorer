@@ -618,8 +618,8 @@ describe('a click-drawn rectangle', () => {
   const size = { w: 400, h: 280 }
   const card = rect(1000, 1000, 300, 200)
 
-  it('extends right and down in open space', () => {
-    expect(clickRectAt({ x: 0, y: 0 }, size, [card], 8)).toEqual(rect(0, 0, 400, 280))
+  it('is centred on the click in open space', () => {
+    expect(clickRectAt({ x: 0, y: 0 }, size, [card], 8)).toEqual(rect(-200, -140, 400, 280))
   })
 
   it('extends away from the card whose edge was clicked', () => {
