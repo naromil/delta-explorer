@@ -20,6 +20,8 @@ import { constant, parameterCorners } from '../lib/sliders'
 import { renderMath } from '../lib/math'
 import type { DrawnShape, SceneEnd, SceneVisual } from '../lib/scene'
 import { drawScene, firstSceneStep, sceneView } from '../lib/scene'
+import type { LabelObstacle, LabelPlacement, LabelRequest, LabelSpot } from '../lib/scene-labels'
+import { labelsExtent, placeLabels } from '../lib/scene-labels'
 
 /**
  * A diagram drawn from a fenced block. Everything is a span, because inside an expansion frame
@@ -1096,24 +1098,6 @@ function boxHalf(label: string, k: number): Pixel {
   return [((labelWidth(label) + 16) / 2) * k, (hasMath(label) ? 13 : 11) * k]
 }
 
-/** Where a shape's label goes: by a dot, past an arrow's head, inside a closed shape. */
-function labelSpot(points: Pixel[], closed: boolean, arrow: boolean, k: number): Pixel {
-  if (closed) {
-    const sum = points.reduce<Pixel>((acc, [x, y]) => [acc[0] + x, acc[1] + y], [0, 0])
-    return [sum[0] / points.length, sum[1] / points.length]
-  }
-  if (arrow) {
-    const [x1, y1] = points[points.length - 2]
-    const [x2, y2] = points[points.length - 1]
-    const length = Math.hypot(x2 - x1, y2 - y1) || 1
-    return [x2 + ((x2 - x1) / length) * 10 * k, y2 + ((y2 - y1) / length) * 10 * k + 3 * k]
-  }
-  const middle = Math.floor((points.length - 1) / 2)
-  const [x1, y1] = points[middle]
-  const [x2, y2] = points[middle + 1] ?? points[middle]
-  return [(x1 + x2) / 2 + 4 * k, (y1 + y2) / 2 - 5 * k]
-}
-
 /** How far from its centre an element's outline is, along the unit direction (ux, uy). */
 function outlineReach(end: SceneEnd, ux: number, uy: number, scale: number, k: number): number {
   const inBox = (hw: number, hh: number): number =>
@@ -1150,6 +1134,7 @@ function edgeGeometry(
   startAngle: number
   endAngle: number
   middle: Pixel
+  control: Pixel
 } | null {
   const [x1, y1] = toPixel(shape.from)
   const [x2, y2] = toPixel(shape.to)
@@ -1184,48 +1169,314 @@ function edgeGeometry(
     middle:
       shape.bend === 0
         ? [(start[0] + end[0]) / 2, (start[1] + end[1]) / 2]
-        : [(x1 + 2 * cx + x2) / 4, (y1 + 2 * cy + y2) / 4]
+        : [(x1 + 2 * cx + x2) / 4, (y1 + 2 * cy + y2) / 4],
+    control: [cx, cy]
   }
 }
 
-/** Where a shape's label goes, and how it is anchored; null when it is drawn with the shape. */
-function sceneLabelSpot(
+/** A label's drawn width and its reach above and below the baseline. */
+function labelMetrics(text: string, k: number): { width: number; ascent: number; descent: number } {
+  return hasMath(text)
+    ? { width: labelWidth(text) * k, ascent: 16 * k, descent: 6 * k }
+    : { width: labelWidth(text) * k, ascent: 8.5 * k, descent: 2.5 * k }
+}
+
+/**
+ * A spot whose box sits `gap` off the point `p` on the side (nx, ny) points to: to the right it
+ * starts there, to the left it ends there, above or below it is centred.
+ */
+function beside(
+  p: Pixel,
+  nx: number,
+  ny: number,
+  gap: number,
+  metrics: { ascent: number; descent: number },
+  cost: number
+): LabelSpot {
+  const x = p[0] + nx * gap
+  const y = p[1] + ny * gap
+  const anchor = nx > 0.38 ? 'start' : nx < -0.38 ? 'end' : 'middle'
+  const baseline =
+    ny < -0.38
+      ? y - metrics.descent
+      : ny > 0.38
+        ? y + metrics.ascent
+        : y + (metrics.ascent - metrics.descent) / 2
+  return { at: [x, baseline], anchor, cost }
+}
+
+/** The eight sides of a point, the first (up and right) free. */
+const AROUND: Array<[number, number, number]> = [
+  [0.71, -0.71, 0],
+  [0.71, 0.71, 3],
+  [-0.71, -0.71, 3],
+  [-0.71, 0.71, 4],
+  [0, -1, 2],
+  [0, 1, 4],
+  [1, 0, 3],
+  [-1, 0, 4]
+]
+
+/**
+ * Spots along a line: either side of each segment's middle and quarters, nearest the line's
+ * middle cheapest, then past either end.
+ */
+function alongLine(
+  points: Pixel[],
+  metrics: { ascent: number; descent: number },
+  k: number,
+  base: number
+): LabelSpot[] {
+  const spots: LabelSpot[] = []
+  const middle = (points.length - 2) / 2
+  for (let index = 0; index + 1 < points.length; index++) {
+    const [x1, y1] = points[index]
+    const [x2, y2] = points[index + 1]
+    const length = Math.hypot(x2 - x1, y2 - y1)
+    if (length < 1e-6) continue
+    // The normal that points up (or right on a vertical line) first.
+    let nx = -(y2 - y1) / length
+    let ny = (x2 - x1) / length
+    if (ny > 0 || (Math.abs(ny) < 1e-9 && nx < 0)) {
+      nx = -nx
+      ny = -ny
+    }
+    const away = base + Math.abs(index - middle)
+    for (const [t, extra] of [
+      [0.5, 0],
+      [0.25, 1.5],
+      [0.75, 1.5]
+    ]) {
+      const p: Pixel = [x1 + (x2 - x1) * t, y1 + (y2 - y1) * t]
+      spots.push(beside(p, nx, ny, 4 * k, metrics, away + extra))
+      spots.push(beside(p, -nx, -ny, 4 * k, metrics, away + extra + 1))
+      // Further off, for a leader to reach across a crowded row.
+      spots.push(beside(p, nx, ny, 14 * k, metrics, away + extra + 2))
+      spots.push(beside(p, -nx, -ny, 14 * k, metrics, away + extra + 3))
+    }
+  }
+  const past = (from: Pixel, to: Pixel): void => {
+    const length = Math.hypot(to[0] - from[0], to[1] - from[1])
+    if (length < 1e-6) return
+    spots.push(
+      beside(to, (to[0] - from[0]) / length, (to[1] - from[1]) / length, 5 * k, metrics, base + 3)
+    )
+  }
+  if (points.length > 1) {
+    past(points[points.length - 2], points[points.length - 1])
+    past(points[1], points[0])
+  }
+  return spots
+}
+
+/**
+ * Where a shape's words may go, the spot the shape would use first leading; empty when they are
+ * drawn with the shape (a box's, a short node's).
+ */
+function sceneLabelSpots(
   shape: DrawnShape,
   toPixel: (point: [number, number]) => Pixel,
   scale: number,
   k: number
-): { at: Pixel; anchor: 'start' | 'middle' } | null {
-  if (!shape.label || shape.type === 'text' || shape.type === 'box') return null
+): LabelSpot[] {
+  if (!shape.label || shape.type === 'box') return []
+  const metrics = labelMetrics(shape.label, k)
+  const around = (p: Pixel, gap: number): LabelSpot[] =>
+    AROUND.map(([nx, ny, cost]) => beside(p, nx, ny, gap, metrics, cost))
   switch (shape.type) {
-    case 'dot': {
+    case 'text': {
+      // Words the model placed: there first, then nudged a little up, down or aside.
       const [x, y] = toPixel(shape.at)
-      return { at: [x + 6 * k, y - 6 * k], anchor: 'start' }
+      const spots: LabelSpot[] = [{ at: [x, y + 4 * k], anchor: 'middle', cost: 0 }]
+      for (const step of [4, 8, 12, 16, 22, 28]) {
+        const d = step * k
+        spots.push({ at: [x, y + 4 * k - d], anchor: 'middle', cost: step * 0.5 })
+        spots.push({ at: [x, y + 4 * k + d], anchor: 'middle', cost: step * 0.5 })
+        spots.push({ at: [x + d, y + 4 * k], anchor: 'middle', cost: step * 0.6 })
+        spots.push({ at: [x - d, y + 4 * k], anchor: 'middle', cost: step * 0.6 })
+      }
+      return spots
     }
-    case 'node': {
-      if (shape.label.length <= SCENE_NODE_INSIDE && !hasMath(shape.label)) return null
-      const [x, y] = toPixel(shape.at)
-      return { at: [x + (SCENE_NODE_R + 4) * k, y - (SCENE_NODE_R - 2) * k], anchor: 'start' }
-    }
-    case 'circle': {
-      const [x, y] = toPixel(shape.at)
-      const r = shape.r * scale
-      return { at: [x + r * 0.75 + 4 * k, y - r * 0.75 - 3 * k], anchor: 'start' }
-    }
+    case 'dot':
+      return around(toPixel(shape.at), 5 * k)
+    case 'node':
+      if (shape.label.length <= SCENE_NODE_INSIDE && !hasMath(shape.label)) return []
+      return around(toPixel(shape.at), (SCENE_NODE_R + 3) * k)
+    case 'circle':
+      return around(toPixel(shape.at), shape.r * scale + 3 * k)
     case 'edge': {
       const geometry = edgeGeometry(shape, toPixel, scale, k)
-      if (!geometry) return null
-      return { at: [geometry.middle[0], geometry.middle[1] - 4 * k], anchor: 'middle' }
+      if (!geometry) return []
+      const { start, end, middle } = geometry
+      const points = shape.bend === 0 ? [start, end] : [start, middle, end]
+      return alongLine(points, metrics, k, 0).sort((a, b) => a.cost - b.cost)
     }
     case 'component': {
       const [x, y] = toPixel([shape.at[0], shape.at[1] + shape.h])
-      return { at: [x, y - 5 * k], anchor: 'start' }
+      return [{ at: [x, y - 5 * k], anchor: 'start', cost: 0 }]
     }
-    case 'path':
-      return {
-        at: labelSpot(shape.points.map(toPixel), shape.closed, shape.arrow, k),
-        anchor: shape.closed ? 'middle' : 'start'
+    case 'path': {
+      const points = shape.points.map(toPixel)
+      if (shape.closed) {
+        const sum = points.reduce<Pixel>((acc, [x, y]) => [acc[0] + x, acc[1] + y], [0, 0])
+        const centre: Pixel = [sum[0] / points.length, sum[1] / points.length]
+        const spots: LabelSpot[] = [beside(centre, 0, 0, 0, metrics, 0)]
+        for (const step of [6, 12]) {
+          spots.push(beside([centre[0], centre[1] - step * k], 0, 0, 0, metrics, step * 0.4))
+          spots.push(beside([centre[0], centre[1] + step * k], 0, 0, 0, metrics, step * 0.4))
+        }
+        return spots
       }
+      if (shape.arrow && points.length > 1) {
+        const [x1, y1] = points[points.length - 2]
+        const [x2, y2] = points[points.length - 1]
+        const length = Math.hypot(x2 - x1, y2 - y1) || 1
+        const head = beside([x2, y2], (x2 - x1) / length, (y2 - y1) / length, 8 * k, metrics, 0)
+        return [head, ...alongLine(points, metrics, k, 2)]
+      }
+      return alongLine(points, metrics, k, 0).sort((a, b) => a.cost - b.cost)
+    }
   }
+}
+
+/** The scene as lines and areas, for its words to keep clear of. */
+function sceneObstacles(
+  shapes: DrawnShape[],
+  toPixel: (point: [number, number]) => Pixel,
+  scale: number,
+  k: number
+): LabelObstacle[] {
+  const obstacles: LabelObstacle[] = []
+  let owner = 0
+  const line = (points: Pixel[]): void => {
+    for (let index = 0; index + 1 < points.length; index++)
+      obstacles.push({ type: 'segment', a: points[index], b: points[index + 1], owner })
+  }
+  const area = ([x, y]: Pixel, hw: number, hh: number): void => {
+    obstacles.push({ type: 'area', x: x - hw, y: y - hh, w: hw * 2, h: hh * 2, owner })
+  }
+  for (const [index, shape] of shapes.entries()) {
+    owner = index
+    switch (shape.type) {
+      case 'dot':
+        area(toPixel(shape.at), 4 * k, 4 * k)
+        break
+      case 'node':
+        area(toPixel(shape.at), SCENE_NODE_R * k, SCENE_NODE_R * k)
+        break
+      case 'box': {
+        const [hw, hh] = boxHalf(shape.label ?? '', k)
+        area(toPixel(shape.at), hw, hh)
+        break
+      }
+      case 'component': {
+        const [x, y] = toPixel([shape.at[0], shape.at[1] + shape.h])
+        obstacles.push({ type: 'area', x, y, w: shape.w * scale, h: shape.h * scale, owner })
+        break
+      }
+      case 'circle': {
+        const [x, y] = toPixel(shape.at)
+        const r = shape.r * scale
+        line(
+          Array.from({ length: 17 }, (_, index): Pixel => {
+            const angle = (index / 16) * Math.PI * 2
+            return [x + Math.cos(angle) * r, y + Math.sin(angle) * r]
+          })
+        )
+        break
+      }
+      case 'edge': {
+        const geometry = edgeGeometry(shape, toPixel, scale, k)
+        if (!geometry) break
+        const { start, end, control } = geometry
+        line(
+          Array.from({ length: 9 }, (_, index): Pixel => {
+            const t = index / 8
+            const u = 1 - t
+            return [
+              u * u * start[0] + 2 * u * t * control[0] + t * t * end[0],
+              u * u * start[1] + 2 * u * t * control[1] + t * t * end[1]
+            ]
+          })
+        )
+        break
+      }
+      case 'path': {
+        const points = shape.points.map(toPixel)
+        line(shape.closed ? [...points, points[0]] : points)
+        break
+      }
+      case 'text':
+        break
+    }
+  }
+  return obstacles
+}
+
+/**
+ * Spots in the padding above and below the plane, straight over or under where the label would
+ * first stand: when its row is crowded it may stand there, with a leader to its shape.
+ */
+function paddedSpots(
+  spots: LabelSpot[],
+  metrics: { width: number; ascent: number; descent: number },
+  k: number,
+  bounds: { width: number; height: number }
+): LabelSpot[] {
+  const first = spots[0]
+  if (!first) return []
+  const x =
+    first.anchor === 'start'
+      ? first.at[0] + metrics.width / 2
+      : first.anchor === 'end'
+        ? first.at[0] - metrics.width / 2
+        : first.at[0]
+  return [
+    { at: [x, -4 * k - metrics.descent], anchor: 'middle', cost: 6 },
+    { at: [x, bounds.height + 4 * k + metrics.ascent], anchor: 'middle', cost: 6 }
+  ]
+}
+
+/**
+ * Every shape's words, placed clear of the drawing and of each other and nearer their own shape
+ * than any other: the words the model set down itself first, as they move least, then the
+ * shapes' labels in order. Also the box the plane must show to hold them all.
+ */
+function placeSceneLabels(
+  shapes: DrawnShape[],
+  toPixel: (point: [number, number]) => Pixel,
+  scale: number,
+  k: number,
+  bounds: { width: number; height: number }
+): {
+  spots: Array<LabelPlacement | null>
+  extent: { x: number; y: number; width: number; height: number }
+  score: number
+} {
+  const order = shapes
+    .map((_, index) => index)
+    .sort((a, b) => Number(shapes[b].type === 'text') - Number(shapes[a].type === 'text'))
+  const requests: LabelRequest[] = order.map((index) => {
+    const shape = shapes[index]
+    const metrics = labelMetrics(shape.label ?? '', k)
+    const spots = sceneLabelSpots(shape, toPixel, scale, k)
+    const home = shape.type === 'text' ? { home: toPixel(shape.at) } : { owner: index }
+    return {
+      ...metrics,
+      spots:
+        shape.type === 'component' ? spots : [...spots, ...paddedSpots(spots, metrics, k, bounds)],
+      margin: 4 * k,
+      ...home
+    }
+  })
+  const { spots: placed, score } = placeLabels(
+    requests,
+    sceneObstacles(shapes, toPixel, scale, k),
+    bounds
+  )
+  const spots: Array<LabelPlacement | null> = shapes.map(() => null)
+  order.forEach((index, at) => (spots[index] = placed[at]))
+  return { spots, extent: labelsExtent(requests, placed, bounds), score }
 }
 
 /**
@@ -1241,7 +1492,7 @@ function SceneLabel({
 }: {
   text: string
   at: Pixel
-  anchor: 'start' | 'middle'
+  anchor: 'start' | 'middle' | 'end'
   k: number
   className: string
 }): React.JSX.Element {
@@ -1265,14 +1516,14 @@ function SceneLabel({
   return (
     <foreignObject
       className="md-scene-math"
-      x={anchor === 'middle' ? at[0] - width / 2 : at[0]}
+      x={anchor === 'middle' ? at[0] - width / 2 : anchor === 'end' ? at[0] - width : at[0]}
       y={at[1] - height * 0.7}
       width={width}
       height={height}
     >
       <span
         className={`md-scene-math-text ${className}`}
-        style={{ textAlign: anchor === 'middle' ? 'center' : 'left' }}
+        style={{ textAlign: anchor === 'middle' ? 'center' : anchor === 'end' ? 'right' : 'left' }}
         dangerouslySetInnerHTML={{ __html: html }}
       />
     </foreignObject>
@@ -1339,18 +1590,9 @@ function SceneShapeView({
       const [x, y] = toPixel(shape.at)
       return <circle className={sceneClass(shape, 'md-scene-dot')} cx={x} cy={y} r={3.5 * k} />
     }
-    case 'text': {
-      const [x, y] = toPixel(shape.at)
-      return (
-        <SceneLabel
-          className={sceneClass(shape, 'md-scene-text')}
-          text={shape.label ?? ''}
-          at={[x, y + 4 * k]}
-          anchor="middle"
-          k={k}
-        />
-      )
-    }
+    case 'text':
+      // Drawn over the plane with the labels, where `placeSceneLabels` puts it.
+      return null
     case 'node': {
       const [x, y] = toPixel(shape.at)
       const inside =
@@ -1447,18 +1689,70 @@ function useUnitsPerPixel(width: number): [React.RefObject<SVGSVGElement | null>
     if (!element || typeof ResizeObserver === 'undefined') return
     const measure = (): void => {
       const shown = element.getBoundingClientRect().width
-      if (shown > 0) setK(Math.min(3, Math.max(0.6, width / shown)))
+      // The viewBox may be wider than the plane, grown to hold labels past its edge.
+      const drawn = element.viewBox.baseVal?.width || width
+      if (shown > 0) {
+        const next = Math.min(3, Math.max(0.6, drawn / shown))
+        // Labels resize the viewBox; a small change is not worth placing them again.
+        setK((k) => (Math.abs(next - k) > k * 0.03 ? next : k))
+      }
     }
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(element)
-    return () => observer.disconnect()
+    const viewBox = new MutationObserver(measure)
+    viewBox.observe(element, { attributes: true, attributeFilter: ['viewBox'] })
+    return () => {
+      observer.disconnect()
+      viewBox.disconnect()
+    }
   }, [width])
   return [ref, k]
 }
 
+/** How much taller than square a flat scene of bare lines may be drawn, and the steps tried. */
+const SCENE_STRETCHES = [1, 1.5, 2, 2.5, 3]
+
 /**
- * A drawing on its own plane, with square units fitted into the box. Its sliders move it, and
+ * How much taller than its square units to draw the scene, so words crowded between its rows
+ * fit beside what they name: the stretch whose labels sit best, each step up costing a little.
+ * Only a scene of open lines, dots and words may stretch, as nothing in it has a shape that
+ * square units keep (a circle, a closed figure, an angle between edges), and only while it
+ * still fits the box.
+ */
+function sceneStretch(
+  shapes: DrawnShape[],
+  view: { x: [number, number]; y: [number, number] },
+  scale: number,
+  k: number
+): number {
+  const bare = shapes.every(
+    (shape) =>
+      shape.type === 'dot' || shape.type === 'text' || (shape.type === 'path' && !shape.closed)
+  )
+  const labels = shapes.filter((shape) => shape.label).length
+  if (!bare || labels === 0) return 1
+  const [x0, x1] = view.x
+  const [y0, y1] = view.y
+  const width = (x1 - x0) * scale + SCENE_BOX.pad * 2
+  let best = { stretch: 1, score: Infinity }
+  for (const stretch of SCENE_STRETCHES) {
+    if (stretch > 1 && (y1 - y0) * scale * stretch > SCENE_BOX.h) break
+    const height = (y1 - y0) * scale * stretch + SCENE_BOX.pad * 2
+    const toPixel = ([x, y]: [number, number]): Pixel => [
+      SCENE_BOX.pad + (x - x0) * scale,
+      SCENE_BOX.pad + (y1 - y) * scale * stretch
+    ]
+    const { score } = placeSceneLabels(shapes, toPixel, scale, k, { width, height })
+    const total = score + (stretch - 1) * 1.5 * labels
+    if (total < best.score - 1e-9) best = { stretch, score: total }
+  }
+  return best.stretch
+}
+
+/**
+ * A drawing on its own plane, with square units fitted into the box (a flat scene of bare lines
+ * may be drawn taller, `sceneStretch`, so its words fit). Its sliders move it, and
  * its stages add to it and change it; a shape not reached yet is dimmed, as in every stepped
  * diagram, and the stage's heading narrates below.
  */
@@ -1470,11 +1764,18 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
   const [y0, y1] = view.y
   const scale = Math.min(SCENE_BOX.w / (x1 - x0), SCENE_BOX.h / (y1 - y0))
   const width = (x1 - x0) * scale + SCENE_BOX.pad * 2
-  const height = (y1 - y0) * scale + SCENE_BOX.pad * 2
   const [planeRef, unitsPerPixel] = useUnitsPerPixel(width)
+  // Every stage's lines at once, so the stretch holds still while the reader steps.
+  const stretch = sceneStretch(
+    drawScene(scene, parameters.values, view.x),
+    view,
+    scale,
+    unitsPerPixel
+  )
+  const height = (y1 - y0) * scale * stretch + SCENE_BOX.pad * 2
   const toPixel = ([x, y]: [number, number]): Pixel => [
     SCENE_BOX.pad + (x - x0) * scale,
-    SCENE_BOX.pad + (y1 - y) * scale
+    SCENE_BOX.pad + (y1 - y) * scale * stretch
   ]
   const first = useMemo(() => firstSceneStep(scene), [scene])
   const count = scene.steps.length - first + 1
@@ -1497,15 +1798,24 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
           const partClass = (shape: DrawnShape): string =>
             `md-scene-part${shape.ahead ? ' is-ahead' : ''}${shape.current ? ' is-current' : ''}`
           const narration = stepping && at > 0 ? scene.steps[at - 1] : undefined
+          const { spots: labelSpots, extent } = placeSceneLabels(
+            shapes,
+            toPixel,
+            scale,
+            unitsPerPixel,
+            { width, height }
+          )
           return (
             <>
               <svg
                 ref={planeRef}
                 className="md-scene-plane"
-                viewBox={`0 0 ${width.toFixed(1)} ${height.toFixed(1)}`}
+                viewBox={[extent.x, extent.y, extent.width, extent.height]
+                  .map((value) => value.toFixed(1))
+                  .join(' ')}
                 style={
                   {
-                    maxWidth: `${Math.ceil(width * 1.4)}px`,
+                    maxWidth: `${Math.ceil(extent.width * 1.4)}px`,
                     '--scene-k': unitsPerPixel
                   } as React.CSSProperties
                 }
@@ -1530,11 +1840,26 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
                   ))}
                 </g>
                 {shapes.map((shape, index) => {
-                  const spot = sceneLabelSpot(shape, toPixel, scale, unitsPerPixel)
+                  const spot = labelSpots[index]
+                  if (!spot?.leader || !shape.label) return null
+                  const [[ax, ay], [bx, by]] = spot.leader
+                  return (
+                    <line
+                      key={`leader-${index}`}
+                      className={`md-scene-leader ${partClass(shape)}`}
+                      x1={ax}
+                      y1={ay}
+                      x2={bx}
+                      y2={by}
+                    />
+                  )
+                })}
+                {shapes.map((shape, index) => {
+                  const spot = labelSpots[index]
                   return spot && shape.label ? (
                     <SceneLabel
                       key={index}
-                      className={`md-scene-label ${partClass(shape)}`}
+                      className={`${shape.type === 'text' ? sceneClass(shape, 'md-scene-text') : 'md-scene-label'} ${partClass(shape)}`}
                       text={shape.label}
                       at={spot.at}
                       anchor={spot.anchor}

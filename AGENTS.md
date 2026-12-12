@@ -646,6 +646,18 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   that arranges is refused there, so layouts never nest). Labels sit outside the plane's clip, and
   `--scene-k` (units per screen pixel, from a `ResizeObserver`) keeps labels, dots and arrowheads one
   size on screen in a narrow panel.
+- **A scene's words are placed so they read as whose they are.** `placeSceneLabels` (`VisualBlock.tsx`)
+  offers each label spots around its shape (either side of each segment, past a line's ends, eight
+  sides of a point; `text` words nudged near where they were set) and `placeLabels`
+  (`ui/lib/scene-labels.ts`, pure) picks, label by label, the spot whose box crosses the least
+  drawing and other labels, and stays nearer its own shape than any other (`text` words are held to
+  the shape `inferOwner` says they name: near, and centred on them). Where no spot beside the shape
+  is clear, a spot in the padding above or below the plane with a dotted leader to it may win, and
+  the viewBox grows to show it (`labelsExtent`). A flat scene of only open lines, dots and words may
+  be drawn up to 3× taller than square (`sceneStretch`, the stretch whose labels sit best, each step
+  costing a little), so words crowded between close rows fit; anything with a circle, closed figure,
+  node, box or edge keeps square units. Free `text` is drawn with the labels, over the plane, with
+  the same halo.
 - **The scene is the root frame (#114, #115: the name stays `scene`).** Following the essay
   "Visual Card and Symbolization", a scene holds named elements (`A = …` before any shape),
   `node` (a small circle drawn at a fixed screen size, a graph's vertex) and `box` (words in a

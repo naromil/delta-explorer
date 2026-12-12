@@ -1045,8 +1045,12 @@
 .md-scene-text {
   --tone: var(--text-1);
   fill: var(--tone);
-  stroke: none;
   font-size: calc(11px * var(--scene-k, 1));
+  vector-effect: none;
+  paint-order: stroke;
+  stroke: var(--surface-2);
+  stroke-width: calc(3px * var(--scene-k, 1));
+  stroke-linejoin: round;
 }
 
 .md-scene-label {
@@ -1056,6 +1060,12 @@
   stroke: var(--surface-2);
   stroke-width: calc(3px * var(--scene-k, 1));
   stroke-linejoin: round;
+}
+
+.md-scene-leader {
+  stroke: var(--text-2);
+  stroke-width: calc(0.8px * var(--scene-k, 1));
+  stroke-dasharray: calc(2px * var(--scene-k, 1)) calc(2px * var(--scene-k, 1));
 }
 
 .md-scene-tone--blue {
