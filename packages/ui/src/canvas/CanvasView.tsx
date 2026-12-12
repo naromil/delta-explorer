@@ -262,7 +262,8 @@ function CanvasBoard({
   const [outlineOpen, setOutlineOpen] = useState(false)
   /** Reading mode (T81): the card being read, or null when the mode is off. */
   const [readingId, setReadingId] = useState<string | null>(null)
-  // A card read that is gone (deleted, undone) ends the mode.
+  // A card read that is gone (deleted, undone, another canvas) ends the mode; see the effect
+  // that prunes the selection, which also clears `readingId`.
   const reading = readingId !== null && cards.some((card) => card.id === readingId)
   const [outlineFocus, setOutlineFocus] = useState(0)
   const [searchMatches, setSearchMatches] = useState<ReadonlySet<string> | null>(null)
@@ -465,6 +466,9 @@ function CanvasBoard({
     ])
     const kept = [...selectedRef.current].filter((id) => known.has(id))
     if (kept.length !== selectedRef.current.size) select(kept)
+    // A card read that is gone ends reading mode for good, so the next card selected (here or
+    // on another canvas) does not bring the mode back without L.
+    setReadingId((id) => (id !== null && !known.has(id) ? null : id))
   }, [cards, frames, links, select])
 
   const placeSelection = useCallback((turnId: number, target: ExpansionTarget, prompt?: string) => {
