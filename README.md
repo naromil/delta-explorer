@@ -51,6 +51,8 @@ the full chat.
   browse and edit the notes in the Knowledge view.
 - **Your own materials.** Drag notes, slides or PDFs onto a canvas or the chat box, and that
   conversation reads them (read-only) and cites the file and page.
+- **Links, read.** Paste a link into a question and the answer reads the page (or the PDF) and can
+  follow its links. It never searches the web or opens an address nobody gave it.
 - **Any model.** OpenAI, Anthropic, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together, Ollama,
   LM Studio, any OpenAI-compatible endpoint, or your Claude Code login.
 - **Private by default.** Conversations and notes live on your disk, API keys are encrypted with

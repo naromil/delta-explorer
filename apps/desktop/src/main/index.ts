@@ -66,6 +66,7 @@ import { registerModelCatalogIpcHandlers } from './services/model-catalog'
 import { memoryAgentFor, withAutoLoadedMemories } from './memory/tools'
 import { closeRenderWindow, isRenderWindow } from './materials/render'
 import { withMaterials } from './materials/tools'
+import { withWeb } from './web/tools'
 import { parseMaterialIds } from './materials/grants'
 import { withCanvasTools } from './canvas-tools'
 import type { CanvasToolOptions } from './canvas-tools'
@@ -129,16 +130,20 @@ if (!hasSingleInstanceLock) {
           failed: (error) => safeSend(sender, 'chat-error', { requestId, error }),
           activity: (label) => safeSend(sender, 'chat-activity', { requestId, label })
         },
-        withMaterials(
-          request.canvas
-            ? withCanvasTools(
-                memoryAgentFor(ASSISTANT_ROLE),
-                { ...request.canvas, preview: modelImageSupport(ASSISTANT_ROLE) !== 'no' },
-                (card) => safeSend(sender, 'chat-card', { requestId, card })
-              )
-            : memoryAgentFor(ASSISTANT_ROLE),
+        withWeb(
+          withMaterials(
+            request.canvas
+              ? withCanvasTools(
+                  memoryAgentFor(ASSISTANT_ROLE),
+                  { ...request.canvas, preview: modelImageSupport(ASSISTANT_ROLE) !== 'no' },
+                  (card) => safeSend(sender, 'chat-card', { requestId, card })
+                )
+              : memoryAgentFor(ASSISTANT_ROLE),
+            modelImageSupport(ASSISTANT_ROLE),
+            request.materials
+          ),
           modelImageSupport(ASSISTANT_ROLE),
-          request.materials
+          finalMessages
         )
       )
     })
@@ -165,10 +170,14 @@ if (!hasSingleInstanceLock) {
         return
       }
       // A model that cannot use the tools still gets the auto-loaded notes.
-      const agent = withMaterials(
-        memoryAgentFor(ASSISTANT_ROLE),
+      const agent = withWeb(
+        withMaterials(
+          memoryAgentFor(ASSISTANT_ROLE),
+          modelImageSupport(ASSISTANT_ROLE),
+          request.materials
+        ),
         modelImageSupport(ASSISTANT_ROLE),
-        request.materials
+        fitted
       )
       const messages = applyContextBudget(
         agent ? fitted : withAutoLoadedMemories(fitted),

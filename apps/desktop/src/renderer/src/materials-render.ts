@@ -5,8 +5,9 @@ import type {
   RenderedPage
 } from '../../shared/materials-render'
 
-/* Runs in the hidden render window: turns a PDF's pages, or an image file, into JPEGs, and
- * draws a visual block for the main process to capture (`visual-render.tsx`). */
+/* Runs in the hidden render window: turns a PDF's pages, or an image file, into JPEGs, draws a
+ * visual block for the main process to capture (`visual-render.tsx`), and reads a fetched web
+ * page as markdown (`web-markdown.ts`). */
 
 /** The long edge of a rendered page, the size vision models read without downscaling. */
 const PAGE_LONG_EDGE_PX = 1568
@@ -99,6 +100,17 @@ async function run(job: MaterialsRenderJob): Promise<MaterialsRenderResult> {
         pageCount: 1,
         pages: [{ page: 1, text: drawn.text }],
         rect: drawn.rect
+      }
+    }
+    if (job.kind === 'html') {
+      const { htmlToMarkdown } = await import('./web-markdown')
+      const page = htmlToMarkdown(job.html ?? '', job.url ?? 'about:blank')
+      return {
+        id: job.id,
+        ok: true,
+        pageCount: 1,
+        pages: [{ page: 1, text: page.markdown }],
+        title: page.title
       }
     }
     if (job.kind === 'image') {

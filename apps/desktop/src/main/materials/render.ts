@@ -24,6 +24,8 @@ export interface RenderedMaterial {
   pages: RenderedPage[]
   /** For a visual: where it was drawn in the render window. */
   rect?: RenderedRect
+  /** For a web page: its title. */
+  title?: string
 }
 
 interface PendingJob {
@@ -83,7 +85,8 @@ function listen(): void {
       job.resolve({
         pageCount: result.pageCount,
         pages: result.pages,
-        ...(result.rect ? { rect: result.rect } : {})
+        ...(result.rect ? { rect: result.rect } : {}),
+        ...(result.title ? { title: result.title } : {})
       })
     } else job.reject(new Error(result.error))
     closeWhenIdle()

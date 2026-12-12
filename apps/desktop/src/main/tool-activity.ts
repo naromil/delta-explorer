@@ -25,6 +25,16 @@ function quoted(label: string, text: string): string {
   return text ? `${label} for “${text}”` : label
 }
 
+/** The host of a model-written address, or '' for anything that does not parse. */
+function webHost(input: unknown): string {
+  const address = field(input, 'url')
+  try {
+    return new URL(address).hostname.replace(/^www\./, '')
+  } catch {
+    return ''
+  }
+}
+
 /** A short, human description of one tool call; input is model-written, so nothing is trusted. */
 export function toolActivityLabel(name: string, input: unknown): string {
   switch (name) {
@@ -54,6 +64,8 @@ export function toolActivityLabel(name: string, input: unknown): string {
       return field(input, 'path') ? `Measuring ${field(input, 'path')}` : 'Measuring a file'
     case 'materials_grep':
       return quoted('Searching your materials', field(input, 'text'))
+    case 'web_fetch':
+      return withDetail('Reading a web page', webHost(input))
     case 'canvas_add_visual':
       return withDetail('Drawing a visual', field(input, 'title'))
     case 'canvas_preview_visual':

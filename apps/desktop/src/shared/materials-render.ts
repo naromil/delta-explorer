@@ -2,8 +2,11 @@
 
 export interface MaterialsRenderJob {
   id: number
-  /** `visual`: a visual block drawn by the app's own renderer, for the model to look at. */
-  kind: 'pdf' | 'image' | 'visual'
+  /**
+   * `visual`: a visual block drawn by the app's own renderer, for the model to look at.
+   * `html`: a fetched web page turned into markdown (never displayed, no scripts run).
+   */
+  kind: 'pdf' | 'image' | 'visual' | 'html'
   /** For an image: its media type, which the decoder needs. */
   mediaType?: string
   data: Uint8Array
@@ -15,6 +18,9 @@ export interface MaterialsRenderJob {
   /** For a visual: the markdown holding it, and how many times Next is pressed before. */
   markdown?: string
   stage?: number
+  /** For a web page: its HTML, and the address it came from (links are resolved against it). */
+  html?: string
+  url?: string
 }
 
 /** The part of the render window a drawn visual covers, in CSS pixels. */
@@ -34,6 +40,6 @@ export interface RenderedPage {
 }
 
 export type MaterialsRenderResult = { id: number } & (
-  | { ok: true; pageCount: number; pages: RenderedPage[]; rect?: RenderedRect }
+  | { ok: true; pageCount: number; pages: RenderedPage[]; rect?: RenderedRect; title?: string }
   | { ok: false; error: string }
 )
