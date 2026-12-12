@@ -110,6 +110,11 @@ export interface CanvasOptions {
   startFresh?: boolean
 }
 
+/** One answer's guidance scope as a key: its turn, and its expansion when it is one. */
+function scopeKey(scope: GuidanceScope): string {
+  return `${scope.turnId}:${scope.expansionId ?? ''}`
+}
+
 export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): CanvasState {
   const startFresh = options?.startFresh ?? false
   const host = useUiHost()
@@ -551,6 +556,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
 
   /** Answers already sent to `host.summarize` this session, by scope and text: asked once. */
   const summaryAskedRef = useRef(new Set<string>())
+  /**
+   * Answers whose guidance pass is still out, by scope: that pass brings their summary, and asks
+   * for one on its own only if it brings none, so zooming out meanwhile does not pay twice.
+   */
+  const guidancePendingRef = useRef(new Set<string>())
 
   /**
    * Sums up the answer in `scope` on its own (#156, #157), when it has text and no summary yet.
@@ -561,6 +571,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     (scope: GuidanceScope): void => {
       const summarize = host.summarize
       if (!summarize || asksElsewhere()) return
+      if (guidancePendingRef.current.has(scopeKey(scope))) return
       const target = guidanceTarget(docRef.current.turns, scope)
       if (!target || target.source.trim() === '' || summaryOf(docRef.current.turns, scope)) return
       const { source } = target
@@ -611,8 +622,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const { source } = target
       const messages = guidanceMessages(scope, source)
       if (!messages) return
+      const pending = scopeKey(scope)
+      guidancePendingRef.current.add(pending)
       void guidance(messages).then(
         ({ summary, proposals }) => {
+          guidancePendingRef.current.delete(pending)
           const current = guidanceTarget(docRef.current.turns, scope)
           if (current?.source !== source) return
           if (!summary) askSummary(scope)
@@ -631,6 +645,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           requestSave(false)
         },
         (err: unknown) => {
+          guidancePendingRef.current.delete(pending)
           console.warn('Could not mark guidance:', err)
           askSummary(scope)
         }
