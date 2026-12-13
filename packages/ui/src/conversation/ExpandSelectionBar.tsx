@@ -1,5 +1,4 @@
 import { useLayoutEffect, useRef, useState } from 'react'
-import { EXPAND_INTENTS } from '@delta/core/prompts'
 
 export interface ExpandSelectionBarState {
   /** Horizontal centre and top edge of the selection. */
@@ -7,9 +6,11 @@ export interface ExpandSelectionBarState {
   y: number
   /** Bottom edge, used when there is no room above the selection. */
   bottom: number
-  /** Absent when the selection cannot become an expansion (it crosses blocks). */
-  onExpand?: (prompt?: string) => void
-  onAsk?: () => void
+  /**
+   * Opens the expand field on the selection (T84: every expand goes through it, and Enter on it
+   * blank is the plain one). Absent when the selection cannot become an expansion.
+   */
+  onExpand?: () => void
   /** Toggles a highlight; `highlighted` says the selection is inside one already. */
   onHighlight?: () => void
   highlighted?: boolean
@@ -21,7 +22,7 @@ const BAR_GAP = 6
 
 /**
  * Floats over a selection in an answer, so expanding takes one click and no right-click.
- * Expand and Ask… stay on the bar; the preset questions wait in a secondary menu.
+ * Expand opens the expand field; there are no preset questions (T84).
  */
 function ExpandSelectionBar({
   state
@@ -30,9 +31,6 @@ function ExpandSelectionBar({
 }): React.JSX.Element | null {
   const barRef = useRef<HTMLDivElement>(null)
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null)
-  // Open for one selection only: a new selection brings the bar back closed.
-  const [moreFor, setMoreFor] = useState<ExpandSelectionBarState | null>(null)
-  const moreOpen = state !== null && moreFor === state
 
   useLayoutEffect(() => {
     const bar = barRef.current
@@ -49,7 +47,7 @@ function ExpandSelectionBar({
   }, [state])
 
   if (!state) return null
-  const { onExpand, onAsk, onHighlight, onLink } = state
+  const { onExpand, onHighlight, onLink } = state
 
   return (
     <div
@@ -65,14 +63,10 @@ function ExpandSelectionBar({
         <button
           type="button"
           className="expand-intent expand-intent--primary"
-          onClick={() => onExpand()}
+          title="Ask about it, or press Enter to define or explain it  (Ctrl+E)"
+          onClick={onExpand}
         >
           Expand
-        </button>
-      ) : null}
-      {onAsk ? (
-        <button type="button" className="expand-intent" onClick={onAsk}>
-          Ask…
         </button>
       ) : null}
       {onHighlight ? (
@@ -99,36 +93,6 @@ function ExpandSelectionBar({
         >
           Link…
         </button>
-      ) : null}
-      {onExpand ? (
-        <div className="expand-more">
-          <button
-            type="button"
-            className={`expand-intent${moreOpen ? ' is-active' : ''}`}
-            aria-haspopup="menu"
-            aria-expanded={moreOpen}
-            title="More questions"
-            onClick={() => setMoreFor(moreOpen ? null : state)}
-          >
-            More ▾
-          </button>
-          {moreOpen ? (
-            <div className="expand-more-menu" role="menu">
-              {EXPAND_INTENTS.map((intent) => (
-                <button
-                  key={intent.label}
-                  type="button"
-                  role="menuitem"
-                  className="expand-intent"
-                  title={intent.prompt}
-                  onClick={() => onExpand(intent.prompt)}
-                >
-                  {intent.label}
-                </button>
-              ))}
-            </div>
-          ) : null}
-        </div>
       ) : null}
     </div>
   )

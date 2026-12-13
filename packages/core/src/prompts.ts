@@ -665,15 +665,6 @@ export function buildExpandAncestorQuestion(selection: string, prompt?: string):
     : `What does "${selection}" from your answer mean?`
 }
 
-/** One-click questions; the text is stored in the expansion's `prompt` like a typed one. */
-export const EXPAND_INTENTS = [
-  { label: 'Simpler', prompt: 'Explain this more simply' },
-  { label: 'Example', prompt: 'Give a concrete example' },
-  { label: 'Why', prompt: 'Why is this so?' },
-  { label: 'Compare', prompt: 'Compare this with similar or related ideas' },
-  { label: 'Deeper', prompt: 'Go deeper on this' }
-] as const
-
 /** Replaces an earlier image in the history when the current model cannot read images. */
 export const IMAGE_OMITTED_NOTE =
   '[An image was attached here, but the current model cannot read images, so it was omitted.]'

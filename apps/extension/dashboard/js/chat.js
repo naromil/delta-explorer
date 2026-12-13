@@ -142,6 +142,6 @@ export function createChatView(host, app) {
     show(arg) { open(arg); },
     hide() { view.closeSelectionBar(); view.closeOverlay(); },
     currentId: () => (view.meta ? view.meta.id : null),
-    handleExpandShortcut: (prompted) => view.handleExpandShortcut(prompted)
+    handleExpandShortcut: () => view.handleExpandShortcut()
   };
 }

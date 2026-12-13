@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
-import { EXPAND_INTENTS } from '@delta/core/prompts'
 import { useImageAttachments } from './useImageAttachments'
 import { attachmentSrc } from '../lib/image-attachments'
 
@@ -126,8 +125,10 @@ function ExpandPromptPanel({
           ref={inputRef}
           type="text"
           className="expand-prompt-input"
-          placeholder={editing ? 'Blank for a plain explanation' : 'Expand on…'}
-          aria-label={editing ? 'Edit question' : 'Expand on'}
+          placeholder={
+            editing ? 'Blank for a plain explanation' : 'Ask about it, or Enter to expand'
+          }
+          aria-label={editing ? 'Edit question' : 'Expand'}
           autoComplete="off"
           defaultValue={state.initialPrompt}
           onPaste={handlePaste}
@@ -180,21 +181,6 @@ function ExpandPromptPanel({
           {notice}
         </p>
       ) : null}
-      {editing ? null : (
-        <div className="expand-intents">
-          {EXPAND_INTENTS.map((intent) => (
-            <button
-              key={intent.label}
-              type="button"
-              className="expand-intent"
-              title={intent.prompt}
-              onClick={() => submit(intent.prompt)}
-            >
-              {intent.label}
-            </button>
-          ))}
-        </div>
-      )}
     </div>
   )
 }

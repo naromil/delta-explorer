@@ -15,8 +15,8 @@ interface TextActionsMenu {
   canExpand: boolean
   /** Why Expand is disabled when a selection exists but cannot be used. */
   hint?: string
+  /** Opens the expand field on the selection (T84: every expand goes through it). */
   onExpand: () => void
-  onExpandPrompted: () => void
   onCopy: () => void
   onSelectAll: () => void
 }
@@ -45,7 +45,7 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
 
   useLayoutEffect(() => {
     const menu = menuRef.current
-    itemRefs.current.length = state?.items ? state.items.length : 4
+    itemRefs.current.length = state?.items ? state.items.length : 3
     if (!state || !menu) {
       setPosition(null)
       return
@@ -152,9 +152,8 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
     )
   }
 
-  const handleItemClick = (action: 'expand' | 'expand-prompted' | 'copy' | 'select-all'): void => {
+  const handleItemClick = (action: 'expand' | 'copy' | 'select-all'): void => {
     if (action === 'expand') state.onExpand()
-    else if (action === 'expand-prompted') state.onExpandPrompted()
     else if (action === 'copy') state.onCopy()
     else if (action === 'select-all') state.onSelectAll()
     onClose()
@@ -179,19 +178,7 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
         disabled={!state.canExpand}
         onClick={() => handleItemClick('expand')}
       >
-        Expand
-      </button>
-      <button
-        ref={(el) => {
-          itemRefs.current[1] = el
-        }}
-        type="button"
-        role="menuitem"
-        className="item"
-        disabled={!state.canExpand}
-        onClick={() => handleItemClick('expand-prompted')}
-      >
-        Expand on…
+        Expand…
       </button>
       {state.hint ? (
         <div className="hint" role="presentation">
@@ -201,7 +188,7 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
       <div className="sep" role="separator" />
       <button
         ref={(el) => {
-          itemRefs.current[2] = el
+          itemRefs.current[1] = el
         }}
         type="button"
         role="menuitem"
@@ -212,7 +199,7 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
       </button>
       <button
         ref={(el) => {
-          itemRefs.current[3] = el
+          itemRefs.current[2] = el
         }}
         type="button"
         role="menuitem"

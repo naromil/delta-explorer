@@ -517,7 +517,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         x: at.x,
         y: at.y,
         allowImages,
-        onSubmit: (prompt, attachments) => submit(prompt, attachments)
+        // Enter on the field left blank is the plain define/explain answer (T84).
+        onSubmit: (prompt, attachments) => submit(prompt.trim() ? prompt : undefined, attachments)
       })
     },
     [allowImages, submit]
@@ -546,8 +547,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           ...at,
           canExpand: target !== null,
           hint,
-          onExpand: () => submit(),
-          onExpandPrompted: () => {
+          onExpand: () => {
             if (target) openPrompt(pending, at)
           },
           onCopy: () => void copyText(copied),
@@ -573,7 +573,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           ...at,
           canExpand: false,
           onExpand: () => {},
-          onExpandPrompted: () => {},
           onCopy: () => void copyText(selectedText),
           onSelectAll: () => selectAllInTurn(turnEl)
         })
@@ -667,12 +666,11 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         ...at,
         canExpand: false,
         onExpand: () => {},
-        onExpandPrompted: () => {},
         onCopy: () => void copyText(selectedText),
         onSelectAll: () => selectAllInTurn(turnEl)
       })
     },
-    [canExpandTurn, turns, submit, openPrompt]
+    [canExpandTurn, turns, openPrompt]
   )
 
   /* ---- Selection bar and shortcuts ---- */
@@ -685,16 +683,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       target: live.resolved.ok ? live.resolved.target : null
     }
   }, [])
-
-  const submitLive = useCallback(
-    (pending: PendingSelection, prompt?: string) => {
-      pendingRef.current = pending
-      submit(prompt)
-      window.getSelection()?.removeAllRanges()
-      setSelectionBar(null)
-    },
-    [submit]
-  )
 
   const closeSelection = useCallback(() => {
     window.getSelection()?.removeAllRanges()
@@ -722,8 +710,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       ...position,
       ...(live.resolved.ok
         ? {
-            onExpand: (prompt?: string) => submitLive(pending, prompt),
-            onAsk: () => openPrompt(pending, { x: position.x, y: position.bottom + 6 })
+            onExpand: () => openPrompt(pending, { x: position.x, y: position.bottom + 6 })
           }
         : {}),
       ...(highlight && onHighlight
@@ -750,7 +737,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           }
         : {})
     })
-  }, [pendingFromLive, submitLive, openPrompt, onHighlight, onLinkSelection, closeSelection])
+  }, [pendingFromLive, openPrompt, onHighlight, onLinkSelection, closeSelection])
 
   useEffect(() => {
     const isOverlay = (target: EventTarget | null): boolean =>
@@ -776,31 +763,26 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       setSelectionBar((prev) => (prev && position ? { ...prev, ...position } : null))
     }
 
-    /** Ctrl/Cmd+E expands the selection; with Shift it asks first. Returns whether it acted. */
-    const runShortcut = (prompted: boolean): boolean => {
+    /** Ctrl/Cmd+E opens the expand field on the selection (T84). Returns whether it acted. */
+    const runShortcut = (): boolean => {
       const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current)
       if (!live) return false
       if (!live.resolved.ok) {
         showNotice(refusalMessage(live.resolved.reason))
         return true
       }
-      const pending = pendingFromLive(live)
-      if (prompted) {
-        const position = selectionBarPosition(live.range)
-        openPrompt(pending, { x: position?.x ?? 8, y: (position?.bottom ?? 8) + 6 })
-      } else {
-        submitLive(pending)
-      }
+      const position = selectionBarPosition(live.range)
+      openPrompt(pendingFromLive(live), { x: position?.x ?? 8, y: (position?.bottom ?? 8) + 6 })
       return true
     }
 
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'e') return
-      if (runShortcut(e.shiftKey)) e.preventDefault()
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'e') return
+      if (runShortcut()) e.preventDefault()
     }
 
     // Where the app takes the key itself (the extension's commands), it reports it instead.
-    const stopShortcuts = host.onExpandShortcut?.((prompted) => void runShortcut(prompted))
+    const stopShortcuts = host.onExpandShortcut?.(() => void runShortcut())
 
     document.addEventListener('mouseup', handleMouseUp)
     document.addEventListener('keyup', handleKeyUp)
@@ -815,7 +797,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       window.removeEventListener('keydown', handleKeyDown)
       stopShortcuts?.()
     }
-  }, [host, refreshSelectionBar, pendingFromLive, submitLive, openPrompt, showNotice])
+  }, [host, refreshSelectionBar, pendingFromLive, openPrompt, showNotice])
 
   /* ---- Frame actions ---- */
 

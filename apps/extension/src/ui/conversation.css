@@ -373,7 +373,6 @@
   outline: none;
 }
 .expand-prompt-input:focus { border-color: var(--accent); }
-.expand-intents { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
 
 .expand-selection-bar { display: flex; gap: 2px; padding: 3px; flex-wrap: wrap; max-width: calc(100vw - 16px); }
 
@@ -386,7 +385,6 @@
   font-size: 12px;
   cursor: pointer;
 }
-.expand-prompt .expand-intent { border-color: var(--border); }
 .expand-intent:hover, .expand-intent:focus-visible { background: var(--accent-soft); color: var(--text-1); outline: none; }
 .expand-intent--primary { color: var(--text-1); font-weight: 600; }
 

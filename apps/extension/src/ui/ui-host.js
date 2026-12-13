@@ -104,8 +104,8 @@ export function createExtensionHost(options) {
     },
     // Ctrl+E is an extension command, so the browser takes the key before the page sees it.
     onExpandShortcut(listener) {
-      return onBroadcast('expandShortcut', (msg) => {
-        if (document.hasFocus()) listener(!!msg.prompted);
+      return onBroadcast('expandShortcut', () => {
+        if (document.hasFocus()) listener();
       });
     }
   };

@@ -5,7 +5,6 @@ import { h, keyLabel } from '../../src/ui/dom.js';
 const COMMAND_LABELS = {
   _execute_action: 'Open the look-up',
   expand: 'Expand the selected text',
-  'expand-prompted': 'Expand with your own question',
   'open-canvas': 'Explore the page on a canvas'
 };
 
@@ -19,8 +18,8 @@ export function createGuideView(host, app) {
     h('div.view-header', h('h1', { text: 'Guide' }), h('p.view-subtitle', { text: 'Learn while you read: everything works on any web page.' })),
     h('div.view-content.guide',
       step('Expand any text on a page',
-        p('Select a word, a phrase or a passage, then right-click and choose Expand for a definition or explanation, or Expand on… to ask your own question. The answer appears inline, right where the text was.'),
-        p('Expand on… also offers one-click questions: Simpler, Example, Why, Compare and Deeper. Turn on “Show the Expand bar on web pages” in Settings to get them over every selection.'),
+        p('Select a word, a phrase or a passage, then right-click and choose Expand… (or press ' + keyLabel('Ctrl+E') + '). Type your own question, or press Enter on the empty field for a definition or explanation. The answer appears inline, right where the text was.'),
+        p('Turn on “Show the Expand bar on web pages” in Settings to get an Expand button over every selection.'),
         p('Answers can nest: select text inside an answer to expand it further. Use the buttons on an answer to regenerate it, change its question, copy it, or continue in Chat. Right-click its title (or press Esc) to fold it back into the text; click the marked text to open it again. Expansions come back when you revisit the page.')),
       step('Look something up',
         p('Click the Delta Explorer toolbar button to ask about the page you are on. By default the selected text goes along as context; Settings → General can send the readable page text instead, or nothing.'),

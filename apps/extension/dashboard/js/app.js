@@ -107,9 +107,9 @@ function bindShortcuts() {
     }
   });
   // Ctrl+E is an extension command, so the browser takes the key before this page sees it.
-  onBroadcast('expandShortcut', (msg) => {
+  onBroadcast('expandShortcut', () => {
     if (!document.hasFocus()) return;
-    if (current === views.chat || current === views.canvas) current.handleExpandShortcut(!!msg.prompted);
+    if (current === views.chat || current === views.canvas) current.handleExpandShortcut();
   });
 }
 

@@ -1,7 +1,8 @@
 /* ---- Selection bar ----
- * Floats over a selection so expanding takes one click: Expand, the one-click
- * questions, and Ask…. It always shows inside an answer; over ordinary page
- * text only when "Show the Expand bar on web pages" is on in Settings. */
+ * Floats over a selection so expanding takes one click: Expand opens the expand
+ * field, where Enter on it blank gives a plain explanation. It always shows
+ * inside an answer; over ordinary page text only when "Show the Expand bar on
+ * web pages" is on in Settings. */
 
 var BAR_GAP = 6;
 
@@ -75,11 +76,7 @@ function showSelectionBar() {
     bar.appendChild(btn);
   }
 
-  addButton('Expand', 'Define or explain the selection', true, function () { expandSelection(data, host, ''); });
-  EXPAND_INTENTS.forEach(function (intent) {
-    addButton(intent.label, intent.prompt, false, function () { expandSelection(data, host, intent.prompt); });
-  });
-  addButton('Ask…', 'Ask your own question about the selection', false, function () {
+  addButton('Expand', 'Ask about the selection, or press Enter to define or explain it', true, function () {
     showPromptPanel({
       x: rect.left + rect.width / 2 - 120,
       y: rect.bottom + BAR_GAP,

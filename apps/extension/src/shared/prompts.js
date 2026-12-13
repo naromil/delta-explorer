@@ -189,7 +189,6 @@ export {
   buildExpandUserInstruction,
   buildPageCanvasContextMessage,
   buildPageContextMessage,
-  EXPAND_INTENTS,
   IMAGE_OMITTED_NOTE,
   isTermSelection,
   PAGE_LINKS_NOTE

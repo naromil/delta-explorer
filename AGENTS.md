@@ -260,8 +260,8 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Visuals           | `ui/lib/visuals.ts`, `scene.ts`, `sliders.ts`, `math-expression.ts`, `conversation/VisualBlock.tsx`, `.md-visual*`, `-scene*` in `markdown.css` | Fenced `graph`/`chart`/`trace`/`network`/`flow`/`cycle`/`timeline`/`tree`/`venn`/`matrix`/`scene`/`layout` blocks drawn as visuals; one selection atom each                                                        |
 | Image attach      | `ui/lib/image-attachments.ts`, `ui/conversation/useImageAttachments.ts`                                                                         | Decode + scale + re-encode to JPEG; composer add flow (capability check, limits, notices)                                                                                                                          |
 | ExpansionFrame    | `ui/conversation/ExpansionFrame.tsx`                                                                                                            | Inline expandable frames, folded pills, nested children                                                                                                                                                            |
-| ContextMenu       | `ui/conversation/ContextMenu.tsx`                                                                                                               | Right-click Expand / Expand on… / Copy / Select All; also the list of answers on one range (`items`)                                                                                                               |
-| ExpandPrompt      | `ui/conversation/ExpandPrompt.tsx`                                                                                                              | Floating input for a custom question ("Expand on…", "Ask…"), plus the one-click intents                                                                                                                            |
+| ContextMenu       | `ui/conversation/ContextMenu.tsx`                                                                                                               | Right-click Expand… / Copy / Select All; also the list of answers on one range (`items`)                                                                                                                           |
+| ExpandPrompt      | `ui/conversation/ExpandPrompt.tsx`                                                                                                              | The expand field every expand goes through: a typed question, or Enter blank for the plain one                                                                                                                     |
 | Selection bar     | `ui/conversation/ExpandSelectionBar.tsx`                                                                                                        | Floats over a selection in an answer: Expand, Ask…, Highlight, Link… (canvas), intents under More                                                                                                                  |
 | Find in chat      | `components/conversation/FindBar.tsx`, `find-text.ts`                                                                                           | Ctrl/Cmd+F bar; matches across text nodes (`findTextMatches`, pure) painted with the CSS Custom Highlight API                                                                                                      |
 | Memory browser    | `views/knowledge/MemoryBrowser.tsx`                                                                                                             | The notes as a tree with a rendered viewer, an editor and delete; follows `memory-updated`                                                                                                                         |
@@ -282,7 +282,6 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Change the look-up context source        | `lookup/lookup.ts` (`handleHotkeyPressed`) + `config.ts` + `shared/conversation.ts`                                                                                                                                                |
 | Reposition / restyle the lookup popup    | `lookup/window.ts` + CSS in `lookup.css`, `LookupApp.tsx`                                                                                                                                                                          |
 | Change what an expansion request sends   | `shared/expand-prompt.ts` (`buildExpandRequest`)                                                                                                                                                                                   |
-| Change the one-click expand questions    | `shared/prompts.ts` (`EXPAND_INTENTS`)                                                                                                                                                                                             |
 | Change the expand selection bar/keys     | `ui/conversation/useExpansionContextMenu.ts` + `ExpandSelectionBar.tsx`                                                                                                                                                            |
 | Change frame actions                     | `ExpansionFrame.tsx` + `useChatStreaming.ts` (`retryExpansion`/`editExpansion`/`dismissExpansion`)                                                                                                                                 |
 | Change the expand instruction text       | `shared/prompts.ts` (`buildExpandUserInstruction`, `buildExpandPromptedInstruction`)                                                                                                                                               |
@@ -699,7 +698,7 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `guardWindowNavigation`) answers Electron's `context-menu` for editable targets with Cut/Copy/Paste,
   Select All and spelling suggestions. It only fires when the renderer did not cancel the event, so
   every renderer menu handler returns early on `isEditableTarget(e.target)` (`ui/lib/editable.ts`).
-- **A popup arrives; it never just appears.** Menus, dropdowns, the Expand on… prompt and the find
+- **A popup arrives; it never just appears.** Menus, dropdowns, the expand field and the find
   bar ease in with `menuIn` (`ui/styles/expand.css`, `--dur-1`); dialogs over the window (Ctrl/Cmd+K,
   the shortcut list) fade their backdrop and ease the panel in over `--dur-2`, like the canvas's
   `ConfirmDialog`. A new popup does the same. `prefers-reduced-motion` cuts all of it (the desktop's
@@ -1001,10 +1000,13 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   or look-up opens at it; a canvas opens at the term's card (`TermPlace.expansionId`, the newest
   there, handed to `CanvasView`'s `focusExpansion` once main answers `conversation-open`, then
   `focusCard`). Nothing is stored and no IPC was added.
-- **Expanding has several entry points, all through `submit`.** The context menu, the selection
-  bar, Ctrl/Cmd+E (Expand) and Ctrl/Cmd+Shift+E (Expand on…) resolve and validate the same way.
-  `EXPAND_INTENTS` store their text in `prompt`, so frames, export and the curator treat them as a
-  typed question.
+- **Every expand goes through the expand field, then `submit`** (T84, _Convenient Interaction of
+  Canvas_: the presets are gone except the custom question). The context menu's Expand…, the
+  selection bar's Expand and Ctrl/Cmd+E all open `ExpandPrompt` on the selection; a typed question
+  is the expansion's `prompt`, and Enter on the field left blank sends none, so the answer gets the
+  plain define/explain instruction. There is no Ctrl/Cmd+Shift+E, no Ask… and no one-click
+  questions, here or in the extension (whose `expand` command opens the same field). They resolve
+  and validate the same way.
 - **Cross-frame selections disable Expand.** A selection spanning an expansion boundary
   overlaps that expansion's source range, which `validateInsertion` refuses; the menu item
   renders disabled. The same function is shared by the menu (preview) and `expand()`
@@ -1014,11 +1016,11 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `ExpandableSegment[]` tree are rebuilt into `{ content, expansions }` (flattened text —
   the old renderer had already stripped markdown). Nothing in the renderer knows about
   segments.
-- **Custom expansion prompt ("Expand on…")** opens a floating `ExpandPrompt` input at the
-  right-click position, or below the frame for Edit. Edit on a frame or card changes the question and answers again in place (`editExpansion`, `editCard`),
-  dropping nested expansions like Regenerate; blanking it returns to the plain instruction. On submit, the prompt text (defaulting to
-  `EXPAND_DEFAULT_PROMPT` if empty) replaces the define/explain instruction via
-  `buildExpandPromptedInstruction` in `prompts.ts`, and a non-blank prompt is shown on the frame;
+- **The expand field** is a floating `ExpandPrompt` input at the
+  right-click position or under the selection, or below the frame for Edit. Edit on a frame or card changes the question and answers again in place (`editExpansion`, `editCard`),
+  dropping nested expansions like Regenerate; blanking it returns to the plain instruction. On submit, a non-blank prompt replaces the
+  define/explain instruction via `buildExpandPromptedInstruction` in `prompts.ts` (`EXPAND_DEFAULT_PROMPT`
+  only stands in for a blank one there), and a non-blank prompt is shown on the frame;
   a folded pill keeps it only as a tooltip.
 
 #### More Details

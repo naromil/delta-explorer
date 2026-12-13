@@ -65,8 +65,7 @@ browser.runtime.onConnect.addListener((port) => {
 
 function registerContextMenus() {
   browser.contextMenus.removeAll().then(() => {
-    browser.contextMenus.create({ id: 'delta-expand', title: 'Expand', contexts: ['selection'] });
-    browser.contextMenus.create({ id: 'delta-expand-prompted', title: 'Expand on…', contexts: ['selection'] });
+    browser.contextMenus.create({ id: 'delta-expand', title: 'Expand…', contexts: ['selection'] });
     browser.contextMenus.create({ id: 'delta-canvas', title: 'Explore this page on a canvas', contexts: ['page', 'selection'] });
   });
 }
@@ -79,11 +78,8 @@ browser.contextMenus.onClicked.addListener((info, tab) => {
     return;
   }
   const frameId = typeof info.frameId === 'number' ? info.frameId : 0;
-  if (info.menuItemId === 'delta-expand' || info.menuItemId === 'delta-expand-prompted') {
-    browser.tabs.sendMessage(tab.id, {
-      type: 'pageExpandCommand',
-      prompted: info.menuItemId === 'delta-expand-prompted'
-    }, { frameId }).catch(() => {});
+  if (info.menuItemId === 'delta-expand') {
+    browser.tabs.sendMessage(tab.id, { type: 'pageExpandCommand' }, { frameId }).catch(() => {});
   }
 });
 
@@ -95,13 +91,13 @@ browser.commands.onCommand.addListener(async (command) => {
     if (tab) openPageCanvas(tab.id).catch(() => {});
     return;
   }
-  if (command !== 'expand' && command !== 'expand-prompted') return;
+  if (command !== 'expand') return;
   // The dashboard and the popup take the key here too: the browser consumes it before they see it.
-  broadcast({ type: 'expandShortcut', prompted: command === 'expand-prompted' });
+  broadcast({ type: 'expandShortcut' });
   const [tab] = await browser.tabs.query({ active: true, currentWindow: true });
   if (!tab) return;
   // Every frame hears it; only the one holding the selection acts.
-  browser.tabs.sendMessage(tab.id, { type: 'pageExpandCommand', prompted: command === 'expand-prompted', fromShortcut: true }).catch(() => {});
+  browser.tabs.sendMessage(tab.id, { type: 'pageExpandCommand', fromShortcut: true }).catch(() => {});
 });
 
 /* ---- Dashboard ---- */

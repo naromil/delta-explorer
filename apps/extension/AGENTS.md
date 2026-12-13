@@ -49,7 +49,7 @@ The sources are written for Firefox; `scripts/build.mjs` makes the Chrome build 
 - **Shortcuts.** Chrome never assigns a suggested key that is one of its own shortcuts: Ctrl+E (so
   `expand` has no default there) and Alt+Shift+C (`open-canvas` is Alt+Shift+V). Pages take Ctrl+E
   themselves: the extension pages already did, and on web pages the content script does when
-  `IS_CHROME` (`src/content/init.js`; Ctrl+Shift+E asks first). Chrome has no `commands.update`, so the
+  `IS_CHROME` (`src/content/init.js`; it opens the expand field, Ctrl+Shift+E does nothing). Chrome has no `commands.update`, so the
   Shortcuts settings link to `chrome://extensions/shortcuts`.
 - **Chrome is stricter about what it loads.** A content script must be valid UTF-8 without
   noncharacters (write `\uFFFF`, never the character), and `tabs.query({ url })` cannot match an
@@ -116,7 +116,8 @@ src/background/
   Kinds: `chat` (`role` + full `messages`, used for chat, look-ups and chat expansions) and
   `page-expand` (page context + chain of parent bubbles; the background builds the messages and records
   the expansion for the curator).
-- **Shortcuts:** `expand` (Ctrl+E), `expand-prompted` (Alt+Shift+E) and `open-canvas` (Alt+Shift+C) are
+- **Shortcuts:** `expand` (Ctrl+E, which opens the expand field: no presets, Enter on it blank is the
+  plain define/explain, T84) and `open-canvas` (Alt+Shift+C) are
   commands (Chrome's defaults differ, see Chrome). `open-canvas`, the page context menu item and the popup's Canvas button send `openPageCanvas`
   to the tab's top frame.
 - **Web chat port:** a canvas over a web chat connects a Port named `delta-web-chat` to the background,
@@ -124,7 +125,7 @@ src/background/
   canvas page may connect). The frame cannot reach the tab's content script by itself. `{ type: 'read' }` answers
   `{ chat }`; `{ type: 'ask', prompt }` answers `{ accepted }`, `{ text }` snapshots (whole text, not
   deltas), then `{ done, text, url }` or `{ error, text }`. Disconnecting stops the chat's reply.
-- **Expand shortcuts:** for `expand` and `expand-prompted` the background sends `pageExpandCommand` to
+- **Expand shortcuts:** for `expand` the background sends `pageExpandCommand` to
   the active tab (every frame; only the one with a selection acts) and broadcasts `expandShortcut` for
   the dashboard, popup and canvas page, which never see the key themselves.
 

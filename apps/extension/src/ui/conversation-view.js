@@ -17,7 +17,7 @@ import {
   persistableTurns,
   serializeForChat
 } from '../shared/conversation.js';
-import { EXPAND_INTENTS, isTermSelection, LOOKUP_DEFAULT_QUERY } from '../shared/prompts.js';
+import { isTermSelection, LOOKUP_DEFAULT_QUERY } from '../shared/prompts.js';
 import {
   applyExpansionChunk,
   finalizeTurns,
@@ -206,7 +206,7 @@ export class ConversationView {
         if (this.mainStream) { e.preventDefault(); this.stop(); return; }
       }
       if ((e.ctrlKey || e.metaKey) && !e.altKey && e.key.toLowerCase() === 'e') {
-        if (this.handleExpandShortcut(e.shiftKey)) e.preventDefault();
+        if (!e.shiftKey && this.handleExpandShortcut()) e.preventDefault();
       }
     };
     this.onScrollAny = () => {
@@ -1091,28 +1091,29 @@ export class ConversationView {
     this.showOverlay(menu, at, buttons.find((b) => !b.disabled));
   }
 
-  /** opts: { initialPrompt?, onSubmit(prompt, attachments) } */
+  /**
+   * The expand field, which every expand goes through: a typed question, or Enter on it blank
+   * for the plain define/explain answer (`onSubmit` then gets no prompt).
+   * opts: { initialPrompt?, onSubmit(prompt, attachments) }
+   */
   openPrompt(at, opts) {
     const editing = typeof opts.initialPrompt === 'string';
     const input = h('input.expand-prompt-input', {
       type: 'text', autocomplete: 'off',
-      placeholder: editing ? 'Blank for a plain explanation' : 'Expand on…',
-      'aria-label': editing ? 'Edit question' : 'Expand on'
+      placeholder: editing ? 'Blank for a plain explanation' : 'Ask about it, or Enter to expand',
+      'aria-label': editing ? 'Edit question' : 'Expand'
     });
     if (editing) input.value = opts.initialPrompt;
     const submit = (value) => {
       this.closeOverlay();
-      opts.onSubmit(String(value || ''), []);
+      const prompt = String(value || '');
+      opts.onSubmit(editing || prompt.trim() ? prompt : undefined, []);
     };
     input.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); submit(input.value); }
       if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); this.closeOverlay(); }
     });
-    const panel = h('div.expand-prompt', { role: 'dialog' }, input,
-      editing ? null : h('div.expand-intents', EXPAND_INTENTS.map((intent) => h('button.expand-intent', {
-        type: 'button', title: intent.prompt, text: intent.label,
-        on: { click: () => submit(intent.prompt) }
-      }))));
+    const panel = h('div.expand-prompt', { role: 'dialog' }, input);
     this.showOverlay(panel, at, input);
     if (editing) setTimeout(() => input.select(), 0);
   }
@@ -1150,16 +1151,9 @@ export class ConversationView {
     this.closeSelectionBar();
     const { turnId, range } = live;
     const target = live.resolved.target;
-    const run = (prompt) => {
-      window.getSelection()?.removeAllRanges();
-      this.closeSelectionBar();
-      this.expand(turnId, target, prompt);
-    };
     const bar = h('div.expand-selection-bar', { role: 'toolbar', 'aria-label': 'Expand selection', on: { mousedown: (e) => e.preventDefault() } },
-      h('button.expand-intent.expand-intent--primary', { type: 'button', text: 'Expand', title: `Define or explain (${keyLabel('Ctrl+E')})`, on: { click: () => run(undefined) } }),
-      EXPAND_INTENTS.map((intent) => h('button.expand-intent', { type: 'button', text: intent.label, title: intent.prompt, on: { click: () => run(intent.prompt) } })),
-      h('button.expand-intent', {
-        type: 'button', text: 'Ask…', title: 'Ask your own question',
+      h('button.expand-intent.expand-intent--primary', {
+        type: 'button', text: 'Expand', title: `Ask about it, or Enter to define or explain (${keyLabel('Ctrl+E')})`,
         on: {
           click: () => {
             const rect = range.getBoundingClientRect();
@@ -1175,8 +1169,8 @@ export class ConversationView {
     bar.style.visibility = '';
   }
 
-  /** Ctrl+E expands the selection; with Shift it asks first. Returns whether it acted. */
-  handleExpandShortcut(prompted) {
+  /** Ctrl+E opens the expand field on the selection. Returns whether it acted. */
+  handleExpandShortcut() {
     const live = this.readSelection();
     if (!live) return false;
     if (!live.resolved.ok) {
@@ -1185,14 +1179,9 @@ export class ConversationView {
     }
     const { turnId } = live;
     const target = live.resolved.target;
-    if (prompted) {
-      const rect = live.range.getBoundingClientRect();
-      this.openPrompt({ x: rect.left, y: rect.bottom + 6 }, { onSubmit: (prompt, attachments) => this.expand(turnId, target, prompt, attachments) });
-    } else {
-      window.getSelection()?.removeAllRanges();
-      this.closeSelectionBar();
-      this.expand(turnId, target);
-    }
+    const rect = live.range.getBoundingClientRect();
+    this.closeSelectionBar();
+    this.openPrompt({ x: rect.left, y: rect.bottom + 6 }, { onSubmit: (prompt, attachments) => { window.getSelection()?.removeAllRanges(); this.expand(turnId, target, prompt, attachments); } });
     return true;
   }
 
@@ -1220,8 +1209,7 @@ export class ConversationView {
       window.getSelection().addRange(range);
     };
     const plainMenu = (copied) => this.openMenu(at, [
-      { label: 'Expand', disabled: true, onSelect() {} },
-      { label: 'Expand on…', disabled: true, onSelect() {} },
+      { label: 'Expand…', disabled: true, onSelect() {} },
       'separator',
       { label: 'Copy', disabled: !copied, onSelect: () => MD.copyToClipboard(copied) },
       { label: 'Select All', onSelect: selectAll }
@@ -1229,8 +1217,7 @@ export class ConversationView {
     const expandMenu = (pendingTurnId, resolved, copied) => {
       const target = resolved.ok ? resolved.target : null;
       this.openMenu(at, [
-        { label: 'Expand', shortcut: keyLabel('Ctrl+E'), disabled: !target, onSelect: () => { window.getSelection()?.removeAllRanges(); this.expand(pendingTurnId, target); } },
-        { label: 'Expand on…', disabled: !target, onSelect: () => this.openPrompt(at, { onSubmit: (prompt, attachments) => this.expand(pendingTurnId, target, prompt, attachments) }) },
+        { label: 'Expand…', shortcut: keyLabel('Ctrl+E'), disabled: !target, onSelect: () => this.openPrompt(at, { onSubmit: (prompt, attachments) => { window.getSelection()?.removeAllRanges(); this.expand(pendingTurnId, target, prompt, attachments); } }) },
         resolved.ok ? null : { hint: refusalMessage(resolved.reason) },
         'separator',
         { label: 'Copy', disabled: !copied, onSelect: () => MD.copyToClipboard(copied) },

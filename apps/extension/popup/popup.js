@@ -120,8 +120,8 @@ async function checkSetup() {
   }
 }
 
-onBroadcast('expandShortcut', (msg) => {
-  if (document.hasFocus()) view.handleExpandShortcut(!!msg.prompted);
+onBroadcast('expandShortcut', () => {
+  if (document.hasFocus()) view.handleExpandShortcut();
 });
 
 (async () => {

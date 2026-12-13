@@ -1,7 +1,6 @@
-/* ---- "Expand on…" prompt ----
- * A small floating panel: type a question (blank = a plain explanation), or
- * pick a one-click question. Editing an existing bubble's question reuses it
- * without the presets. */
+/* ---- The expand field ----
+ * Every expand goes through it: type a question, or press Enter on it blank for
+ * a plain explanation. Editing an existing bubble's question reuses it. */
 
 function closePromptPanel() {
   if (promptInputEl) {
@@ -19,14 +18,14 @@ function showPromptPanel(opts) {
   var el = document.createElement('div');
   el.id = 'delta-expandPrompt';
   el.setAttribute('role', 'dialog');
-  el.setAttribute('aria-label', editing ? 'Edit question' : 'Expand on');
+  el.setAttribute('aria-label', editing ? 'Edit question' : 'Expand');
   // Position inline: the content CSS may not apply in every frame.
   el.style.cssText = 'position:fixed;z-index:2147483647;left:' + Math.round(opts.x) + 'px;top:' + Math.round(opts.y) + 'px;';
 
   var input = document.createElement('input');
   input.type = 'text';
   input.className = 'delta-expand-prompt-input';
-  input.placeholder = editing ? 'Blank for a plain explanation' : 'Expand on…';
+  input.placeholder = editing ? 'Blank for a plain explanation' : 'Ask about it, or Enter to expand';
   input.autocomplete = 'off';
   if (editing) input.value = opts.initialPrompt;
 
@@ -46,22 +45,6 @@ function showPromptPanel(opts) {
   });
 
   el.appendChild(input);
-
-  if (!editing) {
-    var intents = document.createElement('div');
-    intents.className = 'delta-expand-intents';
-    EXPAND_INTENTS.forEach(function (intent) {
-      var btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = 'delta-expand-intent';
-      btn.textContent = intent.label;
-      btn.title = intent.prompt;
-      btn.addEventListener('mousedown', function (e) { e.preventDefault(); });
-      btn.addEventListener('click', function (e) { e.stopPropagation(); submit(intent.prompt); });
-      intents.appendChild(btn);
-    });
-    el.appendChild(intents);
-  }
 
   document.body.appendChild(el);
   promptInputEl = el;
@@ -87,7 +70,7 @@ function showPromptPanel(opts) {
   document.addEventListener('mousedown', onDown, true);
 }
 
-/** "Expand on…" for a captured selection. */
+/** The expand field for a captured selection. */
 function showPromptInput(data, parentEntry) {
   var x = lastClickX || 0;
   var y = lastClickY || 0;

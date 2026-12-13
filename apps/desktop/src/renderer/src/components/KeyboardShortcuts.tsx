@@ -9,10 +9,9 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
   { keys: ['Ctrl/Cmd', 'F'], action: 'Find in the open chat' },
   { keys: ['Ctrl/Cmd', ','], action: 'Open Settings' },
   { keys: ['Ctrl/Cmd', '/'], action: 'Show these shortcuts from any view' },
-  { keys: ['Ctrl/Cmd', 'E'], action: 'Expand the selected text' },
   {
-    keys: ['Ctrl/Cmd', 'Shift', 'E'],
-    action: 'Expand on… — ask a question about the selection'
+    keys: ['Ctrl/Cmd', 'E'],
+    action: 'Expand the selected text: ask about it, or Enter to define or explain'
   },
   {
     keys: ['Ctrl/Cmd', 'Click'],

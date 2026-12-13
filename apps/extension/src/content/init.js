@@ -23,14 +23,13 @@ function selectionParentEntry(data) {
 
 var IS_CHROME = browser.runtime.getURL('').indexOf('chrome-extension:') === 0;
 
-/** Expands this frame's selection from a keyboard shortcut; false when it holds none. */
-function expandFromShortcut(prompted) {
+/** Opens the expand field on this frame's selection from a keyboard shortcut; false when it holds none. */
+function expandFromShortcut() {
   var data = captureExpandData();
   if (!data || isOwnChrome(data.range.startContainer)) return false;
   var parent = selectionParentEntry(data);
   lastSubParentEntry = null;
-  if (prompted) showPromptInput(data, parent);
-  else expandSelection(data, parent, '');
+  showPromptInput(data, parent);
   return true;
 }
 
@@ -69,14 +68,14 @@ function initContentScript() {
 
   /* ---- Ctrl+E on Chrome ----
    * Chrome keeps Ctrl+E for itself, so it cannot be the default of the `expand` command there; the
-   * page takes the key instead (Ctrl+Shift+E asks first, as in the desktop app). In Firefox the
+   * page takes the key instead and opens the expand field, as in the desktop app. In Firefox the
    * command consumes the key before the page sees it. */
 
   if (IS_CHROME) {
     document.addEventListener('keydown', function (e) {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.key.toLowerCase() !== 'e') return;
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'e') return;
       if (isEditable(e.target)) return;
-      if (expandFromShortcut(e.shiftKey)) {
+      if (expandFromShortcut()) {
         e.preventDefault();
         e.stopPropagation();
       }
@@ -92,7 +91,7 @@ function initContentScript() {
     if (msg.type === 'pageExpandCommand') {
       if (msg.fromShortcut) {
         // The shortcut reaches every frame; only the one holding the selection acts.
-        expandFromShortcut(msg.prompted);
+        expandFromShortcut();
         return;
       }
       var data = lastExpandData;
@@ -100,8 +99,7 @@ function initContentScript() {
       lastSubParentEntry = null;
       if (!data) return;
       if (isOwnChrome(data.range.startContainer)) return;
-      if (msg.prompted) showPromptInput(data, parent);
-      else expandSelection(data, parent, '');
+      showPromptInput(data, parent);
       return;
     }
     if (msg.type === 'openPageCanvas') {

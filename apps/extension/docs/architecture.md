@@ -63,7 +63,7 @@ TypeScript the desktop app runs as well.
 
 `state` → `anchor` (XPath + text fallback, markers) → `theme` → `dom-utils` → `persistence` →
 `stream` (Port per bubble) → `bubble` (create, render markdown, actions, fold, dismiss) → `prompt`
-(Expand on… with presets) → `selection-bar` → `rehydrate` → `init` (events, messages, SPA routing).
+(the expand field) → `selection-bar` → `rehydrate` → `init` (events, messages, SPA routing).
 
 A bubble entry: `{ id, el, marker, range, data: { selection, context, prompt }, responseText, status,
 error, children, parent, folded, port }`. Sub-bubbles live inside the parent's rendered answer and are

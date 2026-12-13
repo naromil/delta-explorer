@@ -15,13 +15,4 @@ if (!window.__deltaStateLoaded) {
   var isRestoring = false;
   var pendingFolds = [];
   var deltaSettings = { pageSelectionBar: false };
-
-  /* Mirrors EXPAND_INTENTS in src/shared/prompts.js (content scripts cannot import modules). */
-  var EXPAND_INTENTS = [
-    { label: 'Simpler', prompt: 'Explain this more simply' },
-    { label: 'Example', prompt: 'Give a concrete example' },
-    { label: 'Why', prompt: 'Why is this so?' },
-    { label: 'Compare', prompt: 'Compare this with similar or related ideas' },
-    { label: 'Deeper', prompt: 'Go deeper on this' }
-  ];
 }

@@ -315,13 +315,6 @@
 .delta-expand-prompt-input:focus { border-color: var(--delta-accent); }
 .delta-expand-prompt-input::placeholder { color: var(--delta-text-3); }
 
-.delta-expand-intents {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-top: 6px;
-}
-
 #delta-selection-bar {
   display: flex;
   gap: 2px;

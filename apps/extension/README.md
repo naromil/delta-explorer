@@ -9,12 +9,11 @@ text inline, look things up, chat, explore on a canvas, and let it remember how 
 
 ## Features
 
-- **Inline expansions on any page.** Select text and right-click **Expand** for a definition or
-  explanation, or **Expand on…** to ask your own question, with one-click **Simpler / Example / Why /
-  Compare / Deeper**. The answer streams in as markdown right where the text was. Answers nest (select
+- **Inline expansions on any page.** Select text and right-click **Expand…**: type your own question,
+  or press Enter on the empty field for a definition or explanation. The answer streams in as markdown right where the text was. Answers nest (select
   inside an answer to go deeper), can be regenerated, re-asked, copied, sent to Chat, folded back into
-  the text or removed, and come back when you revisit the page. `Ctrl+E` expands the selection;
-  `Alt+Shift+E` asks first (in Chrome, `Ctrl+Shift+E` does too). An optional Expand bar can float over every selection.
+  the text or removed, and come back when you revisit the page. `Ctrl+E` opens the same field on
+  the selection. An optional Expand bar can float over every selection.
 - **Look-up popup.** The toolbar button (`Alt+Shift+D`) asks about the page you are on, with the
   selected text (or, if you choose, the readable page text) as context. Continue any look-up in Chat.
 - **Chat.** Persistent conversations with inline expansions inside answers (selection bar, right-click,

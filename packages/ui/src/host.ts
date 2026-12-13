@@ -114,7 +114,7 @@ export interface UiHost {
    * Reports Ctrl/Cmd+E (`prompted` with Shift) where the app takes the key before the page
    * sees it, as the extension's commands do. The desktop leaves it out: the page gets the key.
    */
-  onExpandShortcut?: (listener: (prompted: boolean) => void) => () => void
+  onExpandShortcut?: (listener: () => void) => () => void
 }
 
 const HostContext = createContext<UiHost | null>(null)
