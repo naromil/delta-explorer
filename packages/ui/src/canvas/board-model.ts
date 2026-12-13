@@ -2,6 +2,7 @@
  * The board's working types and fixed numbers: gestures under way, the composer draft, a term
  * waiting for its rectangle, notices, and the limits and wording the board uses.
  */
+import type { AnswerLength } from '@delta/core/answer-length'
 import type {
   CanvasAxes,
   CanvasPoint,
@@ -103,6 +104,8 @@ export interface Placing {
   turnId: number
   target: ExpansionTarget
   prompt?: string
+  /** The length chosen in the expand field (T86). */
+  answerLength?: AnswerLength
   hostId: string
   label: string
 }

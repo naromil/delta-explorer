@@ -1,13 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
+import type { AnswerLength } from '@delta/core/answer-length'
+import { AnswerLengthChip } from './AnswerLengthChip'
 import { useImageAttachments } from './useImageAttachments'
 import { attachmentSrc } from '../lib/image-attachments'
+import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
 
 export interface ExpandPromptState {
   x: number
   y: number
-  onSubmit: (prompt: string, attachments: ImageAttachment[]) => void
+  /** `answerLength` is the preset chosen with Alt+1–3 (T86); never offered while editing. */
+  onSubmit: (prompt: string, attachments: ImageAttachment[], answerLength?: AnswerLength) => void
   /** Present when editing an existing question. */
   initialPrompt?: string
   /** Offers the same image input as the composer. */
@@ -31,6 +35,7 @@ function ExpandPromptPanel({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [attachments, setAttachments] = useState<ImageAttachment[]>([])
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(undefined)
   const allowImages = state.allowImages === true
   const { notice, busy, addFiles } = useImageAttachments(
     attachments,
@@ -76,7 +81,7 @@ function ExpandPromptPanel({
 
   const submit = (prompt: string): void => {
     if (busy) return
-    state.onSubmit(prompt, attachments)
+    state.onSubmit(prompt, attachments, editing ? undefined : answerLength)
     onClose()
   }
 
@@ -132,13 +137,18 @@ function ExpandPromptPanel({
           autoComplete="off"
           defaultValue={state.initialPrompt}
           onPaste={handlePaste}
+          title={editing ? undefined : ANSWER_LENGTH_KEYS_HINT}
           onKeyDown={(e) => {
+            if (!editing && handleAnswerLengthKey(e, setAnswerLength)) return
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
               submit(inputRef.current?.value ?? '')
             }
           }}
         />
+        {editing ? null : (
+          <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
+        )}
         {allowImages ? (
           <>
             <input

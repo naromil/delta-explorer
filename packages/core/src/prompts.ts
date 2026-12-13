@@ -43,6 +43,44 @@ export const LOOKUP_DEFAULT_QUERY = 'summarize' // the default for the lookup wh
 
 export const EXPAND_DEFAULT_PROMPT = 'Tell me more' // the default prompt for expanding a selection
 
+/* ---- Answer length presets (T86) ---- */
+
+/** How long the user asked an answer to be; none means the model chooses (`answer-length.ts`). */
+export type AnswerLength = 'brief' | 'standard' | 'detailed'
+
+/**
+ * The three presets, in sentences plus one word (*Convenient Interaction of Canvas*): `label` and
+ * `sentences` are shown on the chip, `instruction` goes to the model.
+ */
+export const ANSWER_LENGTH_PRESETS: Record<
+  AnswerLength,
+  { label: string; sentences: string; instruction: string }
+> = {
+  brief: {
+    label: 'Brief',
+    sentences: '2–3 sentences',
+    instruction: 'Keep this answer brief and concise: about 2 to 3 sentences.'
+  },
+  standard: {
+    label: 'Standard',
+    sentences: '5–8 sentences',
+    instruction: 'Give this answer a standard length: about 5 to 8 sentences.'
+  },
+  detailed: {
+    label: 'Detailed',
+    sentences: '12–20 sentences',
+    instruction: 'Make this answer detailed: about 12 to 20 sentences.'
+  }
+}
+
+/**
+ * The line added to the message being answered when the user chose a length. It counts prose:
+ * a code block, formula or visual the answer needs does not count against it.
+ */
+export function buildAnswerLengthInstruction(length: AnswerLength): string {
+  return `(Length, chosen by the user for this answer: ${ANSWER_LENGTH_PRESETS[length].instruction} This overrides any other guidance on length. Code blocks, formulas and visuals do not count as sentences.)`
+}
+
 /* ---- Memory document base ---- */
 
 /** A root memory file whose name starts with this goes into every prompt; no other file does. */

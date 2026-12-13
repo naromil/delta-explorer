@@ -2,6 +2,7 @@
  * The open canvas's data and the hook's interface: what `useCanvas` holds (`CanvasDoc`,
  * `CanvasMeta`), what it returns (`CanvasState`), and the plain helpers around them.
  */
+import type { AnswerLength } from '@delta/core/answer-length'
 import type {
   CanvasAxes,
   CanvasCard,
@@ -273,7 +274,9 @@ export interface CanvasState {
     /** Dimensions the answer may choose (all by default); one the user sized is fixed. */
     unfixed?: CanvasAxes,
     /** Put down centred on a point, so its first fit keeps that centre (#151). */
-    centred?: boolean
+    centred?: boolean,
+    /** The length chosen in the draft (T86), kept on the user turn. */
+    answerLength?: AnswerLength
   ) => string
   /** Puts a page on the canvas as the first context of every session continuing it. */
   addPage: (rect: CanvasRect | undefined, page: CanvasPageInput) => string
@@ -281,7 +284,9 @@ export interface CanvasState {
     turnId: number,
     target: ExpansionTarget,
     prompt: string | undefined,
-    placement: CanvasExpandPlacement
+    placement: CanvasExpandPlacement,
+    /** The length chosen in the expand field (T86). */
+    answerLength?: AnswerLength
   ) => ExpandOutcome
   stopCard: (id: string) => void
   regenerateCard: (id: string) => void

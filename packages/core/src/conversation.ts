@@ -1,4 +1,6 @@
 import type { ImageAttachment } from './attachments'
+import { soundTurnAnswerLengths } from './answer-length'
+import type { AnswerLength } from './answer-length'
 import { attachmentImages } from './attachments'
 import type { CanvasLayout } from './canvas'
 import { normalizeCanvasLayout } from './canvas'
@@ -27,6 +29,8 @@ export interface Turn extends RichTextTurn {
   error?: boolean
   /** Images sent with a user turn. */
   attachments?: ImageAttachment[]
+  /** On a user turn: the length the user chose for its answer (T86); none lets the model choose. */
+  answerLength?: AnswerLength
 }
 
 /** A conversation's type. Every type is stored and listed the same way. */
@@ -171,8 +175,8 @@ export function migrateConversationRecord(record: ConversationRecord): Conversat
   const stored = record as StoredRecord
   const { id, title, createdAt, updatedAt, kbFed } = stored
   const legacyTurns = stored.state.turns as unknown as LegacyTurn[]
-  const turns = soundTurnMarks(
-    soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[]))
+  const turns = soundTurnAnswerLengths(
+    soundTurnMarks(soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[])))
   )
   const materials = soundMaterials(stored.materials)
   const base = {

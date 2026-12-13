@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { AnswerLength } from '@delta/core/answer-length'
 import type { ImageAttachment } from '@delta/core/attachments'
 import type { Turn } from '@delta/core/conversation'
 import type { ExpansionRange, ExpansionTarget } from '@delta/core/rich-text'
@@ -45,7 +46,8 @@ export type ExpandRequest = (
   turnId: number,
   target: ExpansionTarget,
   prompt?: string,
-  attachments?: ImageAttachment[]
+  attachments?: ImageAttachment[],
+  answerLength?: AnswerLength
 ) => ExpandOutcome
 
 interface SourceAnchor {
@@ -460,7 +462,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   }, [])
 
   const submit = useCallback(
-    (prompt?: string, attachments?: ImageAttachment[]) => {
+    (prompt?: string, attachments?: ImageAttachment[], answerLength?: AnswerLength) => {
       const pending = pendingRef.current
       if (!pending) return
 
@@ -503,7 +505,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         return
       }
 
-      const outcome = onExpand(pending.turnId, target, prompt, attachments)
+      const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength)
       if (!outcome.ok) showNotice(refusalMessage(outcome.reason))
     },
     [onExpand, showNotice]
@@ -518,7 +520,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         y: at.y,
         allowImages,
         // Enter on the field left blank is the plain define/explain answer (T84).
-        onSubmit: (prompt, attachments) => submit(prompt.trim() ? prompt : undefined, attachments)
+        onSubmit: (prompt, attachments, answerLength) =>
+          submit(prompt.trim() ? prompt : undefined, attachments, answerLength)
       })
     },
     [allowImages, submit]

@@ -1,7 +1,10 @@
+import type { AnswerLength } from '@delta/core/answer-length'
 import { useEffect, useRef, useState } from 'react'
 import type { CanvasLinkContext, CanvasRect, CanvasSide } from '@delta/core/canvas'
 import { draftGrowth } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
+import { AnswerLengthChip } from '../conversation/AnswerLengthChip'
+import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
 import { cornerName } from './board-helpers'
 
 export interface CanvasDraftSession {
@@ -48,7 +51,8 @@ interface CanvasDraftProps {
   onResizeStart: (e: React.PointerEvent) => void
   /** Alt+arrows: steps to grow (1) or shrink (-1) by, sized by the board (`resizeKeyStep`). */
   onResizeBy: (stepsW: number, stepsH: number) => void
-  onSubmit: (question: string) => void
+  /** `answerLength` is the preset chosen with Alt+1–3 (T86); none lets the model choose. */
+  onSubmit: (question: string, answerLength?: AnswerLength) => void
   onCancel: () => void
 }
 
@@ -129,6 +133,7 @@ function CanvasDraft({
   onCancel
 }: CanvasDraftProps): React.JSX.Element {
   const [question, setQuestion] = useState('')
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(undefined)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = question.trim()
   const asked = trimmed === '' && onPage ? LOOKUP_DEFAULT_QUERY : trimmed
@@ -140,10 +145,11 @@ function CanvasDraft({
   }, [])
 
   const submit = (): void => {
-    if (canSend) onSubmit(asked)
+    if (canSend) onSubmit(asked, answerLength)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
+    if (handleAnswerLengthKey(e, setAnswerLength)) return
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -202,6 +208,7 @@ function CanvasDraft({
               </select>
             </label>
           )}
+          <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
         </div>
         <textarea
           ref={inputRef}
@@ -211,6 +218,7 @@ function CanvasDraft({
             onPage ? 'Ask about this page, or press Enter to summarize it' : 'What should go here?'
           }
           value={question}
+          title={ANSWER_LENGTH_KEYS_HINT}
           onChange={(e) => {
             setQuestion(e.target.value)
             onActivity()

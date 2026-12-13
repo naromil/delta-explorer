@@ -10,6 +10,11 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
   { keys: ['Ctrl/Cmd', ','], action: 'Open Settings' },
   { keys: ['Ctrl/Cmd', '/'], action: 'Show these shortcuts from any view' },
   {
+    keys: ['Alt', '1', '2', '3'],
+    action:
+      'While asking or expanding: a brief, standard or detailed answer; Alt+0 lets the model choose'
+  },
+  {
     keys: ['Ctrl/Cmd', 'E'],
     action: 'Expand the selected text: ask about it, or Enter to define or explain'
   },

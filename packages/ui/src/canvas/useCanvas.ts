@@ -6,6 +6,7 @@
  * curator treat it as one. Unlike a chat, its turns are a pool rather than a
  * line: what a request sends is found by walking a card's session.
  */
+import type { AnswerLength } from '@delta/core/answer-length'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CanvasAxes,
@@ -448,9 +449,22 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   )
 
   const expansionMessages = useCallback(
-    (turn: Turn, target: ExpansionTarget, prompt: string | undefined): ProviderMessage[] | null => {
+    (
+      turn: Turn,
+      target: ExpansionTarget,
+      prompt: string | undefined,
+      answerLength?: AnswerLength
+    ): ProviderMessage[] | null => {
       const { turns, layout } = docRef.current
-      return expansionCardRequest(layout.cards, layout.links, turns, turn, target, prompt)
+      return expansionCardRequest(
+        layout.cards,
+        layout.links,
+        turns,
+        turn,
+        target,
+        prompt,
+        answerLength
+      )
     },
     []
   )
@@ -460,7 +474,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       turnId: number,
       target: ExpansionTarget,
       prompt: string | undefined,
-      placement: CanvasExpandPlacement
+      placement: CanvasExpandPlacement,
+      answerLength?: AnswerLength
     ): ExpandOutcome => {
       const turn = docRef.current.turns.find((item) => item.id === turnId)
       if (!turn) return { ok: false, reason: 'turn-not-found' }
@@ -474,11 +489,13 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         turnId,
         target,
         expansionId,
-        prompt
+        prompt,
+        undefined,
+        answerLength
       )
       if (!insertion.ok) return { ok: false, reason: insertion.reason }
       const elsewhere = asksElsewhere()
-      const messages = elsewhere ? null : expansionMessages(turn, target, prompt)
+      const messages = elsewhere ? null : expansionMessages(turn, target, prompt, answerLength)
       if (!elsewhere && !messages) return { ok: false, reason: 'turn-not-found' }
 
       expansionCounterRef.current += 1
@@ -539,7 +556,15 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         if (!location || !card) return null
         const { node, parent } = location
         const target = { start: node.start, end: node.end, parentExpansionId: parent?.id }
-        asked = expansionCardRequest(layout.cards, layout.links, turns, turn, target, node.prompt)
+        asked = expansionCardRequest(
+          layout.cards,
+          layout.links,
+          turns,
+          turn,
+          target,
+          node.prompt,
+          node.answerLength
+        )
       }
       if (!asked) return null
       // The guidance pass picks each mark's side; it hears how far each side would place it.
@@ -734,7 +759,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       context: readonly CanvasContextLink[] = [],
       spawned: CanvasSpawnedForm = {},
       unfixed: CanvasAxes = BOTH_AXES,
-      centred = false
+      centred = false,
+      answerLength?: AnswerLength
     ): string => {
       const userTurnId = allocateTurnId()
       const turnId = allocateTurnId()
@@ -755,7 +781,13 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       updateDoc((prev) => ({
         turns: [
           ...prev.turns,
-          { id: userTurnId, role: 'user', content: question, expansions: [] },
+          {
+            id: userTurnId,
+            role: 'user',
+            content: question,
+            expansions: [],
+            ...(answerLength ? { answerLength } : {})
+          },
           { id: turnId, role: 'assistant', content: '', expansions: [] }
         ],
         layout: {
@@ -938,7 +970,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         const elsewhere = asksElsewhere()
         const messages = elsewhere
           ? null
-          : expansionMessages(location.turn, target, location.node.prompt)
+          : expansionMessages(
+              location.turn,
+              target,
+              location.node.prompt,
+              location.node.answerLength
+            )
         if (!elsewhere && !messages) return
         removeCards(dependents)
         cancelRequests((request) => requestBelongsTo(request, card))

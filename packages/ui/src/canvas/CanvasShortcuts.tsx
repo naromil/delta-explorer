@@ -24,6 +24,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['N'], what: 'Ask a question in a new session' },
       { keys: ['E'], what: 'Edit the focused question and resend, or a note' },
       {
+        keys: ['Alt', '1', '2', '3'],
+        what: 'While asking: a brief, standard or detailed answer; Alt+0 lets the model choose'
+      },
+      {
         keys: ['Shift', 'R'],
         what: 'Regenerate the focused answer; asks first if later cards would go'
       },

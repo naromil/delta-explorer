@@ -151,6 +151,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `canvas-tidy.ts`       | `tidySelection`: attached blocks stay rigid; parent-child families drawn as trees that keep each child on its side, packed in the order that crosses fewest lines                                                                                                                                            |
 | `canvas-straighten.ts` | `straightenBlocks`: lines up edges inside attached cards without resizing or detaching them; a block with a frame is left alone                                                                                                                                                                              |
 | `canvas-spawn.ts`      | Cards the model adds through the canvas tools: `soundSpawn` (distrusts the tool input), `spawnRect` (by role: left, right or below the answer), `settleSpawns` (tidies untouched agent cards round the answer)                                                                                               |
+| `answer-length.ts`     | Length presets (T86): `AnswerLength`, `answerLengthFromKey` (Alt+1–3, Alt+0 none), `withAnswerLength` (the instruction on the message being answered only), `soundTurnAnswerLengths`; the texts are `ANSWER_LENGTH_PRESETS` in `prompts.ts`                                                                  |
 | `main-thread.ts`       | The main thread (_Convenient Interaction of Canvas_): `threadThrough` (a card, what it continues or expands from up to the start, its continuations), `upstreamOf`; the seed of the linear canvas (T89)                                                                                                      |
 | `canvas-outline.ts`    | The canvas as a list: `canvasOutline`, `searchCanvasOutline`                                                                                                                                                                                                                                                 |
 | `canvas-context.ts`    | What links send: `sessionContextLinks`, `contextExcerpts` (limits, shared history once, quoted passages), `requestContext`                                                                                                                                                                                   |
@@ -718,6 +719,18 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   cleaned by `cleanGeneratedTitle`). The answer replaces the title only if it is still the cut one, so a
   rename wins; it saves with `touchContent: false`. The canvas does the same through the optional
   `UiHost.generateTitle` (the extension leaves it out).
+- **The user may choose an answer's length; by default the model does** (T86, _Convenient Interaction
+  of Canvas_: "three prompt presets (other than the default empty one) … in number of sentences plus
+  some adjective"; _Word Limit and Model Response_ still holds for none). Alt+1, Alt+2 and Alt+3 in the
+  chat composer, the canvas draft and the expand field choose brief (2–3 sentences, concise),
+  standard (5–8) or detailed (12–20); Alt+0 or a click on the chip (`AnswerLengthChip`) goes back to
+  none. The choice is kept as `answerLength` on the user turn or the `ExpansionNode` that asked
+  (`insertExpansionInTurns` takes it), and `withAnswerLength` adds `buildAnswerLengthInstruction` to
+  the message being answered only, at every place a request is built: chat sends, resends and
+  expansions (`useChatStreaming`), `messageCardRequest`, `expansionCardRequest`, and the guidance
+  requests that repeat them, so a cached prefix stays identical. Edit and resend keep it; the chat's
+  chip clears after each send. Not offered: the look-up popup, the extension's own chat and page
+  expansions (its canvas has it, being the shared one).
 - **Guidance marks point at what to explore, inside the text.** The essay "Guided Learning and
   Exploration" (vault) asks for guidance that comes out of the answer rather than "next steps" after
   it. After a chat answer, an expansion answer or a canvas card's answer finishes whole (not in the

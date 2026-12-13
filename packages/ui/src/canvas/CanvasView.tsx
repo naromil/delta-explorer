@@ -1,3 +1,4 @@
+import type { AnswerLength } from '@delta/core/answer-length'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   CanvasCard,
@@ -81,7 +82,7 @@ import type { CanvasContextLink } from '@delta/core/canvas-context'
 import { contextExcerpts, sessionContextLinks } from '@delta/core/canvas-context'
 import { guidanceCardRect } from '@delta/core/canvas-spawn'
 import { estimateTokens } from '@delta/core/context-budget'
-import type { ExpansionTarget, GuidanceMark } from '@delta/core/rich-text'
+import type { GuidanceMark } from '@delta/core/rich-text'
 import { findExpansionInTurns, flattenMarkdown } from '@delta/core/rich-text'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
@@ -89,7 +90,7 @@ import ExpandPrompt from '../conversation/ExpandPrompt'
 import ExpandSelectionBar from '../conversation/ExpandSelectionBar'
 import { ToolActivityContext } from '../lib/tool-activity'
 import { useExpansionContextMenu } from '../conversation/useExpansionContextMenu'
-import type { SelectedPassage } from '../conversation/useExpansionContextMenu'
+import type { ExpandRequest, SelectedPassage } from '../conversation/useExpansionContextMenu'
 import { isEditableTarget } from '../lib/editable'
 import { guidanceTarget } from '../lib/guidance'
 import type { GuidanceAction } from '../conversation/useGuidanceHover'
@@ -455,24 +456,28 @@ function CanvasBoard({
     if (kept.length !== selectedRef.current.size) select(kept)
   }, [cards, frames, links, select])
 
-  const placeSelection = useCallback((turnId: number, target: ExpansionTarget, prompt?: string) => {
-    const host = cardsRef.current.find((card) =>
-      target.parentExpansionId !== undefined
-        ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
-        : (card.kind === 'message' || card.kind === 'page') && card.turnId === turnId
-    )
-    if (!host) return { ok: false as const, reason: 'turn-not-found' }
-    window.getSelection()?.removeAllRanges()
-    setDraft(null)
-    setPlacing({
-      turnId,
-      target,
-      ...(prompt !== undefined ? { prompt } : {}),
-      hostId: host.id,
-      label: flattenMarkdown(target.selection ?? '').slice(0, 40)
-    })
-    return { ok: true as const }
-  }, [])
+  const placeSelection = useCallback<ExpandRequest>(
+    (turnId, target, prompt, _images, answerLength) => {
+      const host = cardsRef.current.find((card) =>
+        target.parentExpansionId !== undefined
+          ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
+          : (card.kind === 'message' || card.kind === 'page') && card.turnId === turnId
+      )
+      if (!host) return { ok: false as const, reason: 'turn-not-found' }
+      window.getSelection()?.removeAllRanges()
+      setDraft(null)
+      setPlacing({
+        turnId,
+        target,
+        ...(prompt !== undefined ? { prompt } : {}),
+        ...(answerLength ? { answerLength } : {}),
+        hostId: host.id,
+        label: flattenMarkdown(target.selection ?? '').slice(0, 40)
+      })
+      return { ok: true as const }
+    },
+    []
+  )
 
   /**
    * Expand on a guidance mark places its card itself, on the side and at the size the guidance
@@ -632,11 +637,17 @@ function CanvasBoard({
         return
       }
       if (placing) {
-        const result = canvas.expand(placing.turnId, placing.target, placing.prompt, {
-          hostId: placing.hostId,
-          rect: outcome.rect,
-          ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
-        })
+        const result = canvas.expand(
+          placing.turnId,
+          placing.target,
+          placing.prompt,
+          {
+            hostId: placing.hostId,
+            rect: outcome.rect,
+            ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
+          },
+          placing.answerLength
+        )
         if (!result.ok) showNotice('That selection is no longer available. Select it again.')
         setPlacing(null)
         setTool('select')
@@ -2283,7 +2294,7 @@ function CanvasBoard({
     surfaceBox.width > 0 &&
     !rectsOverlap(draftRect, visibleWorldRect(viewport, surfaceBox))
 
-  const submitDraft = (question: string): void => {
+  const submitDraft = (question: string, answerLength?: AnswerLength): void => {
     if (!draftRect) return
     const known = new Set(cards.map((card) => card.id))
     const inHistory = sessionCardIds(cards, draftParent?.id)
@@ -2295,7 +2306,8 @@ function CanvasBoard({
       draft?.context?.filter((link) => known.has(link.from) && !inHistory.includes(link.from)),
       {},
       draft?.unfixed ?? {},
-      draft?.centred === true
+      draft?.centred === true,
+      answerLength
     )
     currentIdRef.current = id
     select([])

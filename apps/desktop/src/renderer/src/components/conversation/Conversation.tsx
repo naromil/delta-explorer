@@ -1,3 +1,4 @@
+import type { AnswerLength } from '@delta/core/answer-length'
 import { useCallback, useRef, useState, useEffect } from 'react'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
@@ -15,7 +16,12 @@ import type { ExpandRequest, HighlightRequest } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
 import { useMaterialsDrop } from '@delta/ui/lib/materials-drop'
-import { MaterialChips } from '@delta/ui/conversation'
+import {
+  AnswerLengthChip,
+  ANSWER_LENGTH_KEYS_HINT,
+  handleAnswerLengthKey,
+  MaterialChips
+} from '@delta/ui/conversation'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
 import Turn from './Turn'
@@ -29,7 +35,8 @@ const NOTHING_TO_UNDO = (): boolean => false
 interface ConversationProps {
   state: ConversationState
   loading: boolean
-  onSend: (content: string, attachments?: ImageAttachment[]) => void
+  /** `answerLength` is the preset chosen with Alt+1–3 (T86); none lets the model choose. */
+  onSend: (content: string, attachments?: ImageAttachment[], answerLength?: AnswerLength) => void
   onStop: () => void
   onRetry: (turnId: number) => void
   onRegenerate?: (turnId: number) => void
@@ -271,6 +278,8 @@ function Conversation({
     !!onUndo && !ctxMenu && !expandPrompt && !searchOpen
   )
 
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(undefined)
+
   const editLastMessage = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.shiftKey || e.altKey || e.ctrlKey || e.metaKey) return
     if (input !== '' || attachments.length > 0 || loading || !onEditMessage) return
@@ -282,6 +291,7 @@ function Conversation({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (e.nativeEvent.isComposing) return
+    if (handleAnswerLengthKey(e, setAnswerLength)) return
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault()
       handleSend()
@@ -296,7 +306,9 @@ function Conversation({
     pin()
     onInputChange('')
     onAttachmentsChange([])
-    onSend(trimmed, attachments)
+    // A length is for the answer it was chosen for; the next one starts with none.
+    setAnswerLength(undefined)
+    onSend(trimmed, attachments, answerLength)
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): void => {
@@ -757,8 +769,10 @@ function Conversation({
             onPaste={handlePaste}
             placeholder="Message Delta Explorer..."
             aria-label="Message Delta Explorer"
+            title={ANSWER_LENGTH_KEYS_HINT}
             rows={1}
           />
+          <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
           {loading ? (
             <button
               className="composer-send composer-stop"
@@ -792,6 +806,11 @@ function Conversation({
             </span>
             <kbd className="kbd">Shift</kbd>
             <kbd className="kbd">Enter</kbd> newline
+            <span className="keys-sep" aria-hidden="true">
+              ·
+            </span>
+            <kbd className="kbd">Alt</kbd>
+            <kbd className="kbd">1–3</kbd> length
           </span>
         </div>
       </div>

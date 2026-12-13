@@ -8,6 +8,7 @@
  */
 
 import type { ImageAttachment } from './attachments'
+import type { AnswerLength } from './prompts'
 
 export type ExpansionStatus = 'loading' | 'done' | 'error'
 
@@ -23,6 +24,8 @@ export interface ExpansionNode {
   prompt?: string
   /** Images asked about with `prompt`, like those on a user turn. */
   attachments?: ImageAttachment[]
+  /** The length the user chose for `answer` (T86); none lets the model choose. */
+  answerLength?: AnswerLength
   /**
    * Terminal status. A node is streaming while `status === 'loading'`; a
    * loading node with a non-empty `answer` is already showing text.
@@ -294,7 +297,8 @@ export function insertExpansion(
   target: ExpansionTarget,
   id: number,
   prompt?: string,
-  attachments?: ImageAttachment[]
+  attachments?: ImageAttachment[],
+  answerLength?: AnswerLength
 ): InsertExpansionResult {
   const refusal = validateExpansionTarget(source, expansions, target)
   if (refusal) return { ok: false, reason: refusal }
@@ -307,6 +311,7 @@ export function insertExpansion(
     answer: '',
     ...(prompt !== undefined ? { prompt } : {}),
     ...(attachments?.length ? { attachments } : {}),
+    ...(answerLength ? { answerLength } : {}),
     status: 'loading',
     folded: false,
     children: []
@@ -771,7 +776,8 @@ export function insertExpansionInTurns<T extends RichTextTurn>(
   target: ExpansionTarget,
   newExpansionId: number,
   prompt?: string,
-  attachments?: ImageAttachment[]
+  attachments?: ImageAttachment[],
+  answerLength?: AnswerLength
 ): InsertExpansionInTurnsResult<T> {
   const index = turns.findIndex((turn) => turn.id === turnId)
   if (index < 0) return { ok: false, reason: 'turn-not-found' }
@@ -788,7 +794,8 @@ export function insertExpansionInTurns<T extends RichTextTurn>(
     target,
     newExpansionId,
     prompt,
-    attachments
+    attachments,
+    answerLength
   )
   if (!result.ok) return { ok: false, reason: result.reason }
 

@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest'
 import type { CanvasCard, CanvasMessageCard, CanvasPageCard, CanvasRect } from '../src/canvas'
 import { expansionCardRequest, messageCardRequest } from '../src/canvas-request'
 import type { Turn } from '../src/conversation'
-import { buildExpandUserInstruction, getSystemPrompt } from '../src/prompts'
+import {
+  buildAnswerLengthInstruction,
+  buildExpandUserInstruction,
+  getSystemPrompt
+} from '../src/prompts'
 import type { ExpansionNode } from '../src/rich-text'
 
 const at: CanvasRect = { x: 0, y: 0, w: 400, h: 300 }
@@ -53,6 +57,30 @@ describe('canvas requests', () => {
     expect(messages[1].content).toContain('Chlorophyll absorbs light.')
     expect(messages.at(-1)?.content).toContain('Why green?')
     expect(messages.at(-1)?.content).not.toMatch(/\d+ words/)
+  })
+
+  // T86: a length chosen for the question goes with it, and only with it.
+  it('send the length chosen for a message, on its own question', () => {
+    const asking = turns.map((turn) =>
+      turn.id === 3
+        ? { ...turn, content: '' }
+        : turn.id === 2
+          ? { ...turn, answerLength: 'brief' as const }
+          : turn
+    )
+    const messages = messageCardRequest(cards, [], asking, question)
+    expect(messages.at(-1)?.content).toContain(buildAnswerLengthInstruction('brief'))
+    expect(messages[1].content).not.toContain('sentences')
+    const term = expansionCardRequest(
+      cards,
+      [],
+      turns,
+      turns[0],
+      { start: 20, end: 25 },
+      undefined,
+      'detailed'
+    )
+    expect(term?.at(-1)?.content).toContain(buildAnswerLengthInstruction('detailed'))
   })
 
   it('ask about a term on a page with the page as context, never as an earlier question', () => {

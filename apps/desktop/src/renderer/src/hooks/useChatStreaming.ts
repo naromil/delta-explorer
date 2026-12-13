@@ -1,3 +1,5 @@
+import type { AnswerLength } from '@delta/core/answer-length'
+import { withAnswerLength } from '@delta/core/answer-length'
 import type { MaterialRef } from '@delta/core/materials'
 import { materialIds, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
@@ -83,13 +85,15 @@ function guidanceRequest(
   if (scope.expansionId === undefined) {
     if (turn.marks !== undefined || turn.content.trim() === '') return null
     const upTo = { ...state, turns: state.turns.slice(0, index + 1) }
-    return { source: turn.content, messages: serializeForChat(upTo, role) }
+    // As it was asked: with the length chosen for it (T86), so the cached prefix matches.
+    const asked = state.turns[index - 1]?.answerLength
+    return { source: turn.content, messages: withAnswerLength(serializeForChat(upTo, role), asked) }
   }
   const location = findExpansionInTurns(state.turns, scope.expansionId)
   const node = location?.node
   if (!node || node.status !== 'done' || node.marks !== undefined) return null
   if (node.answer.trim() === '') return null
-  const asked = buildExpandRequest(
+  const request = buildExpandRequest(
     state,
     turn,
     location.parent?.id,
@@ -98,7 +102,8 @@ function guidanceRequest(
     node.prompt,
     node.attachments
   )
-  if (!asked) return null
+  if (!request) return null
+  const asked = withAnswerLength(request, node.answerLength)
   return {
     source: node.answer,
     messages: [...asked, { role: 'assistant', content: node.answer }]
@@ -305,7 +310,10 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       const baseTurns = [...current.turns.slice(0, cutIndex), ...(userTurn ? [userTurn] : [])]
       const baseState: ConversationState = { ...current, turns: baseTurns }
       const assistantTurnId = nextTurnId++
-      const messages = serializeForChat(baseState, role)
+      const messages = withAnswerLength(
+        serializeForChat(baseState, role),
+        baseTurns.at(-1)?.answerLength
+      )
       setState({
         ...baseState,
         turns: [
@@ -369,7 +377,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         role: 'user',
         content: trimmed,
         expansions: [],
-        ...(original.attachments?.length ? { attachments: original.attachments } : {})
+        ...(original.attachments?.length ? { attachments: original.attachments } : {}),
+        ...(original.answerLength ? { answerLength: original.answerLength } : {})
       })
     },
     [loading, truncateAndResend]
@@ -393,7 +402,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   )
 
   const send = useCallback(
-    (content: string, attachments?: ImageAttachment[]) => {
+    (content: string, attachments?: ImageAttachment[], answerLength?: AnswerLength) => {
       const trimmed = content.trim()
       const hasImages = (attachments?.length ?? 0) > 0
       if ((trimmed === '' && !hasImages) || loading) return
@@ -423,12 +432,16 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         role: 'user',
         content: trimmed,
         expansions: [],
-        ...(hasImages ? { attachments } : {})
+        ...(hasImages ? { attachments } : {}),
+        ...(answerLength ? { answerLength } : {})
       }
       const snapshot = stateRef.current
-      const messages = serializeForChat(
-        { ...snapshot, turns: [...snapshot.turns, userTurn] },
-        role as 'chat' | 'lookup'
+      const messages = withAnswerLength(
+        serializeForChat(
+          { ...snapshot, turns: [...snapshot.turns, userTurn] },
+          role as 'chat' | 'lookup'
+        ),
+        answerLength
       )
 
       requestCompletion(messages, assistantTurnId)
@@ -469,7 +482,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       turnId: number,
       target: ExpansionTarget,
       prompt?: string,
-      attachments?: ImageAttachment[]
+      attachments?: ImageAttachment[],
+      answerLength?: AnswerLength
     ): ExpandOutcome => {
       const turn = stateRef.current.turns.find((item) => item.id === turnId)
       if (!turn) return { ok: false, reason: 'Message not found.' }
@@ -492,6 +506,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         attachments
       )
       if (!messages) return { ok: false, reason: 'Selection is no longer available.' }
+      const asked = withAnswerLength(messages, answerLength)
 
       const expansionId = expansionIdCounterRef.current
       const insertion = insertExpansionInTurns(
@@ -500,12 +515,13 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         target,
         expansionId,
         prompt,
-        attachments
+        attachments,
+        answerLength
       )
       if (!insertion.ok) return { ok: false, reason: insertion.reason }
 
       expansionIdCounterRef.current += 1
-      startExpansion(turnId, expansionId, messages)
+      startExpansion(turnId, expansionId, asked)
 
       setState((prev) => {
         const result = insertExpansionInTurns(
@@ -514,7 +530,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
           target,
           expansionId,
           prompt,
-          attachments
+          attachments,
+          answerLength
         )
         return result.ok ? { ...prev, turns: result.turns } : prev
       })
@@ -556,7 +573,11 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       if (!messages) return
 
       cancelExpansionStreams(expansionId)
-      startExpansion(location.turn.id, expansionId, messages)
+      startExpansion(
+        location.turn.id,
+        expansionId,
+        withAnswerLength(messages, location.node.answerLength)
+      )
       setState((prev) => ({
         ...prev,
         turns: restartExpansion(updateExpansion(prev.turns, expansionId, { prompt }), expansionId)

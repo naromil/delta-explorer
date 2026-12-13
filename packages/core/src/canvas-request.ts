@@ -6,6 +6,8 @@
  * is stored in a turn, and the model chooses the length: the card grows to fit the answer. An expansion is a follow-up
  * branching from the card that holds its term; on a page, the page itself is the context.
  */
+import type { AnswerLength } from './answer-length'
+import { withAnswerLength } from './answer-length'
 import type { CanvasCard, CanvasLink, CanvasMessageCard, CanvasPageCard } from './canvas'
 import { turnOwnerCard, turnsThroughCard, withCanvasContext, withCanvasSources } from './canvas'
 import { requestContext } from './canvas-context'
@@ -76,8 +78,9 @@ export function messageCardRequest(
   const path = turnsThroughCard(cards, turns, card.id)
   const sources = sourceExcerpts(cards, turns, card.sources ?? [])
   const context = requestContext(cards, links, turns, card.id, card.sources ?? [])
+  const asked = turns.find((turn) => turn.id === card.userTurnId)?.answerLength
   return withCanvasContext(
-    withCanvasSources(serializeForChat({ turns: path }, ROLE), sources),
+    withCanvasSources(withAnswerLength(serializeForChat({ turns: path }, ROLE), asked), sources),
     context
   )
 }
@@ -133,7 +136,8 @@ export function expansionCardRequest(
   turns: Turn[],
   turn: Turn,
   target: ExpansionTarget,
-  prompt: string | undefined
+  prompt: string | undefined,
+  answerLength?: AnswerLength
 ): ProviderMessage[] | null {
   const owner = turnOwnerCard(cards, turn.id)
   if (!owner) return null
@@ -150,5 +154,5 @@ export function expansionCardRequest(
         )
   if (!messages) return null
   const context = requestContext(cards, links, turns, owner.id)
-  return withCanvasContext(messages, context)
+  return withCanvasContext(withAnswerLength(messages, answerLength), context)
 }
