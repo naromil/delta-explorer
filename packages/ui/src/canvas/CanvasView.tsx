@@ -126,8 +126,6 @@ import {
 } from './board-helpers'
 import { cardContent } from './card-content'
 import { cardsToSummarize, farFade, paintFarFade } from './far-face'
-import type { AsideView } from './reading-mode'
-import { isReadable, readingAsides } from './reading-mode'
 import { createRightDrag } from './right-drag'
 import {
   cardMenuItems,
@@ -260,11 +258,6 @@ function CanvasBoard({
   const [editingFrameId, setEditingFrameId] = useState<string | null>(null)
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null)
   const [outlineOpen, setOutlineOpen] = useState(false)
-  /** Reading mode (T81): the card being read, or null when the mode is off. */
-  const [readingId, setReadingId] = useState<string | null>(null)
-  // A card read that is gone (deleted, undone, another canvas) ends the mode; see the effect
-  // that prunes the selection, which also clears `readingId`.
-  const reading = readingId !== null && cards.some((card) => card.id === readingId)
   const [outlineFocus, setOutlineFocus] = useState(0)
   const [searchMatches, setSearchMatches] = useState<ReadonlySet<string> | null>(null)
   const [minimapOpen, setMinimapOpen] = useState(readMinimapPreference)
@@ -449,12 +442,6 @@ function CanvasBoard({
     const next = new Set(ids)
     selectedRef.current = next
     setSelectedIds(next)
-    // In reading mode the card read is the selected one (#158): it moves with the selection,
-    // by click or by keyboard, and stays put while nothing or several are selected.
-    const [only] = next
-    if (next.size === 1 && isReadable(cardsRef.current.find((card) => card.id === only))) {
-      setReadingId((reading) => (reading === null ? null : only))
-    }
   }, [])
 
   // Undo, a cascade or a canvas load can take away what was selected.
@@ -466,9 +453,6 @@ function CanvasBoard({
     ])
     const kept = [...selectedRef.current].filter((id) => known.has(id))
     if (kept.length !== selectedRef.current.size) select(kept)
-    // A card read that is gone ends reading mode for good, so the next card selected (here or
-    // on another canvas) does not bring the mode back without L.
-    setReadingId((id) => (id !== null && !known.has(id) ? null : id))
   }, [cards, frames, links, select])
 
   const placeSelection = useCallback((turnId: number, target: ExpansionTarget, prompt?: string) => {
@@ -1850,31 +1834,6 @@ function CanvasBoard({
     })
   }, [])
 
-  /**
-   * L (T81): reads the selected card, else the card last worked on, else the newest answer;
-   * pressed again, or Esc, the cards that stepped aside come back.
-   */
-  const toggleReading = useCallback((): void => {
-    if (reading) {
-      setReadingId(null)
-      return
-    }
-    const all = cardsRef.current
-    const byId = (id: string | null | undefined): CanvasCard | undefined =>
-      id ? all.find((card) => card.id === id) : undefined
-    const selected = selectedRef.current
-    const only = selected.size === 1 ? byId([...selected][0]) : undefined
-    const read = [only, byId(currentIdRef.current), all.findLast((card) => card.kind === 'message')]
-      .filter(isReadable)
-      .at(0)
-    if (!read) {
-      showNotice('Nothing to read yet: ask something first.')
-      return
-    }
-    setReadingId(read.id)
-    if (selected.size !== 1 || !selected.has(read.id)) select([read.id])
-  }, [reading, select, showNotice])
-
   useCanvasKeyboard({
     openMenu: () => menuFromKeysRef.current(),
     selectedRef,
@@ -1898,9 +1857,7 @@ function CanvasBoard({
       stopCard(id)
       return true
     },
-    leaveReading: reading ? () => setReadingId(null) : null,
     escapeIdle: onEscapeIdle ?? null,
-    toggleReading,
     toggleHelp: () => setHelpOpen((open) => !open),
     holdSpace: setSpaceHeld,
     chooseTool,
@@ -2227,32 +2184,6 @@ function CanvasBoard({
       placing ? placing.hostId !== id : searchMatches !== null && !searchMatches.has(id)
     return new Set(cards.map((card) => card.id).filter(faded))
   }, [cards, placing, searchMatches])
-
-  // Reading mode (T81): the cards off the thread read step aside, view-only.
-  const asides = useMemo(
-    (): ReadonlyMap<string, AsideView> =>
-      readingId === null ? new Map() : readingAsides(cards, readingId),
-    [cards, readingId]
-  )
-  // Their lines fade with them, and with the search's.
-  const linkDimmedIds = useMemo(
-    (): ReadonlySet<string> =>
-      asides.size === 0 ? dimmedIds : new Set([...dimmedIds, ...asides.keys()]),
-    [asides, dimmedIds]
-  )
-  // An aside card shows its summary; one answered before summaries gets it now (#157).
-  const summarizeAsides = canvas.summarizeCards
-  useEffect(() => {
-    if (asides.size === 0) return
-    const ids = cards
-      .filter((card) => asides.has(card.id))
-      .filter((card) => {
-        const content = cardContent(card, canvas)
-        return content.status === 'done' && !content.summary && content.answer.trim() !== ''
-      })
-      .map((card) => card.id)
-    if (ids.length > 0) summarizeAsides(ids)
-  }, [asides, canvas, cards, summarizeAsides])
 
   const displayed = useMemo((): CanvasCard[] => {
     if (gesture?.type === 'drag') {
@@ -2748,7 +2679,6 @@ function CanvasBoard({
                   resizeCorner={resizeCorners.get(card.id) ?? 'bottom-right'}
                   pulsing={pulseId === card.id}
                   dimmed={dimmed}
-                  aside={asides.get(card.id)}
                   selected={liveSelection.has(card.id)}
                   onPath={pathIds.has(card.id)}
                   continued={
@@ -2769,7 +2699,7 @@ function CanvasBoard({
               surfaceRef={surfaceRef}
               dragging={gesture?.type === 'drag' || gesture?.type === 'resize'}
               selectedIds={liveSelection}
-              dimmedIds={linkDimmedIds}
+              dimmedIds={dimmedIds}
               editingLinkId={editingLinkId}
               pending={pendingConnector}
               draftLinks={draftLinks}
@@ -2920,12 +2850,10 @@ function CanvasBoard({
           zoomValueRef={zoomValueRef}
           viewportRef={viewportRef}
           minimapOpen={minimapOpen}
-          reading={reading}
           helpOpen={helpOpen}
           onZoomBy={zoomBy}
           onShowEverything={showEverything}
           onToggleMinimap={toggleMinimap}
-          onToggleReading={toggleReading}
           onToggleHelp={() => setHelpOpen((open) => !open)}
         />
 

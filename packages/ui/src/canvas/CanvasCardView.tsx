@@ -19,7 +19,6 @@ import { safeHref } from '../lib/safe-url'
 import type { CornerName } from './board-helpers'
 import { cardKeyAction } from './card-keys'
 import { summaryFontSize } from './far-face'
-import type { AsideView } from './reading-mode'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
@@ -62,11 +61,6 @@ interface CanvasCardViewProps extends CanvasCardActions {
   marks?: GuidanceMark[]
   /** What the answer says in 40–80 words: the card's face far out instead of `caption` (T80). */
   summary?: string
-  /**
-   * Reading mode (T81): off the thread read, the card steps aside, drawn smaller and dimmed with
-   * its face showing. View-only: `rect` is still where it stands.
-   */
-  aside?: AsideView
   status: CanvasCardStatus
   /** Why the card has no answer, when `status` is `failed`. */
   failure?: string
@@ -181,7 +175,7 @@ function CardQuestionEditor({
 
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
-  const { marks, summary, aside, onGuidance } = props
+  const { marks, summary, onGuidance } = props
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
@@ -288,7 +282,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     dragging ? 'is-dragging' : '',
     pulsing ? 'is-pulsing' : '',
     dimmed ? 'is-dimmed' : '',
-    aside ? 'is-aside' : '',
     continued ? 'is-continued' : ''
   ]
     .filter(Boolean)
@@ -313,11 +306,9 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   // Far out a finished card shows what its answer says, sized to fill the card (T80); one
   // collapsed to its title, or without a summary yet, shows its question as before.
   const face = summary && status === 'done' && !collapsed ? summary : undefined
-  // Aside, the face is drawn scaled down: it is fitted to the box it shows in, then unscaled.
-  const asideScale = aside?.scale ?? 1
   const faceStyle = face
     ? ({
-        '--face-fit': `${summaryFontSize(rect.w * asideScale, rect.h * asideScale, face) / asideScale}px`,
+        '--face-fit': `${summaryFontSize(rect.w, rect.h, face)}px`,
         '--face-h': `${rect.h}px`
       } as React.CSSProperties)
     : undefined
@@ -333,13 +324,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       aria-busy={status === 'streaming'}
       style={
         {
-          transform: aside
-            ? `translate(${rect.x + aside.dx}px, ${rect.y + aside.dy}px) scale(${aside.scale})`
-            : `translate(${rect.x}px, ${rect.y}px) scale(1)`,
+          transform: `translate(${rect.x}px, ${rect.y}px)`,
           width: rect.w,
           height: rect.h,
-          zIndex: dragging ? undefined : stackLevel,
-          ...(aside ? { '--aside-scale': String(aside.scale) } : {})
+          zIndex: dragging ? undefined : stackLevel
         } as React.CSSProperties
       }
       onClick={(e) => onCardClick(e, card.id)}
