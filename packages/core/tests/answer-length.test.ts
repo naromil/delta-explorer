@@ -8,10 +8,12 @@ import {
 import type { ProviderMessage } from '../src/messages'
 import { ANSWER_LENGTH_PRESETS, buildAnswerLengthInstruction } from '../src/prompts'
 
+type KeyPress = Parameters<typeof answerLengthFromKey>[0]
+
 const key = (
   code: string,
   extra: Partial<Record<'alt' | 'ctrl' | 'meta' | 'shift', boolean>> = {}
-) => ({
+): KeyPress => ({
   key: code.replace('Digit', ''),
   code,
   altKey: extra.alt ?? true,
