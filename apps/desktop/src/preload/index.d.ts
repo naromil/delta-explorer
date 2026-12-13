@@ -84,7 +84,7 @@ declare global {
       }) => void
       chatImageSupport: (role: string) => Promise<'yes' | 'no' | 'unknown'>
       /**
-       * The last answer's summary and the passages in it worth exploring (no summary and `[]`
+       * The last answer's title and the passages in it worth exploring (no title and `[]`
        * when off or on any failure).
        */
       chatGuidance: (
@@ -94,8 +94,8 @@ declare global {
           images?: Array<{ mediaType: string; data: string }>
         }>
       ) => Promise<{
-        /** What the answer says in 40–80 words (T80). */
-        summary?: string
+        /** The answer's title in about ten words (T83). */
+        title?: string
         proposals: Array<{
           quote: string
           kind: 'gray-area' | 'conflict'
@@ -105,10 +105,10 @@ declare global {
         }>
       }>
       /**
-       * A 40–80-word summary of `answer` on its own, for a card the guidance pass did not sum
-       * up (#156 marks off, #157 older cards); '' on any failure.
+       * A title of about ten words for `answer` on its own, for a card the guidance pass did
+       * not name (#156 marks off, #157 older cards); '' on any failure.
        */
-      chatSummary: (answer: string) => Promise<string>
+      chatAnswerTitle: (answer: string) => Promise<string>
       /**
        * Expand or Silence on a Delta mark that named a belief: main adds a dated line to that
        * belief note. `false` when belief notes are off or the belief is gone.

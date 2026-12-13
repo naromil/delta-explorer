@@ -7,10 +7,10 @@ import type { CanvasCardActions } from '../src/canvas/CanvasCardView'
 import CanvasCardView from '../src/canvas/CanvasCardView'
 import {
   FAR_FADE_BAND,
-  SUMMARY_FONT,
-  cardsToSummarize,
+  TITLE_FONT,
+  cardsToTitle,
   farFade,
-  summaryFontSize
+  titleFontSize
 } from '../src/canvas/far-face'
 
 describe('the far face fade (T80)', () => {
@@ -30,24 +30,24 @@ describe('the far face fade (T80)', () => {
   })
 })
 
-describe('the summary size (T80)', () => {
-  const summary = 'word '.repeat(70).trim()
+describe('the title size (T80)', () => {
+  const title = 'word '.repeat(70).trim()
 
   it('fills a bigger card with bigger text, within its bounds', () => {
-    const small = summaryFontSize(300, 200, summary)
-    const big = summaryFontSize(700, 500, summary)
+    const small = titleFontSize(300, 200, title)
+    const big = titleFontSize(700, 500, title)
     expect(big).toBeGreaterThan(small)
-    expect(summaryFontSize(60, 40, summary)).toBe(SUMMARY_FONT.min)
-    expect(summaryFontSize(3000, 3000, 'Short.')).toBe(SUMMARY_FONT.max)
+    expect(titleFontSize(60, 40, title)).toBe(TITLE_FONT.min)
+    expect(titleFontSize(3000, 3000, 'Short.')).toBe(TITLE_FONT.max)
   })
 
-  it('leaves the summary room in the card at that size', () => {
+  it('leaves the title room in the card at that size', () => {
     const [w, h] = [480, 320]
-    const size = summaryFontSize(w, h, summary)
+    const size = titleFontSize(w, h, title)
     const pad = 0.6 * size
     const perLine = Math.floor((w - 2 * pad) / (0.5 * size))
     const lines = Math.floor((h - 2 * pad) / (1.3 * size))
-    expect(perLine * lines).toBeGreaterThanOrEqual(summary.length)
+    expect(perLine * lines).toBeGreaterThanOrEqual(title.length)
   })
 })
 
@@ -62,8 +62,8 @@ describe('a card face', () => {
     turnId: 2
   }
 
-  function face(extra: Partial<{ summary: string; status: 'done' | 'streaming' }>): string {
-    const html = renderToStaticMarkup(
+  function render(extra: Partial<{ title: string; status: 'done' | 'streaming' }>): string {
+    return renderToStaticMarkup(
       createElement(CanvasCardView, {
         ...actions,
         card,
@@ -86,20 +86,37 @@ describe('a card face', () => {
         ...extra
       })
     )
-    return /<div class="canvas-card-lod[^>]*>[^<]*<\/div>/.exec(html)?.[0] ?? ''
   }
 
-  it('is the summary, sized to the card, once the answer has one', () => {
-    const html = face({ summary: 'Entropy counts the ways a state can be arranged.' })
-    expect(html).toContain('class="canvas-card-lod is-summary"')
+  function face(extra: Partial<{ title: string; status: 'done' | 'streaming' }>): string {
+    return /<div class="canvas-card-lod[^>]*>[^<]*<\/div>/.exec(render(extra))?.[0] ?? ''
+  }
+
+  it('is the title, sized to the card, once the answer has one', () => {
+    const html = face({ title: 'Entropy counts the ways a state can be arranged.' })
+    expect(html).toContain('class="canvas-card-lod is-title"')
     expect(html).toContain('--face-h:400px')
     expect(html).toMatch(/--face-fit:\d+(\.\d)?px/)
     expect(html).toContain('>Entropy counts the ways a state can be arranged.<')
   })
 
-  it('is the question without a summary, or while the answer is being written', () => {
+  it('is the question without a title, and not fitted while the answer is being written', () => {
     expect(face({})).toBe('<div class="canvas-card-lod">What is entropy?</div>')
-    expect(face({ summary: 'Old.', status: 'streaming' })).toContain('>What is entropy?<')
+    expect(face({ title: 'Old.', status: 'streaming' })).toBe(
+      '<div class="canvas-card-lod">Old.</div>'
+    )
+  })
+
+  // T83: the title bar names the answer, and the question opens the body.
+  it('puts the title in the title bar and the question at the top of the body', () => {
+    const titled = render({ title: 'Entropy as counted arrangements' })
+    expect(titled).toContain(
+      '<span title="What is entropy?">Entropy as counted arrangements</span>'
+    )
+    expect(titled).toContain('<p class="canvas-card-question">What is entropy?</p>')
+    const plain = render({})
+    expect(plain).toContain('<span title="What is entropy?">What is entropy?</span>')
+    expect(plain).not.toContain('canvas-card-question')
   })
 })
 
@@ -118,27 +135,25 @@ describe('summing up older cards on zoom-out (#157)', () => {
   const done = (): { answer: string; status: 'done' } => ({ answer: 'An answer.', status: 'done' })
 
   it('picks the open answered cards on screen once faces show', () => {
-    expect(cardsToSummarize(cards, far, screen, done)).toEqual(['on'])
+    expect(cardsToTitle(cards, far, screen, done)).toEqual(['on'])
   })
 
   it('waits while zoomed in, and skips summed-up, unfinished and blank answers', () => {
-    expect(cardsToSummarize(cards, { x: 0, y: 0, zoom: 1 }, screen, done)).toEqual([])
-    expect(cardsToSummarize(cards, far, { width: 0, height: 0 }, done)).toEqual([])
+    expect(cardsToTitle(cards, { x: 0, y: 0, zoom: 1 }, screen, done)).toEqual([])
+    expect(cardsToTitle(cards, far, { width: 0, height: 0 }, done)).toEqual([])
     for (const face of [
-      { answer: 'An answer.', status: 'done' as const, summary: 'Said.' },
+      { answer: 'An answer.', status: 'done' as const, title: 'Said.' },
       { answer: 'Half an', status: 'streaming' as const },
       { answer: 'Failed.', status: 'failed' as const },
       { answer: '  ', status: 'done' as const }
     ]) {
-      expect(cardsToSummarize(cards, far, screen, () => face)).toEqual([])
+      expect(cardsToTitle(cards, far, screen, () => face)).toEqual([])
     }
   })
 
   it('counts a card partly on screen, and the plane offset', () => {
     const panned = { x: -4800, y: 0, zoom: 0.4 }
     // At 40% the screen covers plane x 12000..14500, so only a card there is picked.
-    expect(cardsToSummarize([at('edge', 11700), at('gone', 0)], panned, screen, done)).toEqual([
-      'edge'
-    ])
+    expect(cardsToTitle([at('edge', 11700), at('gone', 0)], panned, screen, done)).toEqual(['edge'])
   })
 })

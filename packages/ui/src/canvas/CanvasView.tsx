@@ -125,7 +125,7 @@ import {
   saveMinimapPreference
 } from './board-helpers'
 import { cardContent } from './card-content'
-import { cardsToSummarize, farFade, paintFarFade } from './far-face'
+import { cardsToTitle, farFade, paintFarFade } from './far-face'
 import { createRightDrag } from './right-drag'
 import {
   cardMenuItems,
@@ -335,15 +335,15 @@ function CanvasBoard({
   }, [paintViewport, viewport])
 
   /*
-   * Zoomed out far enough that faces show, the finished cards on screen that have no summary
-   * yet (answered before summaries, or while the pass failed) are summed up once (#157), so the
+   * Zoomed out far enough that faces show, the finished cards on screen that have no title
+   * yet (answered before titles, or while the pass failed) are named once (#157), so the
    * cost comes only for cards the user looks at this way.
    */
-  const summarizeCards = canvas.summarizeCards
+  const titleCards = canvas.titleCards
   useEffect(() => {
-    const ids = cardsToSummarize(cards, viewport, surfaceBox, (card) => cardContent(card, canvas))
-    if (ids.length > 0) summarizeCards(ids)
-  }, [canvas, cards, summarizeCards, surfaceBox, viewport])
+    const ids = cardsToTitle(cards, viewport, surfaceBox, (card) => cardContent(card, canvas))
+    if (ids.length > 0) titleCards(ids)
+  }, [canvas, cards, titleCards, surfaceBox, viewport])
 
   useEffect(() => {
     const motion = createViewportMotion({

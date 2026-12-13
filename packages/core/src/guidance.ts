@@ -30,8 +30,8 @@ export const GUIDANCE_SIDES: readonly GuidanceSide[] = ['left', 'right', 'below'
 export const GUIDANCE_SIZES: readonly GuidanceSize[] = ['small', 'medium', 'large']
 const QUESTION_LIMIT = 200
 const QUOTE_LIMIT = 400
-/** Room for the 80 words asked for and a little over; longer is cut, not dropped. */
-export const SUMMARY_LIMIT = 900
+/** Room for the ~10 words asked for and a little over; longer is cut, not dropped. */
+export const TITLE_LIMIT = 160
 
 /** One passage as the model proposed it, before it is found in the answer. */
 export interface GuidanceProposal {
@@ -46,10 +46,10 @@ export interface GuidanceProposal {
   belief?: GuidanceBelief
 }
 
-/** What the guidance pass returns for one answer: its summary and the passages it proposes. */
+/** What the guidance pass returns for one answer: its title and the passages it proposes. */
 export interface GuidanceResult {
-  /** What the answer says in 40–80 words, plain text; missing when the model gave none. */
-  summary?: string
+  /** The answer's title in about ten words, plain text; missing when the model gave none. */
+  title?: string
   proposals: GuidanceProposal[]
 }
 
@@ -100,32 +100,33 @@ function jsonBetween(reply: string, open: string, close: string): unknown {
   }
 }
 
-/** A stored or proposed summary as plain one-paragraph text, or '' when it is not text. */
-export function soundSummary(value: unknown): string {
-  return clip(value, SUMMARY_LIMIT)
+/** A stored or proposed title as plain one-line text, or '' when it is not text. */
+export function soundTitle(value: unknown): string {
+  return clip(value, TITLE_LIMIT)
 }
 
 /**
- * The reply of the summary-only call (`buildSummaryInstruction`): plain text, though a model
- * may still fence it, quote it or answer `{"summary": ...}`. Empty when nothing usable came.
+ * The reply of the title-only call (`buildTitleInstruction`): plain text, though a model
+ * may still fence it, quote it or answer `{"title": ...}`. Empty when nothing usable came.
  */
-export function parseSummaryReply(reply: string): string {
+export function parseTitleReply(reply: string): string {
   let text = reply.trim()
   const fenced = /^```[a-z]*\s*([\s\S]*?)\s*```$/i.exec(text)
   if (fenced) text = fenced[1].trim()
   if (text.startsWith('{')) {
     const raw = jsonBetween(text, '{', '}')
     return typeof raw === 'object' && raw !== null && !Array.isArray(raw)
-      ? soundSummary((raw as Record<string, unknown>).summary)
+      ? soundTitle((raw as Record<string, unknown>).title)
       : ''
   }
   const quoted = /^"([\s\S]*)"$/.exec(text)
-  return soundSummary(quoted ? quoted[1] : text)
+  return soundTitle(quoted ? quoted[1] : text)
 }
 
 /**
- * The model reply, fenced or not: `{"summary": "...", "marks": [...]}`, or a bare array of
- * marks as the pass replied before summaries (T80). Anything unreadable is nothing.
+ * The model reply, fenced or not: `{"title": "...", "marks": [...]}`, or a bare array of
+ * marks as the pass replied before titles (T80's `summary` is no longer read, T83). Anything
+ * unreadable is nothing.
  */
 export function parseGuidanceReply(reply: string): GuidanceResult {
   const array = reply.indexOf('[')
@@ -134,8 +135,8 @@ export function parseGuidanceReply(reply: string): GuidanceResult {
     const raw = jsonBetween(reply, '{', '}')
     if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
       const value = raw as Record<string, unknown>
-      const summary = soundSummary(value.summary)
-      return { ...(summary ? { summary } : {}), proposals: parseProposals(value.marks) }
+      const title = soundTitle(value.title)
+      return { ...(title ? { title } : {}), proposals: parseProposals(value.marks) }
     }
   }
   return { proposals: parseProposals(jsonBetween(reply, '[', ']')) }
@@ -270,40 +271,45 @@ function withMarks<T extends { marks?: GuidanceMark[] }>(item: T, marks: Guidanc
   return marks.length > 0 ? { ...rest, marks } : rest
 }
 
-function withSummary<T extends { summary?: string }>(item: T, summary: string): T {
-  const rest = { ...item }
+/**
+ * Sets `title`, and drops the 40–80-word `summary` the guidance pass gave before titles (T80):
+ * *Convenient Interaction of Canvas* discards it, so a stored one goes with the next save (T83).
+ */
+function withTitle<T extends { title?: string }>(item: T, title: string): T {
+  const rest: T & { summary?: unknown } = { ...item }
+  delete rest.title
   delete rest.summary
-  return summary ? { ...rest, summary } : rest
+  return title ? { ...rest, title } : rest
 }
 
 function soundNodeMarks(nodes: ExpansionNode[]): ExpansionNode[] {
   return nodes.map((node) => {
     const children = soundNodeMarks(node.children)
-    return withSummary(
+    return withTitle(
       withMarks({ ...node, children }, soundGuidanceMarks(node.marks, node.answer.length)),
-      node.answer.trim() ? soundSummary(node.summary) : ''
+      node.answer.trim() ? soundTitle(node.title) : ''
     )
   })
 }
 
 /**
- * Drops stored marks that no longer fit their text, and empty lists; a summary is kept as
+ * Drops stored marks that no longer fit their text, and empty lists; a title is kept as
  * plain text, and only on an answer that has text.
  */
 export function soundTurnMarks<T extends RichTextTurn>(turns: T[]): T[] {
   return turns.map((turn) =>
-    withSummary(
+    withTitle(
       withMarks(
         { ...turn, expansions: soundNodeMarks(turn.expansions) },
         soundGuidanceMarks(turn.marks, turn.content.length)
       ),
-      turn.content.trim() ? soundSummary(turn.summary) : ''
+      turn.content.trim() ? soundTitle(turn.title) : ''
     )
   )
 }
 
-/** The answer `scope` names, as the guidance on it: its marks and its summary. */
-type GuidanceHolder = Pick<RichTextTurn, 'marks' | 'summary'>
+/** The answer `scope` names, as the guidance on it: its marks and its title. */
+type GuidanceHolder = Pick<RichTextTurn, 'marks' | 'title'>
 
 function updateGuidanceInNodes(
   nodes: ExpansionNode[],
@@ -350,17 +356,17 @@ function updateMarksInTurns<T extends RichTextTurn>(
 }
 
 /**
- * Sets what one guidance pass found on the answer in `scope`: its marks and its summary, each
+ * Sets what one guidance pass found on the answer in `scope`: its marks and its title, each
  * only where that answer has none yet. An answer that is gone is left alone.
  */
 export function setGuidanceInTurns<T extends RichTextTurn>(
   turns: T[],
   scope: GuidanceScope,
   marks: GuidanceMark[],
-  summary: string | undefined
+  title: string | undefined
 ): T[] {
   return updateGuidanceInTurns(turns, scope, (holder) =>
-    withSummary(withMarks(holder, holder.marks ?? marks), holder.summary ?? summary ?? '')
+    withTitle(withMarks(holder, holder.marks ?? marks), holder.title ?? title ?? '')
   )
 }
 

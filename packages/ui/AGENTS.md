@@ -126,10 +126,11 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   on `FAR_ZOOM`) `paintViewport` sets `data-lod` (`fade`, then `far`) and `--canvas-far` frame by
   frame, in `farFade`'s steps: the answer fades out over the band's first half and
   `.canvas-card-lod` in over its second, so the two never show through each other. The face is the answer's
-  guidance-pass summary sized to fill the card (`summaryFontSize` → `--face-fit`, with a legible floor and
-  the lines that fit worked out in CSS from `--face-h`), or its title scaled against the zoom when
-  there is no summary or the card is collapsed. With faces showing, the open finished cards on screen
-  that have no summary are summed up once through `host.summarize` (`cardsToSummarize`, #157). Below `FAR_ZOOM` the surface also gets `data-far` at
+  guidance-pass title (T83) sized to fill the card (`titleFontSize` → `--face-fit`, with a legible floor and
+  the lines that fit worked out in CSS from `--face-h`), or its title bar's text scaled against the zoom when
+  there is no title yet or the card is collapsed. With faces showing, the open finished cards on screen
+  that have no title are named once through `host.titleAnswer` (`cardsToTitle`, #157). A titled card's
+  title bar shows the title, with the question as the body's first line (`.canvas-card-question`). Below `FAR_ZOOM` the surface also gets `data-far` at
   rest, which gives the face the pointer. Under a whole face (`data-lod='far'`) the header and body are
   `visibility: hidden`, never `display: none`, because a card finishing out there still measures its
   answer. `.canvas-card-body` has `scrollbar-gutter: stable`: without it a fitted answer can wrap one

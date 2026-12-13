@@ -216,26 +216,26 @@ export const GUIDANCE_QUOTE_WORDS = 8
 export const GUIDANCE_QUOTE_WORDS_ACCEPTED = 12
 
 /**
- * How long the summary of an answer is (*Critique on Sensecape*: "40-80 words … which is very
- * much enough"): a zoomed-out card shows it instead of the question (T80).
+ * How long an answer's title is (*Convenient Interaction of Canvas*: "we want to have titles for
+ * a card (usually in 10 words)"): its card's title bar shows it instead of the question (T83).
  */
-export const GUIDANCE_SUMMARY_WORDS = { min: 40, max: 80 } as const
+export const GUIDANCE_TITLE_WORDS = 10
 
-/** What a summary says and how (T80), for the guidance pass and the summary-only call alike. */
-function summaryRule(what: string): string {
-  return `in ${GUIDANCE_SUMMARY_WORDS.min} to ${GUIDANCE_SUMMARY_WORDS.max} words, fewer when the ${what} itself is short: what it says, its main points and conclusion, not the question it answered and not what it is "about". Someone glancing at it should know what they would read. Write it as plain sentences in the language of the ${what}, with no markdown, lists, formulas or quotation of headings.`
+/** What a title says and how (T83), for the guidance pass and the title-only call alike. */
+function titleRule(what: string): string {
+  return `in at most ${GUIDANCE_TITLE_WORDS} words: what the ${what} says or finds, its subject and its point, not the question it answered and not a sentence about it ("An explanation of…"). Someone glancing at a list of titles should know which card holds what. Write it as a plain phrase in the language of the ${what}, with no markdown, formulas, quotation marks or full stop.`
 }
 
 /**
- * A summary on its own, for an answer the guidance pass did not sum up: guidance marks are
- * switched off (#156), or the card was answered before summaries (#157, made the first time the
- * canvas is zoomed out over it). Only the answer is sent, so the call stays short.
+ * A title on its own, for an answer the guidance pass did not name: guidance marks are switched
+ * off (#156), or the card was answered before titles (#157, asked the first time the canvas is
+ * zoomed out over it). Only the answer is sent, so the call stays short.
  */
-export function buildSummaryInstruction(answer: string): string {
+export function buildTitleInstruction(answer: string): string {
   return [
-    'Sum up the answer below for the face of its card on a zoomed-out canvas. Do not answer, continue or judge it.',
-    `Sum it up ${summaryRule('answer')}`,
-    'Reply with only the summary, no other text.',
+    'Write a title for the answer below, for the title bar of its card on a canvas. Do not answer, continue or judge it.',
+    `Give it a title ${titleRule('answer')}`,
+    'Reply with only the title, no other text.',
     `<answer>\n${answer}\n</answer>`
   ].join('\n\n')
 }
@@ -243,7 +243,7 @@ export function buildSummaryInstruction(answer: string): string {
 /**
  * The second pass after an answer: it points at a few passages worth the user's attention
  * instead of suggesting next steps, and leaves out what the notes say the user already knows.
- * It also sums the answer up, for the card's face when the canvas is zoomed out (T80).
+ * It also names the answer with a title, for its card's title bar (T83).
  */
 export function buildGuidanceInstruction(
   limit: number,
@@ -257,8 +257,8 @@ export function buildGuidanceInstruction(
     `Choose at most ${limit}, only ones of real interest to this user given what you know about them, and none at all when nothing qualifies: zero is a good answer. Leave out anything the notes say they already know or have shown no interest in.`,
     `For each, copy the passage exactly as it appears in your previous message: a short phrase of at most ${GUIDANCE_QUOTE_WORDS} words, the words that carry the idea, never a whole sentence and never more than one, within one paragraph, list item, table cell or line of code. Write the question the user would ask when exploring it, in their voice and in a few words.`,
     'On a canvas, exploring a passage opens a new card beside the answer, and the size is the room it opens with; it grows when its answer needs more. For each passage, choose the side: "left" for background the passage builds on, "right" for going deeper or further (the usual choice), "below" for a worked example or a concrete case; when the request says where a card on each side would land, prefer one that lands close. Choose the size by how much the exploration needs: "small" for a short clarification, "medium" for an explanation of a paragraph or two (the usual choice), "large" for a whole topic worth opening up.',
-    `Also sum up your previous message ${summaryRule('message')}`,
-    `Reply with only a JSON object, no other text, in this form: {"summary": "the summary", "marks": [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"${beliefs ? ', "belief": "a belief id, only on a conflict, or leave it out"' : ''}}]}. Give "marks": [] when nothing qualifies; the summary is always given.`,
+    `Also give your previous message a title ${titleRule('message')}`,
+    `Reply with only a JSON object, no other text, in this form: {"title": "the title", "marks": [{"quote": "exact passage", "kind": "gray-area" or "conflict", "question": "the question", "side": "left", "right" or "below", "size": "small", "medium" or "large"${beliefs ? ', "belief": "a belief id, only on a conflict, or leave it out"' : ''}}]}. Give "marks": [] when nothing qualifies; the title is always given.`,
     ...(beliefs ? [buildGuidanceBeliefsNote(beliefs)] : []),
     ...(autoLoaded.length > 0
       ? [

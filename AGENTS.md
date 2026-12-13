@@ -119,8 +119,8 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-card`                               | Main → Renderer | A card the model added through a canvas tool during a canvas `chat-send` (`{requestId, card}`)     |
 | `chat-activity`                           | Main → Renderer | A tool call began during a `chat-send`/`chat-expand` (`{requestId, label}`); shown until text      |
 | `conversation-generate-title`             | Renderer → Main | A model-written title from the first message (`string` or `null`, never throws)                    |
-| `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: `{ summary?, proposals }` (none when off or failed) |
-| `chat-summary`                            | Renderer → Main | A 40–80-word summary of one answer on its own (#156, #157); `''` on failure                        |
+| `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: `{ title?, proposals }` (none when off or failed)   |
+| `chat-answer-title`                       | Renderer → Main | A ~10-word title of one answer on its own (#156, #157); `''` on failure                            |
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }` (path from the preload's `webUtils.getPathForFile`, no copy; T77) |
@@ -156,7 +156,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `canvas-context.ts`    | What links send: `sessionContextLinks`, `contextExcerpts` (limits, shared history once, quoted passages), `requestContext`                                                                                                                                                                                   |
 | `canvas-request.ts`    | What a card sends: `messageCardRequest` (session, sources, links, fit) and `expansionCardRequest` (a page's terms get the page as context)                                                                                                                                                                   |
 | `beliefs.ts`           | Belief notes (#129): `parseBeliefNote` (the format `BELIEF_NOTE_FORMAT` teaches), `matchBeliefs` by subject, `beliefExcerpts` (token budget), `resolveProposalBeliefs`, `quoteIsTheirs`, `appendBeliefFeedback`                                                                                              |
-| `guidance.ts`          | Guidance marks: `parseGuidanceReply`, `locateQuote`, `placeGuidanceMarks` (anchorable, clear of expansions), `soundTurnMarks`, `setGuidanceInTurns` (marks + summary) / `setGuidanceStatusInTurns`, `guidanceOutcomes` for the curator                                                                       |
+| `guidance.ts`          | Guidance marks: `parseGuidanceReply`, `locateQuote`, `placeGuidanceMarks` (anchorable, clear of expansions), `soundTurnMarks`, `setGuidanceInTurns` (marks + title) / `setGuidanceStatusInTurns`, `guidanceOutcomes` for the curator                                                                         |
 | `words.ts`             | `readerWordCount`: words as a reader counts them, Chinese/Japanese by two characters a word (guidance quote cap, `isTermSelection`); `FULL_WIDTH_SENTENCE_END`                                                                                                                                               |
 | `prompts.ts`           | All LLM-facing prompt/instruction strings: system prompts, context template, lookup default, expand instructions                                                                                                                                                                                             |
 
@@ -750,17 +750,20 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   as it grows to fit its answer. Silence marks it `silenced`; both
   save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
   answered" for the curator. Settings → General → Guidance marks turns the pass off.
-  The same pass sums the answer up in 40–80 words (T80, _Critique on Sensecape_;
-  `GUIDANCE_SUMMARY_WORDS`): the reply is `{"summary", "marks"}` (`parseGuidanceReply` still reads a
-  bare array of marks), and the summary is kept as `Turn.summary` / `ExpansionNode.summary`
+  The same pass gives the answer a title of at most ten words (T83, _Convenient Interaction of
+  Canvas_; `GUIDANCE_TITLE_WORDS`): the reply is `{"title", "marks"}` (`parseGuidanceReply` still
+  reads a bare array of marks), and the title is kept as `Turn.title` / `ExpansionNode.title`
   (`setGuidanceInTurns`, once per answer, with or without marks; cleared with a regenerated
-  expansion's answer; plain text through `soundSummary`). It is a canvas card's face when zoomed out
-  (`ui/canvas/far-face.ts`, see `packages/ui/AGENTS.md`). An answer the pass did not sum up gets a
-  summary on its own (`chat-summary` → `generateSummary`, only the answer and
-  `buildSummaryInstruction`, read by `parseSummaryReply`): on the canvas when the pass brings none
-  (marks switched off, #156, or a failed pass), and for cards answered before summaries the first
-  time the canvas is zoomed out over them (#157, `cardsToSummarize` → `summarizeCards`). Each
-  answer is asked once a session; the chat asks for none.
+  expansion's answer; plain text through `soundTitle`). It replaced T80's 40–80-word `summary`,
+  which the essay discards: a stored one is no longer read and drops on the next save (`withTitle`).
+  A canvas card's title bar shows the title instead of the question, which then opens the body
+  (`.canvas-card-question`), and so does its face when zoomed out (`ui/canvas/far-face.ts`, see
+  `packages/ui/AGENTS.md`). An answer the pass did not name gets a title on its own
+  (`chat-answer-title` → `generateAnswerTitle`, only the answer and `buildTitleInstruction`, read by
+  `parseTitleReply`): on the canvas when the pass brings none (marks switched off, #156, or a
+  failed pass), and for cards answered before titles the first time the canvas is zoomed out over
+  them (#157, `cardsToTitle` → `titleCards`). Each answer is asked once a session; the chat asks
+  for none (its pass still keeps a title, which no chat view shows).
 - **Belief notes let a Delta mark push against what this user said (#129, an experiment).**
   `settings.json → beliefNotes` (default off, Settings → General → Belief notes) does three things,
   and off, none of them: the curator works a fifth step, Positions (`buildKbMemorySystemPrompt(true)`),

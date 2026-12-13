@@ -1,7 +1,7 @@
 /**
  * A card's face far out (T80, *Critique on Sensecape*): zooming out, the answer fades into a
- * face that covers the card, the answer's 40–80-word summary when the guidance pass gave one,
- * else its question. The fade runs over a band of zooms centred on `FAR_ZOOM` instead of
+ * face that covers the card, the answer's title when it has one (T83, which replaced T80's
+ * summary), else its question. The fade runs over a band of zooms centred on `FAR_ZOOM` instead of
  * switching there ("now it is very raw and rigid").
  */
 import type { CanvasCard, CanvasViewport } from '@delta/core/canvas'
@@ -31,43 +31,43 @@ export function paintFarFade(surface: HTMLElement, fade: number): void {
   else surface.setAttribute('data-lod', fade >= 1 ? 'far' : 'fade')
 }
 
-/** Summary text sizes, in plane pixels: small enough for a narrow card, never a headline. */
-export const SUMMARY_FONT = { min: 10, max: 32 } as const
-/** Line height and padding of the face, in ems (`.canvas-card-lod.is-summary`). */
-const SUMMARY_LINE = 1.3
-const SUMMARY_PAD = 0.6
+/** Title text sizes, in plane pixels: small enough for a narrow card, at most a headline. */
+export const TITLE_FONT = { min: 10, max: 32 } as const
+/** Line height and padding of the face, in ems (`.canvas-card-lod.is-title`). */
+const TITLE_LINE = 1.3
+const TITLE_PAD = 0.6
 /** An average character's width in ems, and the share of each line words fill when wrapping. */
 const CHAR_WIDTH = 0.5
 const LINE_FILL = 0.8
 
 /**
- * The font size, in plane pixels, at which `summary` about fills a `w` × `h` card, so the whole
- * summary shows ("fit the text to the card") rather than the six lines a question gets. CSS
+ * The font size, in plane pixels, at which `title` about fills a `w` × `h` card, so the whole
+ * title shows ("fit the text to the card") rather than the six lines a question gets. CSS
  * keeps it legible on screen, clamping the lines that then fit.
  */
-export function summaryFontSize(w: number, h: number, summary: string): number {
-  const chars = Math.max(1, summary.length)
-  let size: number = SUMMARY_FONT.max
+export function titleFontSize(w: number, h: number, title: string): number {
+  const chars = Math.max(1, title.length)
+  let size: number = TITLE_FONT.max
   // The padding is in ems, so the room depends on the size: a few rounds settle it.
   for (let round = 0; round < 4; round++) {
-    const width = Math.max(1, w - 2 * SUMMARY_PAD * size)
-    const height = Math.max(1, h - 2 * SUMMARY_PAD * size)
-    size = Math.sqrt((width * height * LINE_FILL) / (chars * CHAR_WIDTH * SUMMARY_LINE))
-    size = Math.min(SUMMARY_FONT.max, Math.max(SUMMARY_FONT.min, size))
+    const width = Math.max(1, w - 2 * TITLE_PAD * size)
+    const height = Math.max(1, h - 2 * TITLE_PAD * size)
+    size = Math.sqrt((width * height * LINE_FILL) / (chars * CHAR_WIDTH * TITLE_LINE))
+    size = Math.min(TITLE_FONT.max, Math.max(TITLE_FONT.min, size))
   }
   return Math.floor(size * 10) / 10
 }
 
 /**
- * The cards to sum up now (#157): with faces showing (`farFade` above 0), every open message or
- * expansion card on screen whose finished answer has no summary yet. Off screen, collapsed,
+ * The cards to name now (#157): with faces showing (`farFade` above 0), every open message or
+ * expansion card on screen whose finished answer has no title yet. Off screen, collapsed,
  * streaming, failed or blank cards wait; so does everything while the canvas is zoomed in.
  */
-export function cardsToSummarize(
+export function cardsToTitle(
   cards: readonly CanvasCard[],
   viewport: CanvasViewport,
   screen: { width: number; height: number },
-  content: (card: CanvasCard) => Pick<CanvasCardContent, 'answer' | 'status' | 'summary'>
+  content: (card: CanvasCard) => Pick<CanvasCardContent, 'answer' | 'status' | 'title'>
 ): string[] {
   if (farFade(viewport.zoom) <= 0 || screen.width <= 0 || screen.height <= 0) return []
   const left = -viewport.x / viewport.zoom
@@ -81,7 +81,7 @@ export function cardsToSummarize(
       const { x, y, w, h } = card.rect
       if (x >= right || x + w <= left || y >= bottom || y + h <= top) return false
       const face = content(card)
-      return face.status === 'done' && !face.summary && face.answer.trim() !== ''
+      return face.status === 'done' && !face.title && face.answer.trim() !== ''
     })
     .map((card) => card.id)
 }

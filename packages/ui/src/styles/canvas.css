@@ -390,6 +390,16 @@
   user-select: text;
 }
 
+/* A titled card's question (T83): the title bar names the answer, so what was asked opens it. */
+.canvas-card-question {
+  margin: 0 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+  color: var(--text-2);
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
 .canvas-card-body .message-content {
   padding: 0;
   font-size: 14px;
@@ -517,7 +527,7 @@
   display: none;
 }
 
-/* ---- Far out, a card is its face: its summary fitted to it, or its title at a size that can
+/* ---- Far out, a card is its face: its title fitted to it, or its title at a size that can
    still be read. Zooming out across a band of zooms (`data-lod`, frame by frame, `--canvas-far`
    from 0 to 1) the answer fades out over the first half and the face in over the second, so
    the two never show through each other; the answer hides once the face is whole. ---- */
@@ -554,10 +564,10 @@
   pointer-events: auto;
 }
 
-/* The summary fills the card at the size that fits it (`--face-fit`), never below 9px on the
+/* The title fills the card at the size that fits it (`--face-fit`), never below 9px on the
    screen; it shows the whole lines that then fit in the card's height (`--face-h`), and the
    bottom padding takes the rest, so no cut-off line shows under the last. */
-.canvas-surface[data-lod] .canvas-card-lod.is-summary {
+.canvas-surface[data-lod] .canvas-card-lod.is-title {
   --face-size: max(var(--face-fit), calc(9px / var(--canvas-zoom)));
   --face-lines: max(
     1,

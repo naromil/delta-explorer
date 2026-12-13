@@ -108,7 +108,7 @@ const api = {
       images?: Array<{ mediaType: string; data: string }>
     }>
   ): Promise<{
-    summary?: string
+    title?: string
     proposals: Array<{
       quote: string
       kind: 'gray-area' | 'conflict'
@@ -116,7 +116,8 @@ const api = {
       belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
     }>
   }> => ipcRenderer.invoke('chat-guidance', messages),
-  chatSummary: (answer: string): Promise<string> => ipcRenderer.invoke('chat-summary', answer),
+  chatAnswerTitle: (answer: string): Promise<string> =>
+    ipcRenderer.invoke('chat-answer-title', answer),
   beliefFeedback: (payload: {
     ref: string
     outcome: 'expanded' | 'silenced'

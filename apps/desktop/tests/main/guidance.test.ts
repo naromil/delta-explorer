@@ -21,7 +21,7 @@ vi.mock('../../src/main/memory/store', () => ({
   readAutoLoadedMemories: () => [{ path: 'index-learning.md', content: 'Knows enzymes well.' }]
 }))
 
-import { generateGuidance, generateSummary } from '../../src/main/guidance'
+import { generateGuidance, generateAnswerTitle } from '../../src/main/guidance'
 
 async function* streamOf(...chunks: string[]): AsyncGenerator<string> {
   for (const chunk of chunks) yield chunk
@@ -46,15 +46,15 @@ describe('generateGuidance', () => {
     vi.restoreAllMocks()
   })
 
-  it('asks the assistant after its answer, with the notes, and reads the summary and proposals', async () => {
+  it('asks the assistant after its answer, with the notes, and reads the title and proposals', async () => {
     callProviderStream.mockReturnValue(
       streamOf(
-        '{"summary": "Enzymes change shape to fit.", "marks": [{"quote": "a lock and its key", ',
+        '{"title": "Enzymes change shape to fit.", "marks": [{"quote": "a lock and its key", ',
         '"kind": "conflict", "question": "Rigid?"}]}'
       )
     )
     await expect(generateGuidance(conversation)).resolves.toEqual({
-      summary: 'Enzymes change shape to fit.',
+      title: 'Enzymes change shape to fit.',
       proposals: [{ quote: 'a lock and its key', kind: 'conflict', question: 'Rigid?' }]
     })
     const [messages, role, signal] = callProviderStream.mock.calls[0]
@@ -148,7 +148,7 @@ describe('generateGuidance', () => {
   })
 })
 
-describe('generateSummary (#156, #157)', () => {
+describe('generateAnswerTitle (#156, #157)', () => {
   beforeEach(() => {
     callProviderStream.mockReset()
     settings.guidanceMarks = false
@@ -162,7 +162,7 @@ describe('generateSummary (#156, #157)', () => {
 
   it('sends only the answer to the assistant, whatever the marks setting, and reads the text', async () => {
     callProviderStream.mockReturnValue(streamOf('Enzymes change ', 'shape to fit.'))
-    await expect(generateSummary('They fit like a lock and its key.')).resolves.toBe(
+    await expect(generateAnswerTitle('They fit like a lock and its key.')).resolves.toBe(
       'Enzymes change shape to fit.'
     )
     const [messages, role, signal] = callProviderStream.mock.calls[0]
@@ -175,13 +175,13 @@ describe('generateSummary (#156, #157)', () => {
   })
 
   it('asks nothing for a blank or non-text answer, and is empty when the model fails', async () => {
-    await expect(generateSummary('  ')).resolves.toBe('')
-    await expect(generateSummary(42)).resolves.toBe('')
+    await expect(generateAnswerTitle('  ')).resolves.toBe('')
+    await expect(generateAnswerTitle(42)).resolves.toBe('')
     expect(callProviderStream).not.toHaveBeenCalled()
     callProviderStream.mockImplementation(async function* () {
       yield 'Enzy'
       throw new Error('connection reset')
     })
-    await expect(generateSummary('An answer.')).resolves.toBe('')
+    await expect(generateAnswerTitle('An answer.')).resolves.toBe('')
   })
 })

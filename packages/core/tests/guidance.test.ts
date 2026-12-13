@@ -5,14 +5,14 @@ import {
   locateQuote,
   openGuidanceMarks,
   parseGuidanceReply,
-  parseSummaryReply,
+  parseTitleReply,
   placeGuidanceMarks,
   quoteWordCount,
   setGuidanceInTurns,
   setGuidanceStatusInTurns,
   soundGuidanceMarks,
   soundTurnMarks,
-  SUMMARY_LIMIT
+  TITLE_LIMIT
 } from '../src/guidance'
 import type { ExpansionNode, GuidanceMark, RichTextTurn } from '../src/rich-text'
 import { restartExpansion } from '../src/rich-text'
@@ -20,7 +20,7 @@ import {
   GUIDANCE_QUOTE_WORDS,
   GUIDANCE_WORDS_PER_MARK,
   buildGuidanceInstruction,
-  buildSummaryInstruction,
+  buildTitleInstruction,
   guidanceMarkLimit
 } from '../src/prompts'
 
@@ -247,49 +247,49 @@ describe('mark actions', () => {
   it('go with an expansion answer that is regenerated', () => {
     const marked = setGuidanceInTurns(turns, { turnId: 1, expansionId: 5 }, [mark(3, 12)], 'Old.')
     expect(restartExpansion(marked, 5)[0].expansions[0].marks).toBeUndefined()
-    expect(restartExpansion(marked, 5)[0].expansions[0].summary).toBeUndefined()
+    expect(restartExpansion(marked, 5)[0].expansions[0].title).toBeUndefined()
   })
 })
 
-describe('the answer summary (T80)', () => {
+describe('the answer title (T83)', () => {
   const turns: RichTextTurn[] = [
     { id: 1, content: answer, expansions: [node(5, 0, 7, 'An expansion answer here.')] }
   ]
 
   it('is read with the marks from the object reply, fenced or not', () => {
     const reply =
-      'Here:\n```json\n{"summary": "  Enzymes  bend\\nto fit. ", "marks": [{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?"}]}\n```'
+      'Here:\n```json\n{"title": "  Enzymes  bend\\nto fit. ", "marks": [{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?"}]}\n```'
     expect(parseGuidanceReply(reply)).toEqual({
-      summary: 'Enzymes bend to fit.',
+      title: 'Enzymes bend to fit.',
       proposals: [{ quote: 'a lock and its key', kind: 'conflict', question: 'Rigid?' }]
     })
   })
 
   it('may come without marks, and a reply with neither is nothing', () => {
-    expect(parseGuidanceReply('{"summary": "It says this.", "marks": []}')).toEqual({
-      summary: 'It says this.',
+    expect(parseGuidanceReply('{"title": "It says this.", "marks": []}')).toEqual({
+      title: 'It says this.',
       proposals: []
     })
-    expect(parseGuidanceReply('{"summary": 3, "marks": "no"}')).toEqual({ proposals: [] })
-    expect(parseGuidanceReply('{"summary": "cut')).toEqual({ proposals: [] })
+    expect(parseGuidanceReply('{"title": 3, "marks": "no"}')).toEqual({ proposals: [] })
+    expect(parseGuidanceReply('{"title": "cut')).toEqual({ proposals: [] })
   })
 
   it('is cut to its limit, not dropped', () => {
     const long = 'word '.repeat(400)
-    const { summary } = parseGuidanceReply(JSON.stringify({ summary: long, marks: [] }))
-    expect(summary).toHaveLength(SUMMARY_LIMIT)
+    const { title } = parseGuidanceReply(JSON.stringify({ title: long, marks: [] }))
+    expect(title).toHaveLength(TITLE_LIMIT)
   })
 
   it('is set once per answer with or without marks, on a turn or inside an expansion', () => {
     const once = setGuidanceInTurns(turns, { turnId: 1 }, [], 'First.')
-    expect(once[0].summary).toBe('First.')
+    expect(once[0].title).toBe('First.')
     expect('marks' in once[0]).toBe(false)
     const again = setGuidanceInTurns(once, { turnId: 1 }, [mark(8, 13)], 'Second.')
-    expect(again[0].summary).toBe('First.')
+    expect(again[0].title).toBe('First.')
     expect(again[0].marks).toEqual([mark(8, 13)])
     const nested = setGuidanceInTurns(turns, { turnId: 1, expansionId: 5 }, [], 'Nested.')
-    expect(nested[0].expansions[0].summary).toBe('Nested.')
-    expect('summary' in nested[0]).toBe(false)
+    expect(nested[0].expansions[0].title).toBe('Nested.')
+    expect('title' in nested[0]).toBe(false)
   })
 
   it('is made sound at load: text only, and only on an answer that has text', () => {
@@ -297,66 +297,75 @@ describe('the answer summary (T80)', () => {
       {
         id: 1,
         content: 'An answer.',
-        summary: '  It  says so. ',
+        title: '  It  says so. ',
         expansions: [
-          { ...node(2, 0, 2, 'Nested.'), summary: 42 as never },
-          { ...node(3, 3, 5, ''), summary: 'Of nothing.' }
+          { ...node(2, 0, 2, 'Nested.'), title: 42 as never },
+          { ...node(3, 3, 5, ''), title: 'Of nothing.' }
         ]
       },
-      { id: 2, content: '', summary: 'Stale.', expansions: [] }
+      { id: 2, content: '', title: 'Stale.', expansions: [] }
     ] as RichTextTurn[]
     const [first, second] = soundTurnMarks(stored)
-    expect(first.summary).toBe('It says so.')
-    expect('summary' in first.expansions[0]).toBe(false)
-    expect('summary' in first.expansions[1]).toBe(false)
-    expect('summary' in second).toBe(false)
+    expect(first.title).toBe('It says so.')
+    expect('title' in first.expansions[0]).toBe(false)
+    expect('title' in first.expansions[1]).toBe(false)
+    expect('title' in second).toBe(false)
   })
 
-  it('is asked for in the reply, at 40 to 80 words, with and without beliefs', () => {
+  it('drops the summary the pass gave before titles (T80), which is no longer read', () => {
+    const stored = [
+      { id: 1, content: 'An answer.', summary: 'Forty words.', expansions: [] }
+    ] as unknown as RichTextTurn[]
+    const [turn] = soundTurnMarks(stored)
+    expect('summary' in turn).toBe(false)
+    expect(parseGuidanceReply('{"summary": "Old form.", "marks": []}')).toEqual({ proposals: [] })
+  })
+
+  it('is asked for in the reply, at most ten words, with and without beliefs', () => {
     for (const instruction of [
       buildGuidanceInstruction(2, []),
       buildGuidanceInstruction(2, [], 'beliefs here')
     ]) {
-      expect(instruction).toContain('in 40 to 80 words')
-      expect(instruction).toContain('{"summary": "the summary", "marks": [')
+      expect(instruction).toContain('a title in at most 10 words')
+      expect(instruction).toContain('{"title": "the title", "marks": [')
     }
     expect(buildGuidanceInstruction(2, [], 'beliefs here')).toContain('"belief": "a belief id')
     expect(buildGuidanceInstruction(2, [])).not.toContain('"belief"')
   })
 })
 
-describe('the summary on its own (#156, #157)', () => {
-  it('asks for the same 40 to 80 words, about the answer it carries', () => {
-    const instruction = buildSummaryInstruction('Enzymes fit like a key.')
-    expect(instruction).toContain('in 40 to 80 words, fewer when the answer itself is short')
+describe('the title on its own (#156, #157)', () => {
+  it('asks for the same ten words, about the answer it carries', () => {
+    const instruction = buildTitleInstruction('Enzymes fit like a key.')
+    expect(instruction).toContain('a title in at most 10 words: what the answer says')
     expect(instruction).toContain('<answer>\nEnzymes fit like a key.\n</answer>')
-    expect(instruction).toContain('Reply with only the summary')
+    expect(instruction).toContain('Reply with only the title')
   })
 
   it('reads plain text, a fenced or quoted reply, and the object form', () => {
-    expect(parseSummaryReply('  Enzymes change\nshape to fit.  ')).toBe(
+    expect(parseTitleReply('  Enzymes change\nshape to fit.  ')).toBe(
       'Enzymes change shape to fit.'
     )
-    expect(parseSummaryReply('```\nEnzymes fit.\n```')).toBe('Enzymes fit.')
-    expect(parseSummaryReply('"Enzymes fit."')).toBe('Enzymes fit.')
-    expect(parseSummaryReply('```json\n{"summary": "Enzymes fit."}\n```')).toBe('Enzymes fit.')
-    expect(parseSummaryReply('{"summary": 3}')).toBe('')
-    expect(parseSummaryReply('{broken')).toBe('')
-    expect(parseSummaryReply('')).toBe('')
-    expect(parseSummaryReply('x'.repeat(SUMMARY_LIMIT + 50))).toHaveLength(SUMMARY_LIMIT)
+    expect(parseTitleReply('```\nEnzymes fit.\n```')).toBe('Enzymes fit.')
+    expect(parseTitleReply('"Enzymes fit."')).toBe('Enzymes fit.')
+    expect(parseTitleReply('```json\n{"title": "Enzymes fit."}\n```')).toBe('Enzymes fit.')
+    expect(parseTitleReply('{"title": 3}')).toBe('')
+    expect(parseTitleReply('{broken')).toBe('')
+    expect(parseTitleReply('')).toBe('')
+    expect(parseTitleReply('x'.repeat(TITLE_LIMIT + 50))).toHaveLength(TITLE_LIMIT)
   })
 
-  it('sets only the summary, keeping marks already there', () => {
+  it('sets only the title, keeping marks already there', () => {
     const turns: RichTextTurn[] = [
       { id: 1, content: answer, expansions: [], marks: [mark(0, 7)] },
       { id: 2, content: answer, expansions: [] }
     ]
     const [kept] = setGuidanceInTurns(turns, { turnId: 1 }, [], 'Sums it.')
     expect(kept.marks).toEqual([mark(0, 7)])
-    expect(kept.summary).toBe('Sums it.')
+    expect(kept.title).toBe('Sums it.')
     const [, bare] = setGuidanceInTurns(turns, { turnId: 2 }, [], 'Sums it.')
     expect('marks' in bare).toBe(false)
-    expect(bare.summary).toBe('Sums it.')
+    expect(bare.title).toBe('Sums it.')
   })
 })
 

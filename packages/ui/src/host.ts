@@ -78,17 +78,17 @@ export interface UiHost {
   imageSupport: (role: 'chat' | 'lookup') => Promise<ImageSupport>
   /**
    * Passages of the answer that ends `messages` worth exploring (gray areas and conflicts), and
-   * its 40–80-word summary (T80); no proposals and no summary when guidance is off or failed. A
-   * host without it shows no guidance marks, and its cards show their question far out.
+   * its title in about ten words (T83); no proposals and no title when guidance is off or
+   * failed. A host without it shows no guidance marks, and its cards show their question.
    */
   guidance?: (messages: ProviderMessage[]) => Promise<GuidanceResult>
   /**
-   * A 40–80-word summary of `answer` alone, '' on failure: for a card whose guidance pass gave
-   * none (marks switched off, #156) and for cards answered before summaries, the first time the
-   * canvas is zoomed out over them (#157). A host without it leaves those cards showing their
-   * question far out.
+   * A title of about ten words for `answer` alone, '' on failure: for a card whose guidance pass
+   * gave none (marks switched off, #156) and for cards answered before titles, the first time
+   * the canvas is zoomed out over them (#157). A host without it leaves those cards showing
+   * their question.
    */
-  summarize?: (answer: string) => Promise<string>
+  titleAnswer?: (answer: string) => Promise<string>
   /**
    * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to
    * that belief note. A host without it keeps no belief notes.

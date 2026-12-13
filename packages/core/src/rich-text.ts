@@ -36,8 +36,8 @@ export interface ExpansionNode {
   highlights?: TextHighlight[]
   /** Guidance on passages of `answer` (see `guidance.ts`). */
   marks?: GuidanceMark[]
-  /** What `answer` says in 40–80 words, from the guidance pass: a card's face far out (T80). */
-  summary?: string
+  /** The answer's title in about ten words, from the guidance pass: its card's title bar (T83). */
+  title?: string
 }
 
 /** A gray area is where the material stops; a conflict is where it pushes against the reader. */
@@ -125,8 +125,8 @@ export interface RichTextTurn {
   highlights?: TextHighlight[]
   /** Guidance on passages of `content` (see `guidance.ts`). */
   marks?: GuidanceMark[]
-  /** What `content` says in 40–80 words, from the guidance pass: a card's face far out (T80). */
-  summary?: string
+  /** The answer's title in about ten words, from the guidance pass: its card's title bar (T83). */
+  title?: string
 }
 
 export interface ExpansionLocation {
@@ -442,8 +442,8 @@ export function restartExpansion<T extends RichTextTurn>(turns: T[], id: number)
     // Their offsets point into the old answer too.
     highlights: undefined,
     marks: undefined,
-    // It says what the old answer said.
-    summary: undefined
+    // It names the old answer.
+    title: undefined
   })
 }
 

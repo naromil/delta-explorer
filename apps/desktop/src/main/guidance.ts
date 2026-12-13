@@ -1,10 +1,10 @@
 import type { ProviderMessage } from '@delta/core/messages'
 import type { RoleId } from '../shared/models'
 import type { GuidanceResult } from '@delta/core/guidance'
-import { parseGuidanceReply, parseSummaryReply } from '@delta/core/guidance'
+import { parseGuidanceReply, parseTitleReply } from '@delta/core/guidance'
 import {
   buildGuidanceInstruction,
-  buildSummaryInstruction,
+  buildTitleInstruction,
   guidanceMarkLimit
 } from '@delta/core/prompts'
 import { resolveProposalBeliefs } from '@delta/core/beliefs'
@@ -34,9 +34,9 @@ const NONE: GuidanceResult = { proposals: [] }
 /**
  * The guidance pass after an answer: `raw` is the conversation ending with that answer, as a
  * follow-up would send it. The assistant's model, without tools, names a few passages worth
- * exploring and sums the answer up (T80); the user's auto-loaded notes let it skip what they
+ * exploring and gives the answer a title (T83); the user's auto-loaded notes let it skip what they
  * know. Never throws: guidance is optional, so a failure, a timeout or the setting being off is
- * simply no marks and no summary.
+ * simply no marks and no title.
  */
 export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
   const settings = loadAppSettings()
@@ -65,9 +65,9 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
     )) {
       reply += chunk
     }
-    const { summary, proposals } = parseGuidanceReply(reply)
+    const { title, proposals } = parseGuidanceReply(reply)
     return {
-      ...(summary ? { summary } : {}),
+      ...(title ? { title } : {}),
       proposals: resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
     }
   } catch (err) {
@@ -76,18 +76,18 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
   }
 }
 
-/** The longest answer sent whole to the summary-only call; a longer one is cut there. */
-const SUMMARY_ANSWER_CHARS = 24_000
+/** The longest answer sent whole to the title-only call; a longer one is cut there. */
+const TITLE_ANSWER_CHARS = 24_000
 
 /**
- * A summary on its own (#156, #157), for an answer the guidance pass did not sum up: marks are
- * switched off, or the card was answered before summaries. Only the answer goes to the
+ * A title on its own (#156, #157), for an answer the guidance pass did not name: marks are
+ * switched off, or the card was answered before titles. Only the answer goes to the
  * assistant's model, so the call is short. Never throws: '' on any failure.
  */
-export async function generateSummary(answer: unknown): Promise<string> {
+export async function generateAnswerTitle(answer: unknown): Promise<string> {
   if (typeof answer !== 'string' || answer.trim() === '') return ''
   const request: ProviderMessage[] = [
-    { role: 'user', content: buildSummaryInstruction(answer.slice(0, SUMMARY_ANSWER_CHARS)) }
+    { role: 'user', content: buildTitleInstruction(answer.slice(0, TITLE_ANSWER_CHARS)) }
   ]
   try {
     let reply = ''
@@ -99,9 +99,9 @@ export async function generateSummary(answer: unknown): Promise<string> {
     )) {
       reply += chunk
     }
-    return parseSummaryReply(reply)
+    return parseTitleReply(reply)
   } catch (err) {
-    console.warn('Could not sum up the answer:', err)
+    console.warn('Could not title the answer:', err)
     return ''
   }
 }

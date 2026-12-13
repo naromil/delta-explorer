@@ -63,7 +63,7 @@ import {
 import type { MaterialRef } from '@delta/core/materials'
 import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
-import { guidanceAnchor, guidanceTarget, summaryOf } from '../lib/guidance'
+import { guidanceAnchor, guidanceTarget, titleOf } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import { useUiHost } from '../host'
@@ -554,64 +554,78 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     []
   )
 
-  /** Answers already sent to `host.summarize` this session, by scope and text: asked once. */
-  const summaryAskedRef = useRef(new Set<string>())
+  /** Answers already sent to `host.titleAnswer` this session, by scope and text: asked once. */
+  const titleAskedRef = useRef(new Set<string>())
   /**
-   * Answers whose guidance pass is still out, by scope: that pass brings their summary, and asks
+   * Answers whose guidance pass is still out, by scope: that pass brings their title, and asks
    * for one on its own only if it brings none, so zooming out meanwhile does not pay twice.
    */
   const guidancePendingRef = useRef(new Set<string>())
 
   /**
-   * Sums up the answer in `scope` on its own (#156, #157), when it has text and no summary yet.
-   * Each answer is asked once a session, so a failure is not retried on every zoom; the summary
+   * Fits the card that shows the answer in `scope` again: a title moves its question into the
+   * body (T83), so the body gains a line after the answer was fitted.
+   */
+  const refitScope = useCallback((scope: GuidanceScope): void => {
+    const card = docRef.current.layout.cards.find((item) =>
+      scope.expansionId === undefined
+        ? item.kind === 'message' && item.turnId === scope.turnId
+        : item.kind === 'expansion' && item.expansionId === scope.expansionId
+    )
+    if (card) setFitCardIds((prev) => new Set(prev).add(card.id))
+  }, [])
+
+  /**
+   * Names the answer in `scope` on its own (#156, #157), when it has text and no title yet.
+   * Each answer is asked once a session, so a failure is not retried on every zoom; the title
    * is kept only if the answer is still the same text.
    */
-  const askSummary = useCallback(
+  const askTitle = useCallback(
     (scope: GuidanceScope): void => {
-      const summarize = host.summarize
-      if (!summarize || asksElsewhere()) return
+      const titleAnswer = host.titleAnswer
+      if (!titleAnswer || asksElsewhere()) return
       if (guidancePendingRef.current.has(scopeKey(scope))) return
       const target = guidanceTarget(docRef.current.turns, scope)
-      if (!target || target.source.trim() === '' || summaryOf(docRef.current.turns, scope)) return
+      if (!target || target.source.trim() === '' || titleOf(docRef.current.turns, scope)) return
       const { source } = target
       const key = `${scope.turnId}:${scope.expansionId ?? ''}:${source.length}:${source.slice(0, 64)}`
-      if (summaryAskedRef.current.has(key)) return
-      summaryAskedRef.current.add(key)
-      void summarize(source).then(
-        (summary) => {
-          if (!summary || guidanceTarget(docRef.current.turns, scope)?.source !== source) return
+      if (titleAskedRef.current.has(key)) return
+      titleAskedRef.current.add(key)
+      void titleAnswer(source).then(
+        (answerTitle) => {
+          if (!answerTitle || guidanceTarget(docRef.current.turns, scope)?.source !== source) return
           updateDoc((prev) => ({
             ...prev,
-            turns: setGuidanceInTurns(prev.turns, scope, [], summary)
+            turns: setGuidanceInTurns(prev.turns, scope, [], answerTitle)
           }))
+          refitScope(scope)
           requestSave(false)
         },
-        (err: unknown) => console.warn('Could not sum up the answer:', err)
+        (err: unknown) => console.warn('Could not title the answer:', err)
       )
     },
-    [asksElsewhere, host, requestSave, updateDoc]
+    [asksElsewhere, host, refitScope, requestSave, updateDoc]
   )
 
-  const summarizeCards = useCallback(
+  const titleCards = useCallback(
     (cardIds: readonly string[]): void => {
       const { cards } = docRef.current.layout
       for (const id of cardIds) {
         const card = cards.find((item) => item.id === id)
-        if (card?.kind === 'message') askSummary({ turnId: card.turnId })
+        if (card?.kind === 'message') askTitle({ turnId: card.turnId })
         else if (card?.kind === 'expansion') {
-          askSummary({ turnId: card.turnId, expansionId: card.expansionId })
+          askTitle({ turnId: card.turnId, expansionId: card.expansionId })
         }
       }
     },
-    [askSummary]
+    [askTitle]
   )
 
   /**
-   * After an answer, the host's guidance pass marks a few of its passages and sums it up (T80).
-   * Both are kept only when that answer is still the same text, and never twice on one answer.
-   * When it brings no summary (marks switched off, #156, or a reply without one), the answer is
-   * summed up on its own.
+   * After an answer, the host's guidance pass marks a few of its passages and gives it a title
+   * (T83). Both are kept only when that answer is still the same text, and never twice on one
+   * answer. When it brings no title (marks switched off, #156, or a reply without one), the
+   * answer is named on its own.
    */
   const askGuidance = useCallback(
     (scope: GuidanceScope): void => {
@@ -625,11 +639,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const pending = scopeKey(scope)
       guidancePendingRef.current.add(pending)
       void guidance(messages).then(
-        ({ summary, proposals }) => {
+        ({ title: answerTitle, proposals }) => {
           guidancePendingRef.current.delete(pending)
           const current = guidanceTarget(docRef.current.turns, scope)
           if (current?.source !== source) return
-          if (!summary) askSummary(scope)
+          if (!answerTitle) askTitle(scope)
           const marks = placeGuidanceMarks(
             source,
             current.expansions,
@@ -637,21 +651,23 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
             guidanceMarkLimit(source),
             guidanceAnchor(source)
           )
-          if (marks.length === 0 && !summary) return
+          if (marks.length === 0 && !answerTitle) return
+          const titled = answerTitle && !titleOf(docRef.current.turns, scope)
           updateDoc((prev) => ({
             ...prev,
-            turns: setGuidanceInTurns(prev.turns, scope, marks, summary)
+            turns: setGuidanceInTurns(prev.turns, scope, marks, answerTitle)
           }))
+          if (titled) refitScope(scope)
           requestSave(false)
         },
         (err: unknown) => {
           guidancePendingRef.current.delete(pending)
           console.warn('Could not mark guidance:', err)
-          askSummary(scope)
+          askTitle(scope)
         }
       )
     },
-    [askSummary, asksElsewhere, guidanceMessages, host, requestSave, updateDoc]
+    [askTitle, asksElsewhere, guidanceMessages, host, refitScope, requestSave, updateDoc]
   )
   const askGuidanceRef = useRef(askGuidance)
   useEffect(() => {
@@ -1452,7 +1468,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     addLink,
     toggleHighlight,
     setGuidanceStatus,
-    summarizeCards,
+    titleCards,
     labelLink,
     reverseLink,
     setLinkContext,

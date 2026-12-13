@@ -18,7 +18,7 @@ import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
 import type { CornerName } from './board-helpers'
 import { cardKeyAction } from './card-keys'
-import { summaryFontSize } from './far-face'
+import { titleFontSize } from './far-face'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
@@ -59,8 +59,11 @@ interface CanvasCardViewProps extends CanvasCardActions {
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
   marks?: GuidanceMark[]
-  /** What the answer says in 40–80 words: the card's face far out instead of `caption` (T80). */
-  summary?: string
+  /**
+   * The answer's title in about ten words (T83): the title bar and the face far out show it
+   * instead of the question, which moves to the top of the body.
+   */
+  title?: string
   status: CanvasCardStatus
   /** Why the card has no answer, when `status` is `failed`. */
   failure?: string
@@ -175,7 +178,7 @@ function CardQuestionEditor({
 
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
-  const { marks, summary, onGuidance } = props
+  const { marks, title, onGuidance } = props
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
@@ -303,12 +306,14 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const pageUrl = card.kind === 'page' ? safeHref(card.url) : undefined
   const copyLabel = answered ? 'Copy answer' : 'Copy the page text'
   const label = question ? `${caption}: ${question}` : caption
-  // Far out a finished card shows what its answer says, sized to fill the card (T80); one
-  // collapsed to its title, or without a summary yet, shows its question as before.
-  const face = summary && status === 'done' && !collapsed ? summary : undefined
+  // A titled answer names itself in the title bar; the question is then the body's first line.
+  const heading = title || label
+  // Far out a finished titled card shows its title sized to fill the card; one collapsed to its
+  // title bar, or without a title yet, shows its heading at the size a question gets.
+  const face = title && status === 'done' && !collapsed ? title : undefined
   const faceStyle = face
     ? ({
-        '--face-fit': `${summaryFontSize(rect.w, rect.h, face)}px`,
+        '--face-fit': `${titleFontSize(rect.w, rect.h, face)}px`,
         '--face-h': `${rect.h}px`
       } as React.CSSProperties)
     : undefined
@@ -320,7 +325,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       data-canvas-card={card.id}
       data-color={card.color}
       tabIndex={0}
-      aria-label={`${CARD_KIND_LABEL[card.kind]}: ${label.slice(0, 120)}`}
+      aria-label={`${CARD_KIND_LABEL[card.kind]}: ${heading.slice(0, 120)}`}
       aria-busy={status === 'streaming'}
       style={
         {
@@ -362,7 +367,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             {card.kind !== 'message' ? (
               <span className="canvas-card-kind">{CARD_KIND_LABEL[card.kind]}</span>
             ) : null}
-            <span title={question ?? caption}>{label}</span>
+            <span title={label}>{heading}</span>
           </div>
           <div className="canvas-card-actions">
             {card.kind === 'message' && card.parentId !== undefined ? (
@@ -516,6 +521,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             />
           ) : (
             <div className="message-content">
+              {title && label ? <p className="canvas-card-question">{label}</p> : null}
               {waiting ? (
                 activity ? (
                   <>
@@ -556,12 +562,12 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           />
         )}
         <div
-          className={face ? 'canvas-card-lod is-summary' : 'canvas-card-lod'}
+          className={face ? 'canvas-card-lod is-title' : 'canvas-card-lod'}
           style={faceStyle}
           onPointerDown={(e) => onDragStart(e, card.id)}
           onContextMenu={(e) => onCardMenu(e, card.id)}
         >
-          {face ?? label}
+          {face ?? heading}
         </div>
       </div>
       {canContinue && handleRight ? (

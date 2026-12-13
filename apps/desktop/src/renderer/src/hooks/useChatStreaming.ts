@@ -653,8 +653,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   )
 
   /**
-   * After an answer, the guidance pass marks a few of its passages and sums it up (T80; the
-   * summary is kept with the answer). The look-up popup is left out; the reply is placed only
+   * After an answer, the guidance pass marks a few of its passages and gives it a title (T83; the
+   * title is kept with the answer, though only canvas cards show one). The look-up popup is left out; the reply is placed only
    * if that answer is still the same text.
    */
   useEffect(() => {
@@ -667,8 +667,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       if (!request) continue
       const { source, messages } = request
       void window.api.chatGuidance(messages).then(
-        ({ summary, proposals }) => {
-          if (proposals.length === 0 && !summary) return
+        ({ title, proposals }) => {
+          if (proposals.length === 0 && !title) return
           setState((prev) => {
             const target = guidanceTarget(prev.turns, scope)
             if (target?.source !== source) return prev
@@ -679,8 +679,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
               guidanceMarkLimit(source),
               guidanceAnchor(source)
             )
-            if (marks.length === 0 && !summary) return prev
-            return { ...prev, turns: setGuidanceInTurns(prev.turns, scope, marks, summary) }
+            if (marks.length === 0 && !title) return prev
+            return { ...prev, turns: setGuidanceInTurns(prev.turns, scope, marks, title) }
           })
           requestSave(false)
         },
