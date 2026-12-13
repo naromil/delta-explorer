@@ -41,6 +41,8 @@ export interface ExpansionNode {
   marks?: GuidanceMark[]
   /** The answer's title in about ten words, from the guidance pass: its card's title bar (T83). */
   title?: string
+  /** Passages of `answer` the user had rewritten (T90), for the curator. */
+  transforms?: TransformNote[]
 }
 
 /** A gray area is where the material stops; a conflict is where it pushes against the reader. */
@@ -82,6 +84,16 @@ export interface GuidanceMark {
   size?: GuidanceSize
   /** A conflict that pushes against something the user said (belief notes switched on). */
   belief?: GuidanceBelief
+}
+
+/**
+ * A passage of an answer the user had rewritten by Transform (T90), kept as evidence of how
+ * they like things explained: what it said (an excerpt) and the instruction, blank for the
+ * default simplify.
+ */
+export interface TransformNote {
+  passage: string
+  instruction: string
 }
 
 /**
@@ -130,6 +142,8 @@ export interface RichTextTurn {
   marks?: GuidanceMark[]
   /** The answer's title in about ten words, from the guidance pass: its card's title bar (T83). */
   title?: string
+  /** Passages of `answer` the user had rewritten (T90), for the curator. */
+  transforms?: TransformNote[]
 }
 
 export interface ExpansionLocation {
@@ -448,7 +462,8 @@ export function restartExpansion<T extends RichTextTurn>(turns: T[], id: number)
     highlights: undefined,
     marks: undefined,
     // It names the old answer.
-    title: undefined
+    title: undefined,
+    transforms: undefined
   })
 }
 

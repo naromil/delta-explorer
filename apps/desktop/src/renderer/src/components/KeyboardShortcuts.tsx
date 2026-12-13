@@ -19,6 +19,10 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
     action: 'Expand the selected text: ask about it, or Enter to define or explain'
   },
   {
+    keys: ['Ctrl/Cmd', 'T'],
+    action: 'Transform the selected text of an answer: say how to rewrite it, or Enter to simplify'
+  },
+  {
     keys: ['Ctrl/Cmd', 'Click'],
     action: 'Silence a guidance mark (a dashed outline in an answer)'
   },

@@ -304,6 +304,35 @@ export function anchoredRange(source: string, range: ExpansionRange): AnchoredRa
   return anchorIn(parseAnchorable(source), range, source)
 }
 
+/** Blocks a Transform looks inside for the blocks a selection touches; any other is taken whole. */
+const TRANSFORM_CONTAINERS = new Set(['list', 'listItem', 'blockquote', 'table'])
+
+/**
+ * The passage a Transform (T90) rewrites for a selection, which may cross blocks. Inside one
+ * block it is the range an expansion would take; across blocks it widens to the whole blocks it
+ * touches (paragraphs, list items, table rows), so the rewritten markdown never starts or ends
+ * inside a list marker, a fence or emphasis. `null` when the selection holds no text.
+ */
+export function transformRange(source: string, range: ExpansionRange): ExpansionRange | null {
+  if (range.start >= range.end) return null
+  const anchored = anchoredRange(source, range)
+  if (anchored) return { start: anchored.start, end: anchored.end }
+  let node = parseAnchorable(source)
+  for (;;) {
+    const overlapping = overlappingChildren(node, range)
+    if (overlapping.length === 0) return null
+    const first = overlapping[0]
+    if (overlapping.length === 1 && TRANSFORM_CONTAINERS.has(first.type)) {
+      node = first
+      continue
+    }
+    // Whole blocks: a paragraph that refused an anchor (escapes) is taken whole too.
+    const start = offsetAt(first.position, 'start')
+    const end = offsetAt(overlapping[overlapping.length - 1].position, 'end')
+    return start === null || end === null || start >= end ? null : { start, end }
+  }
+}
+
 /** Whether an expansion can sit on exactly this range. */
 export function isAnchoredRange(source: string, range: ExpansionRange): boolean {
   const anchored = anchoredRange(source, range)

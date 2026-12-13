@@ -12,7 +12,7 @@ import {
   useExpansionContextMenu,
   useImageAttachments
 } from '@delta/ui/conversation'
-import type { ExpandRequest, HighlightRequest } from '@delta/ui/conversation'
+import type { ExpandRequest, HighlightRequest, TransformHandler } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
 import { useMaterialsDrop } from '@delta/ui/lib/materials-drop'
@@ -61,6 +61,8 @@ interface ConversationProps {
   onUndo?: () => boolean
   onRedo?: () => boolean
   onHighlight?: HighlightRequest
+  /** Offers Transform on an answer's selection (T90); the look-up popup has none. */
+  onTransform?: TransformHandler
   onGuidance?: GuidanceHandler
   hideToolbar?: boolean
   transferKey?: number
@@ -107,6 +109,7 @@ function Conversation({
   onUndo,
   onRedo,
   onHighlight,
+  onTransform,
   onGuidance,
   hideToolbar = false,
   transferKey,
@@ -192,6 +195,7 @@ function Conversation({
     onEditExpansion,
     onDismissExpansion,
     onHighlight,
+    onTransform,
     allowImages: true
   })
 

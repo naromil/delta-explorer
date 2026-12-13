@@ -62,11 +62,14 @@ import {
   updateExpansion
 } from '@delta/core/rich-text'
 import type { MaterialRef } from '@delta/core/materials'
+import type { TransformReply } from '@delta/core/transform'
+import { transformInTurns, transformRequest } from '@delta/core/transform'
 import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
 import { guidanceAnchor, guidanceTarget, titleOf } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
+import type { TransformHandler } from '../conversation/useExpansionContextMenu'
 import { useUiHost } from '../host'
 import type { ExportResult, StreamListener } from '../host'
 import type { ActivityLabels, ToolActivity } from '../lib/tool-activity'
@@ -533,9 +536,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     [asksElsewhere, expansionMessages, requestSave, startExpand, updateDoc]
   )
 
-  /** The request that ends with the answer in `scope`, as the card asked it; null when gone. */
+  /**
+   * The request that ends with the answer in `scope`, as the card asked it; null when gone.
+   * `placed` adds where a card on each side would land, for the guidance pass.
+   */
   const guidanceMessages = useCallback(
-    (scope: GuidanceScope, source: string): ProviderMessage[] | null => {
+    (scope: GuidanceScope, source: string, placed = true): ProviderMessage[] | null => {
       const { turns, layout } = docRef.current
       const turn = turns.find((item) => item.id === scope.turnId)
       if (!turn) return null
@@ -567,14 +573,15 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         )
       }
       if (!asked) return null
+      if (!placed) return [...asked, { role: 'assistant', content: source }]
       // The guidance pass picks each mark's side; it hears how far each side would place it.
       const owner = layout.cards.find((item) =>
         scope.expansionId === undefined
           ? item.kind === 'message' && item.turnId === scope.turnId
           : item.kind === 'expansion' && item.expansionId === scope.expansionId
       )
-      const placed = owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
-      return [...placed, { role: 'assistant', content: source }]
+      const withDistances = owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
+      return [...withDistances, { role: 'assistant', content: source }]
     },
     []
   )
@@ -908,6 +915,70 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       })
     },
     [cancelRequests, updateDoc]
+  )
+
+  /**
+   * Transform (T90): the host's model rewrites the passage, and the new text goes in only if the
+   * answer is still the text it was asked on. Expansions inside the passage go with it, their
+   * cards (and what continues them) too. One undo step; content for the curator, which reads
+   * the instruction from the answer's `transforms`.
+   */
+  const transform = useCallback<TransformHandler>(
+    async (target, passage, instruction) => {
+      const request = host.transform
+      if (!request) return { ok: false, reason: 'Transform is not available here.' }
+      const scope: GuidanceScope = {
+        turnId: target.turnId,
+        ...(target.parentExpansionId !== undefined ? { expansionId: target.parentExpansionId } : {})
+      }
+      const source = guidanceTarget(docRef.current.turns, scope)?.source
+      const messages = source ? guidanceMessages(scope, source, false) : null
+      if (!source || !messages)
+        return { ok: false, reason: 'This answer cannot be transformed yet.' }
+      let reply: TransformReply
+      try {
+        reply = await request(transformRequest(messages, source, target, instruction))
+      } catch (err) {
+        reply = { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+      if (!reply.ok) return { ok: false, reason: `Could not transform it: ${reply.error}` }
+      if (guidanceTarget(docRef.current.turns, scope)?.source !== source) {
+        return { ok: false, reason: 'The answer changed while it was being transformed.' }
+      }
+      const { text } = reply
+      const applied = transformInTurns(docRef.current.turns, target, passage, text, instruction)
+      if (!applied) return { ok: false, reason: 'The passage is no longer there.' }
+      const gone = new Set(applied.record.removedNodes.flatMap((node) => expansionSubtreeIds(node)))
+      const { cards } = docRef.current.layout
+      const doomed = new Set<string>()
+      for (const card of cards) {
+        if (card.kind === 'expansion' && gone.has(card.expansionId)) {
+          for (const id of cascadeCardIds(cards, card.id)) doomed.add(id)
+        }
+      }
+      recorded('Transform', () => {
+        cancelRequests((item) => item.kind !== 'send' && gone.has(item.expansionId))
+        if (doomed.size > 0) removeCards(doomed)
+        updateDoc((prev) => ({
+          ...prev,
+          turns:
+            transformInTurns(prev.turns, target, passage, text, instruction)?.turns ?? prev.turns
+        }))
+      })
+      refitScope(scope)
+      requestSave(true)
+      return { ok: true }
+    },
+    [
+      cancelRequests,
+      guidanceMessages,
+      host,
+      recorded,
+      refitScope,
+      removeCards,
+      requestSave,
+      updateDoc
+    ]
   )
 
   const removeItems = useCallback(
@@ -1511,6 +1582,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     renameFrame,
     addLink,
     toggleHighlight,
+    transform,
     setGuidanceStatus,
     titleCards,
     labelLink,

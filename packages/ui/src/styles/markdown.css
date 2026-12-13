@@ -458,6 +458,12 @@
   -webkit-box-decoration-break: clone;
 }
 
+/* A passage waiting for its Transform (T90), painted through the CSS Custom Highlight API. */
+::highlight(delta-transform) {
+  background-color: var(--accent-soft);
+  color: var(--text-muted);
+}
+
 /* ---- Diagrams (VisualBlock): fenced flow, cycle, timeline, tree, venn, matrix, graph, chart, trace and network blocks ---- */
 
 /* Every part is a span (an expansion frame's host is one), so each sets its own display. */

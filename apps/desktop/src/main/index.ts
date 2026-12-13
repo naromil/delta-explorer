@@ -36,6 +36,7 @@ import { exportConversationToFile, renderConversationMarkdown } from './conversa
 import { loadWindowState, trackWindowState } from './window-state'
 import { generateConversationTitle } from './conversation-title'
 import { generateGuidance, generateAnswerTitle } from './guidance'
+import { generateTransform } from './transform'
 import { recordBeliefFeedback } from './beliefs'
 import type { ChatRecord, ConversationState, ConversationTarget } from '@delta/core/conversation'
 import { buildConversationTitle } from '@delta/core/conversation'
@@ -154,6 +155,7 @@ if (!hasSingleInstanceLock) {
     /* Passages of the answer that ends `messages` worth exploring; `[]` when off or failed. */
     ipcMain.handle('chat-guidance', (_event, messages: unknown) => generateGuidance(messages))
     ipcMain.handle('chat-answer-title', (_event, answer: unknown) => generateAnswerTitle(answer))
+    ipcMain.handle('chat-transform', (_event, request: unknown) => generateTransform(request))
 
     /* Expand or Silence on a Delta mark that named a belief; `false` when belief notes are off. */
     ipcMain.handle('belief-feedback', (_event, payload: unknown) => recordBeliefFeedback(payload))

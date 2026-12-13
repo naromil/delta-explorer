@@ -1,6 +1,6 @@
 interface ShortcutGroup {
   title: string
-  items: ReadonlyArray<{ keys: string[]; what: string }>
+  items: ReadonlyArray<{ keys: string[]; what: string; transform?: true }>
 }
 
 const SHORTCUTS: readonly ShortcutGroup[] = [
@@ -23,6 +23,11 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['A'], what: 'Ask about the selected cards' },
       { keys: ['N'], what: 'Ask a question in a new session' },
       { keys: ['E'], what: 'Edit the focused question and resend, or a note' },
+      {
+        keys: ['Ctrl', 'T'],
+        what: 'Transform the selected text of an answer: rewrite it in place, or Enter to simplify',
+        transform: true
+      },
       {
         keys: ['Alt', '1', '2', '3'],
         what: 'While asking: a brief, standard or detailed answer; Alt+0 lets the model choose'
@@ -89,8 +94,14 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
   }
 ]
 
-/** The canvas keyboard and mouse map, toggled with `?`. */
-function CanvasShortcuts({ onClose }: { onClose: () => void }): React.JSX.Element {
+/** The canvas keyboard and mouse map, toggled with `?`; Transform only where the host offers it. */
+function CanvasShortcuts({
+  onClose,
+  transform = false
+}: {
+  onClose: () => void
+  transform?: boolean
+}): React.JSX.Element {
   return (
     <section className="canvas-shortcuts" aria-label="Keyboard and mouse shortcuts">
       <header className="canvas-shortcuts-header">
@@ -108,16 +119,18 @@ function CanvasShortcuts({ onClose }: { onClose: () => void }): React.JSX.Elemen
         <div key={title} className="canvas-shortcut-group">
           <h3>{title}</h3>
           <dl>
-            {items.map(({ keys, what }) => (
-              <div key={what} className="canvas-shortcut">
-                <dt>
-                  {keys.map((key) => (
-                    <kbd key={key}>{key}</kbd>
-                  ))}
-                </dt>
-                <dd>{what}</dd>
-              </div>
-            ))}
+            {items
+              .filter((item) => transform || !item.transform)
+              .map(({ keys, what }) => (
+                <div key={what} className="canvas-shortcut">
+                  <dt>
+                    {keys.map((key) => (
+                      <kbd key={key}>{key}</kbd>
+                    ))}
+                  </dt>
+                  <dd>{what}</dd>
+                </div>
+              ))}
           </dl>
         </div>
       ))}

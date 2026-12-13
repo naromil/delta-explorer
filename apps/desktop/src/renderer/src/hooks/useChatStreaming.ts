@@ -13,6 +13,13 @@ import {
 import type { ImageAttachment } from '@delta/core/attachments'
 import type { ExpansionTarget, GuidanceMark, RemovedExpansion } from '@delta/core/rich-text'
 import type { GuidanceScope } from '@delta/core/guidance'
+import type { TransformRecord } from '@delta/core/transform'
+import {
+  redoTransformInTurns,
+  transformInTurns,
+  transformRequest,
+  undoTransformInTurns
+} from '@delta/core/transform'
 import {
   placeGuidanceMarks,
   setGuidanceInTurns,
@@ -42,7 +49,8 @@ import type {
   ExpandOutcome,
   GuidanceAction,
   HighlightRequest,
-  ToolActivity
+  ToolActivity,
+  TransformHandler
 } from '@delta/ui/conversation'
 import { NO_ACTIVITY_LABELS, liveActivityLabels, resolveToolActivity } from '@delta/ui/conversation'
 import { buildExpandRequest } from '@delta/core/expand-prompt'
@@ -73,8 +81,15 @@ export type GuidanceHandler = (
   action: GuidanceAction
 ) => void
 
+/** A step Ctrl+Z takes back: a removed answer, or a Transform (T90). */
+type HistoryEntry =
+  { kind: 'removed'; removed: RemovedExpansion } | { kind: 'transform'; record: TransformRecord }
+
+/** A step Ctrl+Shift+Z does again: an answer to remove again, or a Transform. */
+type RedoEntry = { kind: 'removed'; id: number } | { kind: 'transform'; record: TransformRecord }
+
 /** The answer in `scope` and the request that ends with it, as a follow-up would send it. */
-function guidanceRequest(
+function answerRequest(
   state: ConversationState,
   scope: GuidanceScope,
   role: 'chat' | 'lookup'
@@ -83,7 +98,7 @@ function guidanceRequest(
   const turn = state.turns[index]
   if (!turn || turn.role !== 'assistant' || turn.error) return null
   if (scope.expansionId === undefined) {
-    if (turn.marks !== undefined || turn.content.trim() === '') return null
+    if (turn.content.trim() === '') return null
     const upTo = { ...state, turns: state.turns.slice(0, index + 1) }
     // As it was asked: with the length chosen for it (T86), so the cached prefix matches.
     const asked = state.turns[index - 1]?.answerLength
@@ -91,8 +106,7 @@ function guidanceRequest(
   }
   const location = findExpansionInTurns(state.turns, scope.expansionId)
   const node = location?.node
-  if (!node || node.status !== 'done' || node.marks !== undefined) return null
-  if (node.answer.trim() === '') return null
+  if (!node || node.status !== 'done' || node.answer.trim() === '') return null
   const request = buildExpandRequest(
     state,
     turn,
@@ -108,6 +122,20 @@ function guidanceRequest(
     source: node.answer,
     messages: [...asked, { role: 'assistant', content: node.answer }]
   }
+}
+
+/** As `answerRequest`, for an answer the guidance pass has not marked yet. */
+function guidanceRequest(
+  state: ConversationState,
+  scope: GuidanceScope,
+  role: 'chat' | 'lookup'
+): { source: string; messages: ProviderMessage[] } | null {
+  const turn = state.turns.find((item) => item.id === scope.turnId)
+  const marked =
+    scope.expansionId === undefined
+      ? turn?.marks
+      : findExpansionInTurns(state.turns, scope.expansionId)?.node.marks
+  return marked === undefined ? answerRequest(state, scope, role) : null
 }
 
 interface UseChatStreamingOptions {
@@ -142,11 +170,16 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   retryExpansion: (expansionId: number) => void
   editExpansion: (expansionId: number, prompt: string) => void
   dismissExpansion: (expansionId: number) => void
-  /** Brings back the last removed answer; false when there is none or it no longer fits. */
+  /**
+   * Brings back the last removed answer or takes back the last Transform; false when there is
+   * none or it no longer fits.
+   */
   undo: () => boolean
-  /** Removes again what the last undo brought back. */
+  /** Does again what the last undo took back. */
   redo: () => boolean
   toggleHighlight: HighlightRequest
+  /** Rewrites a passage of an answer in place (T90). */
+  transform: TransformHandler
   guide: GuidanceHandler
   fold: (id: number) => void
   unfold: (id: number) => void
@@ -178,8 +211,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   const answeredRef = useRef<GuidanceScope[]>([])
   const [answeredTick, setAnsweredTick] = useState(0)
   /** Removed answers, as on the canvas: per open conversation and in memory only. */
-  const undoStackRef = useRef<RemovedExpansion[]>([])
-  const redoStackRef = useRef<number[]>([])
+  const undoStackRef = useRef<HistoryEntry[]>([])
+  const redoStackRef = useRef<RedoEntry[]>([])
   const stateRef = useRef<ConversationState>({
     context: options?.initial?.context ?? '',
     turns: options?.initial?.turns ?? []
@@ -609,7 +642,10 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       cancelExpansionStreams(expansionId)
       const taken = takeExpansionFromTurns(stateRef.current.turns, expansionId)
       if (!taken) return
-      undoStackRef.current = [...undoStackRef.current, taken.removed].slice(-UNDO_LIMIT)
+      undoStackRef.current = [
+        ...undoStackRef.current,
+        { kind: 'removed' as const, removed: taken.removed }
+      ].slice(-UNDO_LIMIT)
       redoStackRef.current = []
       stateRef.current = { ...stateRef.current, turns: taken.turns }
       setState((prev) => ({
@@ -621,40 +657,80 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     [cancelExpansionStreams, requestSave]
   )
 
+  /** Stops the streams writing to answers a Transform took with its passage. */
+  const cancelTransformedStreams = useCallback((record: TransformRecord): void => {
+    const ids = new Set(record.removedNodes.flatMap((node) => expansionSubtreeIds(node)))
+    if (ids.size === 0) return
+    const { book, requestIds } = discardExpandsForExpansions(requestsRef.current, ids)
+    requestsRef.current = book
+    for (const requestId of requestIds) window.api.chatCancel(requestId)
+  }, [])
+
+  /**
+   * Applies `step` now, so the next step reads its result before React renders, and again on
+   * the state React holds, which may carry chunks not rendered yet.
+   */
+  const commitTurns = useCallback(
+    (turns: Turn[], step: (prev: Turn[]) => Turn[] | null): void => {
+      stateRef.current = { ...stateRef.current, turns }
+      setState((prev) => ({ ...prev, turns: step(prev.turns) ?? prev.turns }))
+      requestSave(true)
+    },
+    [requestSave]
+  )
+
   /** An entry that no longer fits (its text was edited or regenerated) is dropped. */
   const undo = useCallback((): boolean => {
     while (undoStackRef.current.length > 0) {
-      const removed = undoStackRef.current.at(-1) as RemovedExpansion
+      const entry = undoStackRef.current.at(-1) as HistoryEntry
       undoStackRef.current = undoStackRef.current.slice(0, -1)
+      if (entry.kind === 'transform') {
+        const turns = undoTransformInTurns(stateRef.current.turns, entry.record)
+        if (!turns) continue
+        redoStackRef.current = [...redoStackRef.current, entry]
+        commitTurns(turns, (prev) => undoTransformInTurns(prev, entry.record))
+        return true
+      }
+      const { removed } = entry
       const turns = restoreExpansionInTurns(stateRef.current.turns, removed)
       if (!turns) continue
-      redoStackRef.current = [...redoStackRef.current, removed.node.id]
-      stateRef.current = { ...stateRef.current, turns }
-      setState((prev) => ({
-        ...prev,
-        turns: restoreExpansionInTurns(prev.turns, removed) ?? prev.turns
-      }))
-      requestSave(true)
+      redoStackRef.current = [...redoStackRef.current, { kind: 'removed', id: removed.node.id }]
+      commitTurns(turns, (prev) => restoreExpansionInTurns(prev, removed))
       return true
     }
     return false
-  }, [requestSave])
+  }, [commitTurns])
 
   const redo = useCallback((): boolean => {
     while (redoStackRef.current.length > 0) {
-      const id = redoStackRef.current.at(-1) as number
+      const entry = redoStackRef.current.at(-1) as RedoEntry
       redoStackRef.current = redoStackRef.current.slice(0, -1)
-      const taken = takeExpansionFromTurns(stateRef.current.turns, id)
+      if (entry.kind === 'transform') {
+        const applied = redoTransformInTurns(stateRef.current.turns, entry.record)
+        if (!applied) continue
+        cancelTransformedStreams(applied.record)
+        undoStackRef.current = [
+          ...undoStackRef.current,
+          { kind: 'transform' as const, record: applied.record }
+        ]
+        commitTurns(
+          applied.turns,
+          (prev) => redoTransformInTurns(prev, entry.record)?.turns ?? null
+        )
+        return true
+      }
+      const taken = takeExpansionFromTurns(stateRef.current.turns, entry.id)
       if (!taken) continue
-      cancelExpansionStreams(id)
-      undoStackRef.current = [...undoStackRef.current, taken.removed]
-      stateRef.current = { ...stateRef.current, turns: taken.turns }
-      setState((prev) => ({ ...prev, turns: removeExpansionInTurns(prev.turns, id) }))
-      requestSave(true)
+      cancelExpansionStreams(entry.id)
+      undoStackRef.current = [
+        ...undoStackRef.current,
+        { kind: 'removed' as const, removed: taken.removed }
+      ]
+      commitTurns(taken.turns, (prev) => removeExpansionInTurns(prev, entry.id))
       return true
     }
     return false
-  }, [cancelExpansionStreams, requestSave])
+  }, [cancelExpansionStreams, cancelTransformedStreams, commitTurns])
 
   const forgetHistory = useCallback((): void => {
     undoStackRef.current = []
@@ -671,6 +747,51 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       requestSave(true)
     },
     [requestSave]
+  )
+
+  /**
+   * Transform (T90): the assistant's model rewrites the passage, and the new text goes in only if
+   * the answer is still the text it was asked on. It is an undo step, and content for the
+   * curator, which reads the instruction from the answer's `transforms`.
+   */
+  const transform = useCallback<TransformHandler>(
+    async (target, passage, instruction) => {
+      const scope = { turnId: target.turnId, expansionId: target.parentExpansionId }
+      const request = answerRequest(stateRef.current, scope, role)
+      if (!request) return { ok: false, reason: 'This answer cannot be transformed yet.' }
+      let reply: Awaited<ReturnType<typeof window.api.chatTransform>>
+      try {
+        reply = await window.api.chatTransform(
+          transformRequest(request.messages, request.source, target, instruction)
+        )
+      } catch (err) {
+        reply = { ok: false, error: err instanceof Error ? err.message : String(err) }
+      }
+      if (!reply.ok) return { ok: false, reason: `Could not transform it: ${reply.error}` }
+      if (answerRequest(stateRef.current, scope, role)?.source !== request.source) {
+        return { ok: false, reason: 'The answer changed while it was being transformed.' }
+      }
+      const applied = transformInTurns(
+        stateRef.current.turns,
+        target,
+        passage,
+        reply.text,
+        instruction
+      )
+      if (!applied) return { ok: false, reason: 'The passage is no longer there.' }
+      cancelTransformedStreams(applied.record)
+      undoStackRef.current = [
+        ...undoStackRef.current,
+        { kind: 'transform' as const, record: applied.record }
+      ].slice(-UNDO_LIMIT)
+      redoStackRef.current = []
+      commitTurns(
+        applied.turns,
+        (prev) => transformInTurns(prev, target, passage, reply.text, instruction)?.turns ?? null
+      )
+      return { ok: true }
+    },
+    [role, cancelTransformedStreams, commitTurns]
   )
 
   /**
@@ -874,6 +995,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
     undo,
     redo,
     toggleHighlight,
+    transform,
     guide,
     fold,
     unfold,

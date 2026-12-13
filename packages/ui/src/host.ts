@@ -8,6 +8,7 @@
  */
 import { createContext, createElement, useContext } from 'react'
 import type { ReactNode } from 'react'
+import type { TransformReply, TransformRequest } from '@delta/core/transform'
 import type {
   ConversationMeta,
   ConversationRecord,
@@ -89,6 +90,11 @@ export interface UiHost {
    * their question.
    */
   titleAnswer?: (answer: string) => Promise<string>
+  /**
+   * Transform (T90): the passage of the answer ending `request.messages` rewritten by the
+   * instruction, '' when it asked for a removal. A host without it offers no Transform.
+   */
+  transform?: (request: TransformRequest) => Promise<TransformReply>
   /**
    * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to
    * that belief note. A host without it keeps no belief notes.

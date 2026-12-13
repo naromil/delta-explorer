@@ -121,6 +121,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `conversation-generate-title`             | Renderer → Main | A model-written title from the first message (`string` or `null`, never throws)                    |
 | `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: `{ title?, proposals }` (none when off or failed)   |
 | `chat-answer-title`                       | Renderer → Main | A ~10-word title of one answer on its own (#156, #157); `''` on failure                            |
+| `chat-transform`                          | Renderer → Main | Transform (T90): a passage of the answer ending `messages` rewritten (`{ok,text}`, `''` = removed) |
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }` (path from the preload's `webUtils.getPathForFile`, no copy; T77) |
@@ -159,6 +160,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `beliefs.ts`           | Belief notes (#129): `parseBeliefNote` (the format `BELIEF_NOTE_FORMAT` teaches), `matchBeliefs` by subject, `beliefExcerpts` (token budget), `resolveProposalBeliefs`, `quoteIsTheirs`, `appendBeliefFeedback`                                                                                              |
 | `guidance.ts`          | Guidance marks: `parseGuidanceReply`, `locateQuote`, `placeGuidanceMarks` (anchorable, clear of expansions), `soundTurnMarks`, `setGuidanceInTurns` (marks + title) / `setGuidanceStatusInTurns`, `guidanceOutcomes` for the curator                                                                         |
 | `words.ts`             | `readerWordCount`: words as a reader counts them, Chinese/Japanese by two characters a word (guidance quote cap, `isTermSelection`); `FULL_WIDTH_SENTENCE_END`                                                                                                                                               |
+| `transform.ts`         | Transform (T90): `transformInTurns` (splice; expansions and marks inside go, highlights are cut, what follows shifts; a `TransformRecord`), `undoTransformInTurns` / `redoTransformInTurns`, `transformLosses`, `transformRequest`, `parseTransformReply`, `soundTurnTransforms`, `transformNotesIn`         |
 | `prompts.ts`           | All LLM-facing prompt/instruction strings: system prompts, context template, lookup default, expand instructions                                                                                                                                                                                             |
 
 ##### Shared UI (`packages/ui/src/`, imported as `@delta/ui/…`)
@@ -194,6 +196,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Conversation title  | `conversation-title.ts`       | `generateConversationTitle`: names a conversation from its first message with the assistant's model, no tools, `null` on any failure                                                                                                                               |
 | Belief notes        | `beliefs.ts`                  | `beliefsForGuidance` (reads `beliefs/`, keeps quotes found in the cited conversation, budget) + `recordBeliefFeedback` (dated line on Expand/Silence); both honour `beliefNotes`                                                                                   |
 | Guidance pass       | `guidance.ts`                 | `generateGuidance`: after an answer, the assistant's model without tools proposes passages to mark; reads the auto-loaded notes, honours `guidanceMarks`, never throws                                                                                             |
+| Transform           | `transform.ts`                | `generateTransform`: the assistant's model, without tools and with the auto-loaded notes, rewrites a passage by the user's instruction; `{ ok: false, error }` on any failure                                                                                      |
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                                                   |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                                              |
 | Memory tools        | `memory/tools.ts`             | `memory_*` AI SDK tools + `memoryAgentFor(role)` (assistant vs curator prompt, catalog gate, fail-open) + `memory-updated` broadcast                                                                                                                               |
@@ -263,7 +266,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | ExpansionFrame    | `ui/conversation/ExpansionFrame.tsx`                                                                                                            | Inline expandable frames, folded pills, nested children                                                                                                                                                            |
 | ContextMenu       | `ui/conversation/ContextMenu.tsx`                                                                                                               | Right-click Expand… / Copy / Select All; also the list of answers on one range (`items`)                                                                                                                           |
 | ExpandPrompt      | `ui/conversation/ExpandPrompt.tsx`                                                                                                              | The expand field every expand goes through: a typed question, or Enter blank for the plain one                                                                                                                     |
-| Selection bar     | `ui/conversation/ExpandSelectionBar.tsx`                                                                                                        | Floats over a selection in an answer: Expand, Ask…, Highlight, Link… (canvas), intents under More                                                                                                                  |
+| Selection bar     | `ui/conversation/ExpandSelectionBar.tsx`                                                                                                        | Floats over a selection in an answer: Expand, Transform (answers only), Highlight, Link… (canvas)                                                                                                                  |
 | Find in chat      | `components/conversation/FindBar.tsx`, `find-text.ts`                                                                                           | Ctrl/Cmd+F bar; matches across text nodes (`findTextMatches`, pure) painted with the CSS Custom Highlight API                                                                                                      |
 | Memory browser    | `views/knowledge/MemoryBrowser.tsx`                                                                                                             | The notes as a tree with a rendered viewer, an editor and delete; follows `memory-updated`                                                                                                                         |
 | Search            | `components/conversation/ConversationSearch.tsx`                                                                                                | Ctrl/Cmd+K modal: search titles + messages, snippet, load/delete, errors                                                                                                                                           |
@@ -332,6 +335,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Memory updated indicator                 | `components/MemoryIndicator.tsx`, `memory/tools.ts` (`broadcastMemoryUpdated`)                                                                                                                                                     |
 | Belief notes (Delta marks on beliefs)    | `shared/beliefs.ts`, `shared/prompts.ts` (`BELIEF_NOTE_FORMAT`, `buildKbMemorySystemPrompt`, `buildGuidanceBeliefsNote`), `main/beliefs.ts`, `memory/tools.ts` (`hideBeliefs`)                                                     |
 | Guidance marks (gray areas, conflicts)   | `shared/guidance.ts`, `shared/prompts.ts` (`buildGuidanceInstruction`, `guidanceMarkLimit`), `main/guidance.ts`, `ui/conversation/useGuidanceHover.tsx`, `useChatStreaming.ts` / `useCanvas.ts`                                    |
+| Transform (rewrite a selected passage)   | `shared/transform.ts`, `shared/prompts.ts` (`buildTransformInstruction`), `main/transform.ts`, `transformRange` in `ui/lib/markdown.ts`, `useExpansionContextMenu.ts`, `useChatStreaming.ts` / `useCanvas.ts` (`transform`)        |
 | Visual blocks (graphs, charts, diagrams) | `shared/prompts.ts` (`VISUAL_BLOCK_SYNTAX`) + `ui/lib/visuals.ts` (keep the two in step) + `VisualBlock.tsx`                                                                                                                       |
 | Provider config form                     | `components/settings/models/ModelsTab.tsx` (+ `RoleRow.tsx`, `ConnectionCard.tsx`)                                                                                                                                                 |
 | Model picker / catalog                   | `shared/model-catalog.ts` (pure), `services/model-catalog.ts` (fetch+cache)                                                                                                                                                        |
@@ -803,6 +807,26 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   regenerating an expansion drops its answer's highlights. `buildSingleMaterial` lists them under
   "Highlighted by the user", and `KB_MEMORY_SYSTEM_PROMPT` tells the curator to weigh them.
   `migrateConversationRecord` repairs stored ones (`soundTurnHighlights`).
+- **Transform rewrites a passage of an answer in place (T90, _Convenient Interaction of Canvas_:
+  "Transform will make edits on the original message, including deleting completely").** The
+  selection bar's Transform and Ctrl/Cmd+T open the expand field in `mode: 'transform'` (no length
+  chip, no images); a typed instruction says how, and Enter blank simplifies
+  (`TRANSFORM_DEFAULT_INSTRUCTION`). Only answers, never the user's messages or a page card; the
+  chat window and the canvas, not the look-up popup or the extension (its host has no
+  `transform`). Any selection: `transformRange` keeps one inside a block as an expansion would
+  take it and widens one across blocks to the whole blocks it touches (paragraphs, list items,
+  table rows), so the new markdown never starts inside a marker, fence or emphasis. Expansions
+  and marks overlapping the passage go with it (their cards too on the canvas), highlights are
+  cut at its edges, and what follows shifts (`transformInTurns`); the hook asks first when any
+  would go. The request is `chat-transform`: the conversation as a follow-up would send it,
+  ending with the answer, plus the passage, ~200 characters either side and the instruction
+  (`buildTransformInstruction`, with the auto-loaded notes); the model replies with the new
+  markdown only, or `TRANSFORM_REMOVED` to delete it. It is not streamed: the passage is tinted
+  through the CSS Custom Highlight API (`::highlight(delta-transform)`) until the reply, which goes
+  in only if the answer is still the text it was asked on. It is an undo step (the chat's history
+  stack holds a `TransformRecord`; the canvas records a patch), and each answer keeps
+  `transforms` (`TransformNote`: an excerpt and the instruction), which `buildSingleMaterial`
+  lists for the curator as evidence of how the user likes things explained.
 - **Sends are context-budgeted.** `applyContextBudget(messages, role)` drops the oldest non-system messages until the estimate
   fits 85% of the model's context window minus its output reserve. It is fail-open: an unassigned
   role, unknown model, missing `contextWindow`, or any error returns the messages untouched.

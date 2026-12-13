@@ -13,7 +13,13 @@ export type { ExpandPromptState } from './ExpandPrompt'
 export { default as ExpandSelectionBar } from './ExpandSelectionBar'
 export type { ExpandSelectionBarState } from './ExpandSelectionBar'
 export { useExpansionContextMenu } from './useExpansionContextMenu'
-export type { ExpandRequest, HighlightRequest, SelectedPassage } from './useExpansionContextMenu'
+export type {
+  ExpandRequest,
+  HighlightRequest,
+  SelectedPassage,
+  TransformHandler,
+  TransformOutcome
+} from './useExpansionContextMenu'
 export { useImageAttachments } from './useImageAttachments'
 export { default as MaterialChips } from './MaterialChips'
 export { AnswerLengthChip } from './AnswerLengthChip'

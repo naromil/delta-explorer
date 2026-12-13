@@ -12,9 +12,11 @@ import {
   validateExpansionTarget
 } from '@delta/core/rich-text'
 import { isTermSelection } from '@delta/core/prompts'
+import type { TransformTarget } from '@delta/core/transform'
+import { transformLosses } from '@delta/core/transform'
 import { useUiHost } from '../host'
 import { isEditableTarget } from '../lib/editable'
-import { anchoredRange, isAnchoredRange } from '../lib/markdown'
+import { anchoredRange, isAnchoredRange, transformRange } from '../lib/markdown'
 import type { ContextMenuItem, ContextMenuState } from './ContextMenu'
 import type { ExpandPromptState } from './ExpandPrompt'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
@@ -30,6 +32,19 @@ export type HighlightRequest = (
   range: ExpansionRange,
   parentExpansionId?: number
 ) => void
+
+/** How a Transform went; a failure says why, for the notice. */
+export type TransformOutcome = { ok: true } | { ok: false; reason: string }
+
+/**
+ * Rewrites `passage`, standing at `target`, by `instruction` (blank simplifies) (T90). Settles
+ * once the new text is in place or the request failed.
+ */
+export type TransformHandler = (
+  target: TransformTarget,
+  passage: string,
+  instruction: string
+) => Promise<TransformOutcome>
 
 /** What the selected text is, for linking it elsewhere (the canvas). */
 export interface SelectedPassage {
@@ -83,6 +98,8 @@ interface UseExpansionContextMenuOptions {
   canExpandTurn?: (turn: Turn) => boolean
   /** Offers Highlight on the selection bar. */
   onHighlight?: HighlightRequest
+  /** Offers Transform on the selection bar and Ctrl/Cmd+T, on answers only (T90). */
+  onTransform?: TransformHandler
   /** Offers Link on the selection bar. */
   onLinkSelection?: (passage: SelectedPassage) => void
   /** The length the expand field starts with (T87: the canvas's, from its expansion width). */
@@ -334,6 +351,72 @@ function highlightOf(
   }
 }
 
+/** The passage a Transform of the selection would rewrite: answers only, never the user's text. */
+function transformOf(
+  turns: Turn[],
+  live: LiveSelection
+): { target: TransformTarget; passage: string } | null {
+  const turn = turns.find((item) => item.id === live.turnId)
+  if (!turn || turn.role !== 'assistant' || !live.anchors) return null
+  const scope = sourceFor(turn, live.anchors.frameId)
+  if (!scope) return null
+  const range = transformRange(scope.source, live.anchors)
+  if (!range) return null
+  const passage = scope.source.slice(range.start, range.end)
+  if (passage.trim() === '') return null
+  return {
+    target: {
+      turnId: turn.id,
+      ...(scope.parentExpansionId !== undefined
+        ? { parentExpansionId: scope.parentExpansionId }
+        : {}),
+      ...range
+    },
+    passage
+  }
+}
+
+/** The passage's text as it stands now, to check a Transform still has what it was asked on. */
+function passageNow(turns: Turn[], target: TransformTarget): string | null {
+  const turn = turns.find((item) => item.id === target.turnId)
+  const scope = turn ? sourceFor(turn, target.parentExpansionId ?? null) : null
+  return scope ? scope.source.slice(target.start, target.end) : null
+}
+
+const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
+
+/** What a Transform takes with it, as words for the confirmation; '' when nothing. */
+function lossesText(turns: Turn[], target: TransformTarget): string {
+  const { expansions, marks, highlights } = transformLosses(turns, target)
+  const parts = [
+    ...(expansions > 0 ? [plural(expansions, 'expansion')] : []),
+    ...(marks > 0 ? [plural(marks, 'guidance mark')] : []),
+    ...(highlights > 0 ? [plural(highlights, 'highlight')] : [])
+  ]
+  if (parts.length === 0) return ''
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
+}
+
+const TRANSFORM_HIGHLIGHT = 'delta-transform'
+
+/**
+ * Tints passages waiting for their Transform through the CSS Custom Highlight API, as the find
+ * bar does, so React's nodes and their offsets stay as they are. Returns the clean-up.
+ */
+function paintTransforming(range: Range | null): () => void {
+  const registry = typeof CSS !== 'undefined' ? CSS.highlights : undefined
+  if (!range || !registry || typeof Highlight === 'undefined') return () => {}
+  let highlight = registry.get(TRANSFORM_HIGHLIGHT)
+  if (!highlight) {
+    highlight = new Highlight()
+    registry.set(TRANSFORM_HIGHLIGHT, highlight)
+  }
+  highlight.add(range)
+  return () => {
+    highlight.delete(range)
+  }
+}
+
 /** Addresses the range of an existing expansion, to ask about it again. */
 function targetOfExpansion(turns: Turn[], id: number): PendingSelection | null {
   const location = findExpansionInTurns(turns, id)
@@ -435,6 +518,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     allowImages = false,
     canExpandTurn = isAnswer,
     onHighlight,
+    onTransform,
     onLinkSelection,
     defaultAnswerLength
   } = options
@@ -534,6 +618,58 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       })
     },
     [allowImages, defaultAnswerLength, submit]
+  )
+
+  /** Confirms what goes with the passage, then rewrites it while its text stays tinted. */
+  const runTransform = useCallback(
+    async (
+      target: TransformTarget,
+      passage: string,
+      instruction: string,
+      range: Range | null
+    ): Promise<void> => {
+      if (!onTransform) return
+      const losses = lossesText(turnsRef.current, target)
+      if (losses !== '') {
+        const confirmed = await confirmAction({
+          message: 'Transform this passage?',
+          detail: `${losses[0].toUpperCase()}${losses.slice(1)} inside it will be removed. Ctrl+Z brings the passage back with them.`,
+          confirmLabel: 'Transform'
+        })
+        if (!confirmed) return
+      }
+      if (passageNow(turnsRef.current, target) !== passage) {
+        showNotice('The answer changed. Select the passage again.')
+        return
+      }
+      const clear = paintTransforming(range?.startContainer.isConnected ? range : null)
+      try {
+        const outcome = await onTransform(target, passage, instruction)
+        if (!outcome.ok) showNotice(outcome.reason)
+      } finally {
+        clear()
+      }
+    },
+    [onTransform, showNotice]
+  )
+
+  const openTransform = useCallback(
+    (
+      transform: { target: TransformTarget; passage: string },
+      range: Range | null,
+      at: FramePopupAt
+    ) => {
+      setSelectionBar(null)
+      const kept = range ? range.cloneRange() : null
+      setExpandPrompt({
+        x: at.x,
+        y: at.y,
+        mode: 'transform',
+        onSubmit: (instruction) =>
+          void runTransform(transform.target, transform.passage, instruction.trim(), kept)
+      })
+    },
+    [runTransform]
   )
 
   const handleContextMenu = useCallback(
@@ -705,9 +841,11 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   const refreshSelectionBar = useCallback(() => {
     const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current)
     const highlight = live && onHighlight ? highlightOf(turnsRef.current, live) : null
+    const transform = live && onTransform ? transformOf(turnsRef.current, live) : null
     const linkable = live !== null && live.anchors !== null && onLinkSelection !== undefined
-    // A selection across blocks cannot be expanded but can still be highlighted or linked.
-    const useful = live !== null && (live.resolved.ok || highlight !== null || linkable)
+    // A selection across blocks cannot be expanded but can still be transformed, highlighted or linked.
+    const useful =
+      live !== null && (live.resolved.ok || highlight !== null || transform !== null || linkable)
     const position = live && useful ? selectionBarPosition(live.range) : null
     if (!live || !position) {
       barRangeRef.current = null
@@ -723,6 +861,12 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       ...(live.resolved.ok
         ? {
             onExpand: () => openPrompt(pending, { x: position.x, y: position.bottom + 6 })
+          }
+        : {}),
+      ...(transform
+        ? {
+            onTransform: () =>
+              openTransform(transform, live.range, { x: position.x, y: position.bottom + 6 })
           }
         : {}),
       ...(highlight && onHighlight
@@ -749,7 +893,15 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           }
         : {})
     })
-  }, [pendingFromLive, openPrompt, onHighlight, onLinkSelection, closeSelection])
+  }, [
+    pendingFromLive,
+    openPrompt,
+    openTransform,
+    onHighlight,
+    onTransform,
+    onLinkSelection,
+    closeSelection
+  ])
 
   useEffect(() => {
     const isOverlay = (target: EventTarget | null): boolean =>
@@ -788,9 +940,29 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       return true
     }
 
+    /** Ctrl/Cmd+T opens the Transform field on the selection (T90). Returns whether it acted. */
+    const runTransformShortcut = (): boolean => {
+      if (!onTransform) return false
+      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current)
+      if (!live) return false
+      const transform = transformOf(turnsRef.current, live)
+      if (!transform) {
+        showNotice('Only the text of an answer can be transformed.')
+        return true
+      }
+      const position = selectionBarPosition(live.range)
+      openTransform(transform, live.range, {
+        x: position?.x ?? 8,
+        y: (position?.bottom ?? 8) + 6
+      })
+      return true
+    }
+
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'e') return
-      if (runShortcut()) e.preventDefault()
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'e' && runShortcut()) e.preventDefault()
+      else if (key === 't' && runTransformShortcut()) e.preventDefault()
     }
 
     // Where the app takes the key itself (the extension's commands), it reports it instead.
@@ -809,7 +981,15 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       window.removeEventListener('keydown', handleKeyDown)
       stopShortcuts?.()
     }
-  }, [host, refreshSelectionBar, pendingFromLive, openPrompt, showNotice])
+  }, [
+    host,
+    refreshSelectionBar,
+    pendingFromLive,
+    openPrompt,
+    openTransform,
+    onTransform,
+    showNotice
+  ])
 
   /* ---- Frame actions ---- */
 

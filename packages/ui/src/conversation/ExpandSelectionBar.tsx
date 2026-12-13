@@ -11,6 +11,8 @@ export interface ExpandSelectionBarState {
    * blank is the plain one). Absent when the selection cannot become an expansion.
    */
   onExpand?: () => void
+  /** Opens the Transform field on the selection (T90): an answer's text, rewritten in place. */
+  onTransform?: () => void
   /** Toggles a highlight; `highlighted` says the selection is inside one already. */
   onHighlight?: () => void
   highlighted?: boolean
@@ -22,7 +24,8 @@ const BAR_GAP = 6
 
 /**
  * Floats over a selection in an answer, so expanding takes one click and no right-click.
- * Expand opens the expand field; there are no preset questions (T84).
+ * Expand opens the expand field; there are no preset questions (T84). Transform (T90) opens the
+ * same field asking how to rewrite the selection.
  */
 function ExpandSelectionBar({
   state
@@ -47,7 +50,7 @@ function ExpandSelectionBar({
   }, [state])
 
   if (!state) return null
-  const { onExpand, onHighlight, onLink } = state
+  const { onExpand, onTransform, onHighlight, onLink } = state
 
   return (
     <div
@@ -67,6 +70,16 @@ function ExpandSelectionBar({
           onClick={onExpand}
         >
           Expand
+        </button>
+      ) : null}
+      {onTransform ? (
+        <button
+          type="button"
+          className="expand-intent"
+          title="Rewrite it in place by an instruction, or press Enter to simplify it  (Ctrl+T)"
+          onClick={onTransform}
+        >
+          Transform
         </button>
       ) : null}
       {onHighlight ? (

@@ -118,6 +118,18 @@ const api = {
   }> => ipcRenderer.invoke('chat-guidance', messages),
   chatAnswerTitle: (answer: string): Promise<string> =>
     ipcRenderer.invoke('chat-answer-title', answer),
+  chatTransform: (request: {
+    messages: Array<{
+      role: string
+      content: string
+      images?: Array<{ mediaType: string; data: string }>
+    }>
+    passage: string
+    instruction: string
+    before?: string
+    after?: string
+  }): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('chat-transform', request),
   beliefFeedback: (payload: {
     ref: string
     outcome: 'expanded' | 'silenced'

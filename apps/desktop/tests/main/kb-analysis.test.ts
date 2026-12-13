@@ -107,6 +107,20 @@ describe('buildSingleMaterial', () => {
     expect(material).toContain('  Answer: child answer')
   })
 
+  it('lists passages the user transformed with their instruction (T90)', () => {
+    const answer: Turn = {
+      ...turn(2, 'assistant', 'Short now.'),
+      transforms: [
+        { passage: 'A long winded passage', instruction: '' },
+        { passage: 'Another one', instruction: 'as a list' }
+      ]
+    }
+    const material = buildSingleMaterial(chatRecord([turn(1, 'user', 'Explain'), answer]))
+    expect(material).toContain('Passages the user had rewritten with Transform')
+    expect(material).toContain('- "A long winded passage" → simplify (the default)')
+    expect(material).toContain('- "Another one" → "as a list"')
+  })
+
   it('lists highlighted passages with the question they answer, nested answers included', () => {
     const answer: Turn = {
       ...turn(2, 'assistant', 'ATP is made in the **mitochondria** by respiration.'),

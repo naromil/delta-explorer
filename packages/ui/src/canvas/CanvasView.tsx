@@ -584,6 +584,8 @@ function CanvasBoard({
     onUnfold: () => {},
     canExpandTurn,
     onHighlight: canvas.toggleHighlight,
+    // Only where the host can ask a model for it: the desktop, not the extension (T90).
+    ...(host.transform ? { onTransform: canvas.transform } : {}),
     onLinkSelection: linkPassage
   })
 
@@ -2877,7 +2879,12 @@ function CanvasBoard({
           onToggleHelp={() => setHelpOpen((open) => !open)}
         />
 
-        {helpOpen ? <CanvasShortcuts onClose={() => setHelpOpen(false)} /> : null}
+        {helpOpen ? (
+          <CanvasShortcuts
+            onClose={() => setHelpOpen(false)}
+            transform={host.transform !== undefined}
+          />
+        ) : null}
 
         {confirming ? <ConfirmDialog request={confirming} onDone={finishConfirm} /> : null}
 

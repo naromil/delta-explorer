@@ -23,6 +23,7 @@ import type { CanvasContextLink } from '@delta/core/canvas-context'
 import type { ConversationMeta, Turn } from '@delta/core/conversation'
 import type { GuidanceScope } from '@delta/core/guidance'
 import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/core/rich-text'
+import type { TransformHandler } from '../conversation/useExpansionContextMenu'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import type { ExportResult } from '../host'
 import type { ToolActivity } from '../lib/tool-activity'
@@ -242,6 +243,8 @@ export interface CanvasState {
   addLink: (from: string, to: string, quote?: string) => string | null
   /** Toggles a highlight on a passage of a turn, or of an expansion's answer. */
   toggleHighlight: (turnId: number, range: ExpansionRange, parentExpansionId?: number) => void
+  /** Rewrites a passage of an answer in place (T90); one undo step. */
+  transform: TransformHandler
   /** Records Expand or Silence on the guidance mark starting at `start` in `scope`. */
   setGuidanceStatus: (scope: GuidanceScope, start: number, status: GuidanceStatus) => void
   /**

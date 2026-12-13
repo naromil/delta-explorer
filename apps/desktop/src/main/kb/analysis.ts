@@ -4,6 +4,8 @@ import type { CanvasRecord, ConversationRecord, Turn } from '@delta/core/convers
 import type { ExpansionNode } from '@delta/core/rich-text'
 import { highlightedPassages } from '@delta/core/rich-text'
 import { guidanceOutcomes } from '@delta/core/guidance'
+import type { TransformNote } from '@delta/core/rich-text'
+import { transformNotesIn } from '@delta/core/transform'
 import type { ProviderMessage } from '../provider'
 
 const ANSWER_LIMIT = 300
@@ -212,6 +214,7 @@ export function buildSingleMaterial(
   }> = []
   const highlights: HighlightSummary[] = []
   const guidance: GuidanceSummary[] = []
+  const transforms: TransformNote[] = []
 
   for (const thread of threads) {
     if (threads.length > 1) questionLines.push(threadHeader(thread))
@@ -225,6 +228,7 @@ export function buildSingleMaterial(
         if (turn)
           collectHighlights(asked, turn.content, turn.highlights, turn.expansions, highlights)
         if (turn) collectGuidance(turn.content, turn.marks, turn.expansions, guidance)
+        if (turn) transforms.push(...transformNotesIn(turn))
       }
     }
   }
@@ -238,6 +242,16 @@ export function buildSingleMaterial(
     for (const item of highlights) {
       parts.push('- "' + item.passage + '"')
       if (item.question) parts.push('  In the answer to: ' + clipAnswer(item.question))
+    }
+    parts.push('')
+  }
+
+  if (transforms.length > 0) {
+    // T90: what the user had rewritten, and how, says how they like things explained.
+    parts.push('Passages the user had rewritten with Transform (how they like things explained):')
+    for (const item of transforms) {
+      const how = item.instruction ? `"${item.instruction}"` : 'simplify (the default)'
+      parts.push(`- "${item.passage}" → ${how}`)
     }
     parts.push('')
   }

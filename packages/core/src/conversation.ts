@@ -15,6 +15,7 @@ import {
 } from './prompts'
 import type { ExpansionNode, LegacyTurn, RichTextTurn } from './rich-text'
 import { soundTurnMarks } from './guidance'
+import { soundTurnTransforms } from './transform'
 import {
   finalizeTurns,
   flattenMarkdown,
@@ -176,7 +177,9 @@ export function migrateConversationRecord(record: ConversationRecord): Conversat
   const { id, title, createdAt, updatedAt, kbFed } = stored
   const legacyTurns = stored.state.turns as unknown as LegacyTurn[]
   const turns = soundTurnAnswerLengths(
-    soundTurnMarks(soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[])))
+    soundTurnTransforms(
+      soundTurnMarks(soundTurnHighlights(finalizeTurns(migrateLegacyTurns(legacyTurns) as Turn[])))
+    )
   )
   const materials = soundMaterials(stored.materials)
   const base = {

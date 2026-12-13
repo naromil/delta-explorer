@@ -18,6 +18,8 @@ export interface ExpandPromptState {
   initialAnswerLength?: AnswerLength
   /** Offers the same image input as the composer. */
   allowImages?: boolean
+  /** The field asks how to rewrite the selection (T90) rather than what to expand. */
+  mode?: 'expand' | 'transform'
 }
 
 interface ExpandPromptProps {
@@ -82,10 +84,13 @@ function ExpandPromptPanel({
   }, [state, onClose])
 
   const editing = state.initialPrompt !== undefined
+  const transforming = state.mode === 'transform'
+  // Lengths belong to answers: neither an edited question nor a rewrite offers one.
+  const offersLength = !editing && !transforming
 
   const submit = (prompt: string): void => {
     if (busy) return
-    state.onSubmit(prompt, attachments, editing ? undefined : answerLength)
+    state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined)
     onClose()
   }
 
@@ -135,22 +140,26 @@ function ExpandPromptPanel({
           type="text"
           className="expand-prompt-input"
           placeholder={
-            editing ? 'Blank for a plain explanation' : 'Ask about it, or Enter to expand'
+            transforming
+              ? 'How to rewrite it, or Enter to simplify'
+              : editing
+                ? 'Blank for a plain explanation'
+                : 'Ask about it, or Enter to expand'
           }
-          aria-label={editing ? 'Edit question' : 'Expand'}
+          aria-label={transforming ? 'Transform' : editing ? 'Edit question' : 'Expand'}
           autoComplete="off"
           defaultValue={state.initialPrompt}
           onPaste={handlePaste}
-          title={editing ? undefined : ANSWER_LENGTH_KEYS_HINT}
+          title={offersLength ? ANSWER_LENGTH_KEYS_HINT : undefined}
           onKeyDown={(e) => {
-            if (!editing && handleAnswerLengthKey(e, setAnswerLength)) return
+            if (offersLength && handleAnswerLengthKey(e, setAnswerLength)) return
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
               submit(inputRef.current?.value ?? '')
             }
           }}
         />
-        {editing ? null : (
+        {!offersLength ? null : (
           <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
         )}
         {allowImages ? (

@@ -20,7 +20,7 @@ import { parseProviderMessages } from './streaming'
 const GUIDANCE_ROLE: RoleId = 'chat'
 const GUIDANCE_TIMEOUT_MS = 60_000
 
-function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
+export function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
   try {
     return readAutoLoadedMemories(memoriesDir())
   } catch (err) {

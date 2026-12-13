@@ -176,6 +176,7 @@ function App(): React.JSX.Element {
     undo,
     redo,
     toggleHighlight,
+    transform,
     guide,
     fold,
     unfold,
@@ -420,6 +421,7 @@ function App(): React.JSX.Element {
                 onUndo={undo}
                 onRedo={redo}
                 onHighlight={toggleHighlight}
+                onTransform={transform}
                 onGuidance={guide}
                 transferKey={transferKey}
                 findRequest={findRequest}

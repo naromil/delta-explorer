@@ -1,0 +1,441 @@
+/**
+ * Transform (T90, *Convenient Interaction of Canvas*): the user rewrites a passage of an answer in
+ * place by an instruction, and an empty one simplifies it. Pure: the splice, what goes with the
+ * passage (expansions, marks and highlights inside it), the shift of what follows, and the record
+ * that takes it back.
+ */
+
+import type { ProviderMessage } from './messages'
+import { TRANSFORM_REMOVED } from './prompts'
+import { flattenMarkdown, soundHighlights } from './rich-text'
+import type {
+  ExpansionNode,
+  ExpansionRange,
+  GuidanceMark,
+  RichTextTurn,
+  TextHighlight,
+  TransformNote
+} from './rich-text'
+
+/** What the host is asked: the request that ends with the answer, the passage and the instruction. */
+export interface TransformRequest {
+  messages: ProviderMessage[]
+  passage: string
+  /** Blank asks for the default, simplify. */
+  instruction: string
+  /** The answer's text just before and after the passage, so the rewrite joins it. */
+  before?: string
+  after?: string
+}
+
+/** The passage's replacement, '' when the instruction removed it. */
+export type TransformReply = { ok: true; text: string } | { ok: false; error: string }
+
+/** A passage in a turn's content, or in the answer of `parentExpansionId` inside it. */
+export interface TransformTarget extends ExpansionRange {
+  turnId: number
+  parentExpansionId?: number
+}
+
+/** Everything needed to take a transform back, or to do it again. */
+export interface TransformRecord extends TransformTarget {
+  original: string
+  replacement: string
+  /** What stood inside the passage and went with it, at its old offsets. */
+  removedNodes: ExpansionNode[]
+  removedMarks: GuidanceMark[]
+  removedHighlights: TextHighlight[]
+  note: TransformNote
+}
+
+export interface TransformApplied<T> {
+  turns: T[]
+  record: TransformRecord
+}
+
+/** What a transform of a range would take with it, for the confirmation. */
+export interface TransformLosses {
+  expansions: number
+  marks: number
+  highlights: number
+}
+
+/** How much of the answer on either side of the passage goes with a request. */
+export const TRANSFORM_CONTEXT_CHARS = 200
+
+/** The request for the passage at `range` of `source`, the answer ending `messages`. */
+export function transformRequest(
+  messages: ProviderMessage[],
+  source: string,
+  range: ExpansionRange,
+  instruction: string
+): TransformRequest {
+  return {
+    messages,
+    passage: source.slice(range.start, range.end),
+    instruction,
+    before: source.slice(Math.max(0, range.start - TRANSFORM_CONTEXT_CHARS), range.start),
+    after: source.slice(range.end, range.end + TRANSFORM_CONTEXT_CHARS)
+  }
+}
+
+/** The excerpt of the old passage kept on a note, and how many notes an answer keeps. */
+export const TRANSFORM_NOTE_PASSAGE_LIMIT = 300
+export const TRANSFORM_NOTE_LIMIT = 20
+const INSTRUCTION_LIMIT = 2000
+
+/** The text, decorations and notes of one answer: a turn's content or an expansion's answer. */
+interface ScopeText {
+  source: string
+  nodes: ExpansionNode[]
+  highlights?: TextHighlight[]
+  marks?: GuidanceMark[]
+  transforms?: TransformNote[]
+}
+
+/* ---- Reading and writing a scope ---- */
+
+function scopeOfNode(node: ExpansionNode): ScopeText {
+  return {
+    source: node.answer,
+    nodes: node.children,
+    highlights: node.highlights,
+    marks: node.marks,
+    transforms: node.transforms
+  }
+}
+
+function findNode(nodes: ExpansionNode[], id: number): ExpansionNode | null {
+  for (const node of nodes) {
+    if (node.id === id) return node
+    const found = findNode(node.children, id)
+    if (found) return found
+  }
+  return null
+}
+
+function readScope(turn: RichTextTurn, parentExpansionId?: number): ScopeText | null {
+  if (parentExpansionId === undefined) {
+    return {
+      source: turn.content,
+      nodes: turn.expansions,
+      highlights: turn.highlights,
+      marks: turn.marks,
+      transforms: turn.transforms
+    }
+  }
+  const node = findNode(turn.expansions, parentExpansionId)
+  return node ? scopeOfNode(node) : null
+}
+
+/** Copies `text` onto a holder, leaving out decorations that became empty. */
+function withScope<H extends object>(holder: H, text: ScopeText): H {
+  const next = { ...holder } as Record<string, unknown>
+  for (const key of ['highlights', 'transforms'] as const) {
+    const list = text[key]
+    if (list && list.length > 0) next[key] = list
+    else delete next[key]
+  }
+  // An empty marks list still says the answer was marked once, so it is kept.
+  if (text.marks !== undefined) next.marks = text.marks
+  else delete next.marks
+  return next as H
+}
+
+function writeInNodes(nodes: ExpansionNode[], id: number, text: ScopeText): ExpansionNode[] | null {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index]
+    let next: ExpansionNode | null = null
+    if (node.id === id) {
+      next = withScope({ ...node, answer: text.source, children: text.nodes }, text)
+    } else {
+      const children = writeInNodes(node.children, id, text)
+      if (children) next = { ...node, children }
+    }
+    if (next) return [...nodes.slice(0, index), next, ...nodes.slice(index + 1)]
+  }
+  return null
+}
+
+function writeScope<T extends RichTextTurn>(
+  turns: T[],
+  turnId: number,
+  parentExpansionId: number | undefined,
+  text: ScopeText
+): T[] | null {
+  const index = turns.findIndex((turn) => turn.id === turnId)
+  if (index < 0) return null
+  const turn = turns[index]
+  let next: T
+  if (parentExpansionId === undefined) {
+    next = withScope({ ...turn, content: text.source, expansions: text.nodes }, text)
+  } else {
+    const expansions = writeInNodes(turn.expansions, parentExpansionId, text)
+    if (!expansions) return null
+    next = { ...turn, expansions }
+  }
+  return [...turns.slice(0, index), next, ...turns.slice(index + 1)]
+}
+
+function scopeIn<T extends RichTextTurn>(turns: T[], target: TransformTarget): ScopeText | null {
+  const turn = turns.find((item) => item.id === target.turnId)
+  return turn ? readScope(turn, target.parentExpansionId) : null
+}
+
+/* ---- Ranges ---- */
+
+const overlaps = (item: ExpansionRange, range: ExpansionRange): boolean =>
+  item.start < range.end && item.end > range.start
+
+/** Moves a range that lies after the passage by `delta`. */
+function shifted<R extends ExpansionRange>(item: R, delta: number): R {
+  return { ...item, start: item.start + delta, end: item.end + delta }
+}
+
+/** The parts of each highlight outside `range`, and the parts inside it. */
+function cutHighlights(
+  highlights: TextHighlight[],
+  range: ExpansionRange
+): { outside: TextHighlight[]; inside: TextHighlight[] } {
+  const outside: TextHighlight[] = []
+  const inside: TextHighlight[] = []
+  for (const item of highlights) {
+    if (!overlaps(item, range)) {
+      outside.push(item)
+      continue
+    }
+    if (item.start < range.start) outside.push({ start: item.start, end: range.start })
+    if (item.end > range.end) outside.push({ start: range.end, end: item.end })
+    inside.push({ start: Math.max(item.start, range.start), end: Math.min(item.end, range.end) })
+  }
+  return { outside, inside }
+}
+
+/** Expansions, marks and highlights that `range` of a scope would take with it. */
+export function transformLosses<T extends RichTextTurn>(
+  turns: T[],
+  target: TransformTarget
+): TransformLosses {
+  const scope = scopeIn(turns, target)
+  if (!scope) return { expansions: 0, marks: 0, highlights: 0 }
+  return {
+    expansions: scope.nodes.filter((node) => overlaps(node, target)).length,
+    marks: (scope.marks ?? []).filter((mark) => mark.status === 'open' && overlaps(mark, target))
+      .length,
+    highlights: (scope.highlights ?? []).filter((item) => overlaps(item, target)).length
+  }
+}
+
+/* ---- Notes ---- */
+
+function noteOf(original: string, instruction: string): TransformNote {
+  const flat = flattenMarkdown(original).replace(/\s+/g, ' ').trim()
+  return {
+    passage:
+      flat.length > TRANSFORM_NOTE_PASSAGE_LIMIT
+        ? flat.slice(0, TRANSFORM_NOTE_PASSAGE_LIMIT) + '…'
+        : flat,
+    instruction: instruction.trim().slice(0, INSTRUCTION_LIMIT)
+  }
+}
+
+function isNote(value: unknown): value is TransformNote {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as TransformNote).passage === 'string' &&
+    typeof (value as TransformNote).instruction === 'string'
+  )
+}
+
+function soundNotes(raw: unknown): TransformNote[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .filter(isNote)
+    .map(({ passage, instruction }) => ({ passage, instruction }))
+    .slice(-TRANSFORM_NOTE_LIMIT)
+}
+
+function soundNodeTransforms(nodes: ExpansionNode[]): ExpansionNode[] {
+  return nodes.map((node) => {
+    const transforms = soundNotes(node.transforms)
+    const rest: ExpansionNode = { ...node, children: soundNodeTransforms(node.children) }
+    delete rest.transforms
+    return transforms.length > 0 ? { ...rest, transforms } : rest
+  })
+}
+
+/** Drops stored transform notes that are not well formed, and empty lists (load boundary). */
+export function soundTurnTransforms<T extends RichTextTurn>(turns: T[]): T[] {
+  return turns.map((turn) => {
+    const transforms = soundNotes(turn.transforms)
+    const rest: T = { ...turn, expansions: soundNodeTransforms(turn.expansions) }
+    delete rest.transforms
+    return transforms.length > 0 ? { ...rest, transforms } : rest
+  })
+}
+
+/* ---- Applying and taking back ---- */
+
+/**
+ * Replaces the passage at `target` with `replacement` ('' removes it). Expansions and marks that
+ * overlap the passage go with it (their nested answers too), highlights are cut at its edges,
+ * and everything after it shifts. `passage` is the text the request was made with: `null` when
+ * the answer no longer holds it there, or the turn or expansion is gone.
+ */
+export function transformInTurns<T extends RichTextTurn>(
+  turns: T[],
+  target: TransformTarget,
+  passage: string,
+  replacement: string,
+  instruction: string
+): TransformApplied<T> | null {
+  const scope = scopeIn(turns, target)
+  if (!scope || target.start >= target.end) return null
+  if (scope.source.slice(target.start, target.end) !== passage) return null
+  const delta = replacement.length - passage.length
+  const removedNodes = scope.nodes.filter((node) => overlaps(node, target))
+  const removedMarks = (scope.marks ?? []).filter((mark) => overlaps(mark, target))
+  const { outside, inside } = cutHighlights(scope.highlights ?? [], target)
+  const after = (item: ExpansionRange): boolean => item.start >= target.end
+  const source = scope.source.slice(0, target.start) + replacement + scope.source.slice(target.end)
+  const note = noteOf(passage, instruction)
+  const nodes = scope.nodes
+    .filter((node) => !overlaps(node, target))
+    .map((node) => (after(node) ? shifted(node, delta) : node))
+  const marks = scope.marks
+    ?.filter((mark) => !overlaps(mark, target))
+    .map((mark) => (after(mark) ? shifted(mark, delta) : mark))
+  const highlights = soundHighlights(
+    outside.map((item) => (after(item) ? shifted(item, delta) : item)),
+    source.length
+  )
+  const transforms = [...(scope.transforms ?? []), note].slice(-TRANSFORM_NOTE_LIMIT)
+  const next = writeScope(turns, target.turnId, target.parentExpansionId, {
+    source,
+    nodes,
+    highlights,
+    marks,
+    transforms
+  })
+  if (!next) return null
+  const { turnId, parentExpansionId, start, end } = target
+  return {
+    turns: next,
+    record: {
+      turnId,
+      ...(parentExpansionId !== undefined ? { parentExpansionId } : {}),
+      start,
+      end,
+      original: passage,
+      replacement,
+      removedNodes,
+      removedMarks,
+      removedHighlights: inside,
+      note
+    }
+  }
+}
+
+/**
+ * Takes a transform back: the old passage returns, with what went with it. `null` when the
+ * answer moved on (the replacement is no longer there, or something was expanded or marked on
+ * it since), so the step can never apply.
+ */
+export function undoTransformInTurns<T extends RichTextTurn>(
+  turns: T[],
+  record: TransformRecord
+): T[] | null {
+  const scope = scopeIn(turns, record)
+  if (!scope) return null
+  const placed = { start: record.start, end: record.start + record.replacement.length }
+  if (scope.source.slice(placed.start, placed.end) !== record.replacement) return null
+  const inPlaced = (item: ExpansionRange): boolean =>
+    placed.start < placed.end
+      ? overlaps(item, placed)
+      : item.start < placed.start && item.end > placed.start
+  if (scope.nodes.some(inPlaced) || (scope.marks ?? []).some(inPlaced)) return null
+  const delta = record.original.length - record.replacement.length
+  const after = (item: ExpansionRange): boolean => item.start >= placed.end
+  const source =
+    scope.source.slice(0, placed.start) + record.original + scope.source.slice(placed.end)
+  const { outside } = cutHighlights(scope.highlights ?? [], placed)
+  const byStart = (a: ExpansionRange, b: ExpansionRange): number => a.start - b.start
+  const nodes = [
+    ...scope.nodes.map((node) => (after(node) ? shifted(node, delta) : node)),
+    ...record.removedNodes
+  ].sort(byStart)
+  const marks =
+    scope.marks === undefined && record.removedMarks.length === 0
+      ? undefined
+      : [
+          ...(scope.marks ?? []).map((mark) => (after(mark) ? shifted(mark, delta) : mark)),
+          ...record.removedMarks
+        ].sort(byStart)
+  const highlights = soundHighlights(
+    [
+      ...outside.map((item) => (after(item) ? shifted(item, delta) : item)),
+      ...record.removedHighlights
+    ],
+    source.length
+  )
+  const notes = [...(scope.transforms ?? [])]
+  const index = notes.findLastIndex(
+    (note) => note.passage === record.note.passage && note.instruction === record.note.instruction
+  )
+  if (index >= 0) notes.splice(index, 1)
+  return writeScope(turns, record.turnId, record.parentExpansionId, {
+    source,
+    nodes,
+    highlights,
+    marks,
+    transforms: notes
+  })
+}
+
+/** Does a taken-back transform again; `null` when the old passage is no longer there. */
+export function redoTransformInTurns<T extends RichTextTurn>(
+  turns: T[],
+  record: TransformRecord
+): TransformApplied<T> | null {
+  return transformInTurns(
+    turns,
+    record,
+    record.original,
+    record.replacement,
+    record.note.instruction
+  )
+}
+
+/* ---- The model's reply ---- */
+
+const WRAPPING_FENCE = /^```[\w-]*\n([\s\S]*?)\n```$/
+
+/**
+ * The replacement for `passage` from the model's reply: a fence around the whole reply is taken
+ * off (unless the passage was one), and the passage's own leading and trailing whitespace is
+ * kept, so the text around it joins as before. `null` for an empty reply, which is a failure,
+ * never a removal: removal is `TRANSFORM_REMOVED`, giving ''.
+ */
+export function parseTransformReply(reply: string, passage: string): string | null {
+  let text = reply.trim()
+  const fenced = WRAPPING_FENCE.exec(text)
+  if (fenced && !passage.trim().startsWith('```')) text = fenced[1].trim()
+  if (text === TRANSFORM_REMOVED) return ''
+  if (text === '') return null
+  const lead = /^\s*/.exec(passage)?.[0] ?? ''
+  const trail = /\s*$/.exec(passage)?.[0] ?? ''
+  return lead + text + trail
+}
+
+/* ---- For the curator ---- */
+
+/** The transforms on one answer and its expansions' answers, in order. */
+export function transformNotesIn(holder: {
+  transforms?: TransformNote[]
+  expansions?: ExpansionNode[]
+  children?: ExpansionNode[]
+}): TransformNote[] {
+  const nodes = holder.expansions ?? holder.children ?? []
+  return [...(holder.transforms ?? []), ...nodes.flatMap((node) => transformNotesIn(node))]
+}
