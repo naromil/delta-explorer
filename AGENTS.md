@@ -480,6 +480,12 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     `withAutoLoadedMemories` gives it the auto-loaded files as text only when the model has no tools.
     The curator also learns from expansions, via the selected passage and typed question in
     `buildSingleMaterial`.
+  - **Inferences, as the global memory makes them.** The curator infers from what recurs across the
+    whole base (dated occurrences with a count; one case stays an observation) and keeps the dated
+    originals under their inference in a `## Log`, marked superseded rather than deleted. Learning
+    preferences are the exception: low stakes and easy to correct, so one remark is enough for a bold,
+    broad rule in `index-learning.md` ("inferred (bold)"), rewritten when contradicted. What the user
+    knows still needs evidence.
   - **Auto-loading.** A file directly in the root whose name starts with `index` is injected into
     every memory prompt (8k chars per file, 16k total). No other file ever is, including a nested
     `index.md`: the rest of the tree is listed by path and read on demand. The prompts state this rule
