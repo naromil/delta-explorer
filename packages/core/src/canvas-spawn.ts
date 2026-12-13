@@ -154,11 +154,14 @@ export function spawnDistances(
   })
 }
 
-/** The expansion card sizes a guidance mark may ask for; the card's size sets the answer's length. */
+/**
+ * The expansion card sizes a guidance mark may ask for, on the width presets (T87): the height is
+ * only where the card starts, as it fits its answer.
+ */
 export const GUIDANCE_CARD_SIZES: Record<GuidanceSize, { w: number; h: number }> = {
-  small: { w: 360, h: 240 },
+  small: { w: 400, h: 240 },
   medium: { w: 480, h: 360 },
-  large: { w: 620, h: 500 }
+  large: { w: 560, h: 500 }
 }
 
 /**

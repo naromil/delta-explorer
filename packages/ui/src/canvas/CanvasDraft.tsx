@@ -1,11 +1,10 @@
 import type { AnswerLength } from '@delta/core/answer-length'
 import { useEffect, useRef, useState } from 'react'
-import type { CanvasLinkContext, CanvasRect, CanvasSide } from '@delta/core/canvas'
-import { draftGrowth } from '@delta/core/canvas'
+import type { CanvasLinkContext, CanvasRect } from '@delta/core/canvas'
+import { defaultAnswerLengthForWidth } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
 import { AnswerLengthChip } from '../conversation/AnswerLengthChip'
 import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
-import { cornerName } from './board-helpers'
 
 export interface CanvasDraftSession {
   id: string
@@ -24,8 +23,6 @@ export interface CanvasDraftContext {
 
 interface CanvasDraftProps {
   rect: CanvasRect
-  /** The parent it is kept against, which decides the corner that resizes it. */
-  side: CanvasSide | undefined
   /** It, or the card it is kept against, is following the pointer, so it must not ease after it. */
   held: boolean
   /** Cards this rectangle could continue, newest first; empty means a new session. */
@@ -48,8 +45,10 @@ interface CanvasDraftProps {
   onActivity: () => void
   onContextMode: (id: string, context: CanvasLinkContext) => void
   onContextRemove: (id: string) => void
-  onResizeStart: (e: React.PointerEvent) => void
-  /** Alt+arrows: steps to grow (1) or shrink (-1) by, sized by the board (`resizeKeyStep`). */
+  /**
+   * Alt+arrows: steps to grow (1) or shrink (-1) by: the width through the presets (T87), the
+   * height by the board's step (`resizeKeyStep`).
+   */
   onResizeBy: (stepsW: number, stepsH: number) => void
   /** `answerLength` is the preset chosen with Alt+1–3 (T86); none lets the model choose. */
   onSubmit: (question: string, answerLength?: AnswerLength) => void
@@ -112,7 +111,6 @@ function ContextChip({
 /** A drawn rectangle waiting for its question: the canvas's composer. */
 function CanvasDraft({
   rect,
-  side,
   held,
   sessions,
   parentId,
@@ -127,13 +125,15 @@ function CanvasDraft({
   onActivity,
   onContextMode,
   onContextRemove,
-  onResizeStart,
   onResizeBy,
   onSubmit,
   onCancel
 }: CanvasDraftProps): React.JSX.Element {
   const [question, setQuestion] = useState('')
-  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(undefined)
+  // A width carries a default length (T87): a narrower card is a shorter answer.
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(() =>
+    defaultAnswerLengthForWidth(rect.w)
+  )
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = question.trim()
   const asked = trimmed === '' && onPage ? LOOKUP_DEFAULT_QUERY : trimmed
@@ -265,12 +265,6 @@ function CanvasDraft({
             Ask
           </button>
         </div>
-        <div
-          className="canvas-card-resize"
-          data-corner={cornerName(draftGrowth(side))}
-          title="Drag to resize; the answer's length follows"
-          onPointerDown={onResizeStart}
-        />
       </form>
     </article>
   )

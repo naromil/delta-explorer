@@ -76,7 +76,6 @@ describe('a card face', () => {
         handleRight: false,
         handleBottom: false,
         stackLevel: 1,
-        resizeCorner: 'bottom-right',
         pulsing: false,
         dimmed: false,
         selected: false,

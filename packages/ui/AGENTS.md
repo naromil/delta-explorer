@@ -178,7 +178,14 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   continuously adjusted as the response stream goes", T85). No request says how long to write. The
   height follows the answer while it streams (a fit per batch of chunks) and once it finishes (first,
   regenerate, edit), taller or shorter, whatever size the card was drawn or resized to. The width is
-  the one the card was given: drawn, dragged, a default or `successorSize`; nothing widens it. `unfixed`
+  the one the card was given: drawn, a default or `successorSize`; nothing widens it. Widths come in
+  presets (T87, `CARD_WIDTHS` 560/480/400/320): new cards start on one (messages 560, expansions 480,
+  guidance cards 400/480/560 by size), a branch inherits its parent's width (`successorSize`), and
+  Alt+Shift+←/→ steps a selected answer to the next preset (`steppedCardWidth`, from between presets
+  too) and refits its height; answers and the draft have no resize handle (#166), notes still do.
+  Each preset carries a default length (`defaultAnswerLengthForWidth`: 560 none, 480 standard, 400
+  and 320 brief), which the draft, the canvas's expand field (`defaultAnswerLength`) and a guidance
+  card start with; Alt+0–3 still changes it. `unfixed`
   now only marks a card not fitted yet, so a card put down `centred` keeps its centre on its first fit
   (`withSizeFixed` drops both).
 - **A drag moves what was chosen; touching cards are joined when resizing.** A plain drag

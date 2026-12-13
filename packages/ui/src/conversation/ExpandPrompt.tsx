@@ -14,6 +14,8 @@ export interface ExpandPromptState {
   onSubmit: (prompt: string, attachments: ImageAttachment[], answerLength?: AnswerLength) => void
   /** Present when editing an existing question. */
   initialPrompt?: string
+  /** The length it starts with; none when absent (T87). */
+  initialAnswerLength?: AnswerLength
   /** Offers the same image input as the composer. */
   allowImages?: boolean
 }
@@ -35,7 +37,9 @@ function ExpandPromptPanel({
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   const [attachments, setAttachments] = useState<ImageAttachment[]>([])
-  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(undefined)
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
+    state.initialAnswerLength
+  )
   const allowImages = state.allowImages === true
   const { notice, busy, addFiles } = useImageAttachments(
     attachments,

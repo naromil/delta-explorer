@@ -21,7 +21,10 @@ import {
   continuationParent,
   fitCardToAnswer,
   withSizeFixed,
+  defaultAnswerLengthForWidth,
   fittedCardSize,
+  nearestCardWidth,
+  steppedCardWidth,
   unfixedAfterResize,
   withUserMoves,
   fitViewport,
@@ -1318,10 +1321,36 @@ describe('a card sized by its answer', () => {
 describe('successorSize', () => {
   const parent = { w: 900, h: 700 }
 
-  it('keeps the parent dimension along the join and the usual size across it', () => {
+  // T87: a branch inherits the width; below it starts at the usual height, which its answer fits.
+  it('keeps the parent width on every side, and its height beside it', () => {
     expect(successorSize(parent, 'bottom')).toEqual({ w: 900, h: DEFAULT_MESSAGE_SIZE.h })
     expect(successorSize(parent, 'top')).toEqual({ w: 900, h: DEFAULT_MESSAGE_SIZE.h })
-    expect(successorSize(parent, 'right')).toEqual({ w: DEFAULT_MESSAGE_SIZE.w, h: 700 })
-    expect(successorSize(parent, 'left')).toEqual({ w: DEFAULT_MESSAGE_SIZE.w, h: 700 })
+    expect(successorSize(parent, 'right')).toEqual({ w: 900, h: 700 })
+    expect(successorSize(parent, 'left')).toEqual({ w: 900, h: 700 })
+  })
+})
+
+describe('width presets (T87)', () => {
+  it('step to the next preset, from between presets too, and stop at either end', () => {
+    expect(steppedCardWidth(560, 'narrower')).toBe(480)
+    expect(steppedCardWidth(480, 'wider')).toBe(560)
+    expect(steppedCardWidth(320, 'narrower')).toBe(320)
+    expect(steppedCardWidth(560, 'wider')).toBe(560)
+    expect(steppedCardWidth(430, 'wider')).toBe(480)
+    expect(steppedCardWidth(430, 'narrower')).toBe(400)
+    expect(steppedCardWidth(700, 'narrower')).toBe(560)
+  })
+
+  it('carry a default length: none at the widest, standard at 480, brief below', () => {
+    expect(defaultAnswerLengthForWidth(560)).toBeUndefined()
+    expect(defaultAnswerLengthForWidth(480)).toBe('standard')
+    expect(defaultAnswerLengthForWidth(400)).toBe('brief')
+    expect(defaultAnswerLengthForWidth(320)).toBe('brief')
+    expect(nearestCardWidth(500)).toBe(480)
+  })
+
+  it("give a branch its parent's width on either side", () => {
+    expect(successorSize({ w: 400, h: 300 }, 'right')).toEqual({ w: 400, h: 300 })
+    expect(successorSize({ w: 400, h: 300 }, 'bottom')).toEqual({ w: 400, h: 440 })
   })
 })

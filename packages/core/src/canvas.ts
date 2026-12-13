@@ -5,6 +5,7 @@
  * and expansions keep their usual shape, so saving, the curator and export need
  * nothing new. This layout is the only addition. Everything here is pure.
  */
+import type { AnswerLength } from './answer-length'
 import type { Turn } from './conversation'
 import type { CanvasContextExcerpt, CanvasSourceExcerpt } from './prompts'
 import {
@@ -171,7 +172,7 @@ export const MIN_MESSAGE_SIZE = { w: 200, h: 120 }
 export const MIN_EXPANSION_SIZE = { w: 140, h: 84 }
 /** About 2.5x what cards held before (review #89, option B): sparser cards, fewer expansions. */
 export const DEFAULT_MESSAGE_SIZE = { w: 560, h: 440 }
-export const DEFAULT_EXPANSION_SIZE = { w: 420, h: 280 }
+export const DEFAULT_EXPANSION_SIZE = { w: 480, h: 280 }
 export const DEFAULT_PAGE_SIZE = { w: 560, h: 640 }
 export const MIN_NOTE_SIZE = { w: 100, h: 60 }
 export const DEFAULT_NOTE_SIZE = { w: 240, h: 150 }
@@ -1111,17 +1112,55 @@ export function minCardSize(card: CanvasCard): { w: number; h: number } {
 }
 
 /**
- * The size of the message a `+` adds against a card of size `parent` on `side`: the dimension
- * along the join is the parent's, so the two line up; the other is the usual message size
- * rather than a copy of the parent's (the user, T67).
+ * The size of the message a `+` adds against a card of size `parent` on `side`: the parent's
+ * width, which a branch inherits (T87), and on the right the parent's height too, so the two
+ * line up; below, the usual message height, which its answer then fits.
  */
 export function successorSize(
   parent: { w: number; h: number },
   side: CanvasSide
 ): { w: number; h: number } {
   return side === 'left' || side === 'right'
-    ? { w: DEFAULT_MESSAGE_SIZE.w, h: parent.h }
+    ? { w: parent.w, h: parent.h }
     : { w: parent.w, h: DEFAULT_MESSAGE_SIZE.h }
+}
+
+/* ---- Width presets (T87) ---- */
+
+/**
+ * The widths a card may have, widest first (*Convenient Interaction of Canvas*: "The largest width
+ * is similar to what AI chats and document viewers have and is the initial one … There are also
+ * three other presets that are usually for expansions"). 560 is today's message width and 480
+ * today's expansion width (#165: the sizes stay until v1.0.0).
+ */
+export const CARD_WIDTHS = [560, 480, 400, 320] as const
+
+/** The preset nearest `w`, the wider one on a tie. */
+export function nearestCardWidth(w: number): number {
+  return CARD_WIDTHS.reduce((best, preset) =>
+    Math.abs(preset - w) < Math.abs(best - w) ? preset : best
+  )
+}
+
+/**
+ * The next preset from `w` toward `direction`: the nearest wider or narrower one, so a card drawn
+ * between presets lands on one; `w` itself past either end.
+ */
+export function steppedCardWidth(w: number, direction: 'wider' | 'narrower'): number {
+  const next =
+    direction === 'wider'
+      ? [...CARD_WIDTHS].reverse().find((preset) => preset > w)
+      : CARD_WIDTHS.find((preset) => preset < w)
+  return next ?? w
+}
+
+/**
+ * The length a new card of width `w` asks for unless the user picks another (T87, T86): the
+ * widest none, so the model chooses; 480 standard; 400 and 320 brief. Shorter cards are narrower.
+ */
+export function defaultAnswerLengthForWidth(w: number): AnswerLength | undefined {
+  const preset = nearestCardWidth(w)
+  return preset >= 560 ? undefined : preset >= 480 ? 'standard' : 'brief'
 }
 
 /** The size a card has when open, whether or not it is collapsed now. */

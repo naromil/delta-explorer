@@ -16,7 +16,6 @@ import ToolActivityLine from '../conversation/ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
 import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
-import type { CornerName } from './board-helpers'
 import { cardKeyAction } from './card-keys'
 import { titleFontSize } from './far-face'
 
@@ -73,8 +72,6 @@ interface CanvasCardViewProps extends CanvasCardActions {
   handleBottom: boolean
   /** Its height in the pile where cards overlap; a held card rises above all of them. */
   stackLevel: number
-  /** The corner its resize handle sits on: the one on its free sides. */
-  resizeCorner: CornerName
   pulsing: boolean
   dimmed: boolean
   selected: boolean
@@ -182,7 +179,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
-  const { onDragStart, onResizeStart, onStop, onRegenerate, onEdit, onDelete } = props
+  const { onDragStart, onStop, onRegenerate, onEdit, onDelete } = props
   const { onContinue, onContinueStart } = props
   const { onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
   const cardId = card.id
@@ -553,14 +550,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             </div>
           )}
         </div>
-        {collapsed ? null : (
-          <span
-            className="canvas-card-resize"
-            data-corner={props.resizeCorner}
-            title="Drag to resize"
-            onPointerDown={(e) => onResizeStart(e, card.id)}
-          />
-        )}
         <div
           className={face ? 'canvas-card-lod is-title' : 'canvas-card-lod'}
           style={faceStyle}

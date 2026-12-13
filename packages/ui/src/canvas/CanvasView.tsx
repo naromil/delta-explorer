@@ -34,6 +34,8 @@ import {
   nearestCardInDirection,
   clickRectAt,
   minCardSize,
+  defaultAnswerLengthForWidth,
+  steppedCardWidth,
   openCardSize,
   successorSize,
   rectAgainst,
@@ -507,11 +509,14 @@ function CanvasBoard({
         selection: source.slice(mark.start, mark.end),
         ...(scope.expansionId !== undefined ? { parentExpansionId: scope.expansionId } : {})
       }
-      const result = expandCanvas(scope.turnId, target, mark.question, {
-        hostId: card.id,
-        rect,
-        unfixed: BOTH_AXES
-      })
+      const result = expandCanvas(
+        scope.turnId,
+        target,
+        mark.question,
+        { hostId: card.id, rect, unfixed: BOTH_AXES },
+        // The size the pass chose carries its preset's length (T87).
+        defaultAnswerLengthForWidth(rect.w)
+      )
       if (!result.ok) {
         showNotice('That passage is no longer available.')
         return
@@ -575,6 +580,7 @@ function CanvasBoard({
   const selection = useExpansionContextMenu({
     turns,
     onExpand: placeSelection,
+    defaultAnswerLength: defaultAnswerLengthForWidth(DEFAULT_EXPANSION_SIZE.w),
     onUnfold: () => {},
     canExpandTurn,
     onHighlight: canvas.toggleHighlight,
@@ -1122,7 +1128,7 @@ function CanvasBoard({
 
   /* ---- Fitting heights to finished answers ---- */
 
-  const { fitCardIds, fitCard } = canvas
+  const { fitCardIds, fitCard, requestFit } = canvas
 
   // Before paint, so the card eases to its size from the frame the text settled in.
   useLayoutEffect(() => {
@@ -1776,22 +1782,35 @@ function CanvasBoard({
    * Alt+Shift+arrows: right and down grow the selected cards by a step, left and up shrink
    * them, each from its free side so what is joined to it stays put. One undo step.
    */
+  /**
+   * Alt+Shift+arrows. An answer's width steps through the presets (T87: ← narrower, → wider) and
+   * its height then refits; its height has no key, as the answer sets it. A note is resized freely.
+   */
   const resizeSelection = useCallback(
     (side: CanvasSide): void => {
       const step = resizeKeyStep(viewportRef.current.zoom)
       const dw = side === 'right' ? step : side === 'left' ? -step : 0
       const dh = side === 'bottom' ? step : side === 'top' ? -step : 0
       let working = cardsRef.current
+      const refit: string[] = []
       for (const card of cardsRef.current) {
         // A collapsed card is its title; its open height is kept for reopening.
         if (!selectedRef.current.has(card.id)) continue
         if (card.kind !== 'note' && card.collapsedFrom !== undefined) continue
         const current = working.find((item) => item.id === card.id) ?? card
         const min = minCardSize(card)
-        const size = {
-          w: Math.max(current.rect.w + dw, min.w),
-          h: Math.max(current.rect.h + dh, min.h)
-        }
+        const answered = card.kind === 'message' || card.kind === 'expansion'
+        if (answered && dw === 0) continue
+        const size = answered
+          ? {
+              w: steppedCardWidth(current.rect.w, dw > 0 ? 'wider' : 'narrower'),
+              h: current.rect.h
+            }
+          : {
+              w: Math.max(current.rect.w + dw, min.w),
+              h: Math.max(current.rect.h + dh, min.h)
+            }
+        if (answered && size.w !== current.rect.w) refit.push(card.id)
         if (size.w === current.rect.w && size.h === current.rect.h) continue
         const rects = new Map(
           resizeCard(working, card.id, size, 'free').map((update) => [update.id, update.rect])
@@ -1805,8 +1824,9 @@ function CanvasBoard({
         card === cardsRef.current[index] ? [] : [{ id: card.id, rect: card.rect }]
       )
       if (updates.length > 0) moveItems('Resize', updates)
+      for (const id of refit) requestFit(id)
     },
-    [moveItems]
+    [moveItems, requestFit]
   )
 
   /* ---- Keyboard ---- */
@@ -2354,27 +2374,19 @@ function CanvasBoard({
     )
   }
 
-  const startDraftResize = (e: React.PointerEvent): void => {
-    if (e.button !== 0 || !draft || !draftRect) return
-    const start = pointerInWorld(e)
-    claimPress(e)
-    setGesture({
-      type: 'draftResize',
-      side: draftParent ? draft.side : undefined,
-      rect: draftRect,
-      start,
-      pointer: start
-    })
-  }
-
   const resizeDraftBy = (stepsW: number, stepsH: number): void => {
     if (!draft || !draftRect) return
     const side = draftParent ? draft.side : undefined
     const step = resizeKeyStep(viewportRef.current.zoom)
+    // Its width steps through the presets (T87), as a card's does.
+    const dw =
+      stepsW === 0
+        ? 0
+        : steppedCardWidth(draftRect.w, stepsW > 0 ? 'wider' : 'narrower') - draftRect.w
     const { rect } = resizeDraftRect(
       draftRect,
       side,
-      { dw: stepsW * step, dh: stepsH * step },
+      { dw, dh: stepsH * step },
       cardRects(displayed),
       0
     )
@@ -2688,7 +2700,6 @@ function CanvasBoard({
                   handleRight={!continueHandleBlocked(card, 'right', displayed, stackRanks)}
                   handleBottom={!continueHandleBlocked(card, 'bottom', displayed, stackRanks)}
                   stackLevel={stackLevel}
-                  resizeCorner={resizeCorners.get(card.id) ?? 'bottom-right'}
                   pulsing={pulseId === card.id}
                   dimmed={dimmed}
                   selected={liveSelection.has(card.id)}
@@ -2726,7 +2737,6 @@ function CanvasBoard({
               <CanvasDraft
                 key={draft.key}
                 rect={draftRect}
-                side={draftParent ? draft.side : undefined}
                 held={
                   gesture?.type === 'draftResize' ||
                   gesture?.type === 'drag' ||
@@ -2753,7 +2763,6 @@ function CanvasBoard({
                 onActivity={refollow}
                 onContextMode={setDraftContextMode}
                 onContextRemove={removeDraftContext}
-                onResizeStart={startDraftResize}
                 onResizeBy={resizeDraftBy}
                 onCancel={cancelDraft}
                 onSubmit={submitDraft}

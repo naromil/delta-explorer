@@ -33,7 +33,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       { keys: ['Esc'], what: 'Stop the focused answer while it is written' },
       { keys: ['Double-click'], what: 'On empty space: ask here. On a title: zoom to it' },
-      { keys: ['Alt', '↑ ↓ ← →'], what: 'While asking: resize the card, and so the answer' },
+      {
+        keys: ['Alt', '↑ ↓ ← →'],
+        what: 'While asking: ← → the next width preset, ↑ ↓ the height until the answer sets it'
+      },
       { keys: ['Ctrl', 'Click'], what: 'On a dashed guidance mark: silence it' },
       {
         keys: ['Tab', 'Enter', 'Delete'],
@@ -49,7 +52,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['Ctrl', '↑ ↓ ← →'], what: 'Nudge the selection; Shift for further' },
       {
         keys: ['Alt', 'Shift', '↑ ↓ ← →'],
-        what: 'Resize the selected cards: → ↓ grow, ← ↑ shrink'
+        what: 'Answers: ← → the next width preset, and the height refits. Notes: resize'
       },
       { keys: ['Ctrl', 'D'], what: 'Duplicate' },
       { keys: ['Ctrl', 'C'], what: 'Copy as markdown' },

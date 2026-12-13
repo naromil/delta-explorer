@@ -85,6 +85,8 @@ interface UseExpansionContextMenuOptions {
   onHighlight?: HighlightRequest
   /** Offers Link on the selection bar. */
   onLinkSelection?: (passage: SelectedPassage) => void
+  /** The length the expand field starts with (T87: the canvas's, from its expansion width). */
+  defaultAnswerLength?: AnswerLength
 }
 
 const isAnswer = (turn: Turn): boolean => turn.role === 'assistant'
@@ -429,7 +431,13 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   const [notice, setNotice] = useState<string | null>(null)
   const { turns, onExpand, onUnfold, onRetryExpansion, onEditExpansion, onDismissExpansion } =
     options
-  const { allowImages = false, canExpandTurn = isAnswer, onHighlight, onLinkSelection } = options
+  const {
+    allowImages = false,
+    canExpandTurn = isAnswer,
+    onHighlight,
+    onLinkSelection,
+    defaultAnswerLength
+  } = options
 
   // Submits happen after the menu opened; read the newest turns, not the
   // closure captured when the menu rendered.
@@ -519,12 +527,13 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         x: at.x,
         y: at.y,
         allowImages,
+        ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
         // Enter on the field left blank is the plain define/explain answer (T84).
         onSubmit: (prompt, attachments, answerLength) =>
           submit(prompt.trim() ? prompt : undefined, attachments, answerLength)
       })
     },
-    [allowImages, submit]
+    [allowImages, defaultAnswerLength, submit]
   )
 
   const handleContextMenu = useCallback(
