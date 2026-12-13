@@ -7,13 +7,10 @@ function actionsWith(selected: string[] = []): CanvasKeyboardActions {
   const refs = {
     selectedRef: { current: new Set(selected) },
     linksRef: { current: [] },
-    framesRef: { current: [] },
-    viewportRef: { current: { x: 0, y: 0, zoom: 1 } },
-    clearGesture: null,
     closeHelp: null,
-    cancelPlacing: null,
-    cancelDraft: null,
-    resetTool: null
+    closeTree: null,
+    cancelPicking: null,
+    cancelDraft: null
   }
   return new Proxy(refs as unknown as CanvasKeyboardActions, {
     get: (target, name, receiver) => {
@@ -59,7 +56,7 @@ describe('canvas keys', () => {
   it.each([
     ['o', [], 'toggleOutline'],
     ['n', [], 'newSession'],
-    ['a', ['card'], 'askAboutSelection'],
+    ['t', [], 'addNote'],
     ['Enter', [], 'compose']
   ] as const)('%s opens its text field without typing into it', (key, selected, action) => {
     const actions = actionsWith([...selected])
@@ -86,23 +83,38 @@ describe('canvas keys', () => {
     expect(e.preventDefault).not.toHaveBeenCalled()
   })
 
-  it('resizes the selection with Alt+Shift+arrows, and keeps Alt+arrows for the view history', () => {
+  it("steps the selected answer's width with Alt+Shift+arrows, and keeps Alt+arrows for history", () => {
     const actions = actionsWith(['card'])
     const e = press('ArrowRight', actions, { altKey: true, shiftKey: true })
-    expect(actions.resizeSelection).toHaveBeenCalledWith('right')
+    expect(actions.stepWidth).toHaveBeenCalledWith(1)
     expect(e.preventDefault).toHaveBeenCalled()
-    press('ArrowUp', actions, { altKey: true, shiftKey: true })
-    expect(actions.resizeSelection).toHaveBeenLastCalledWith('top')
+    press('ArrowLeft', actions, { altKey: true, shiftKey: true })
+    expect(actions.stepWidth).toHaveBeenLastCalledWith(-1)
     press('ArrowLeft', actions, { altKey: true })
-    expect(actions.travelViewHistory).toHaveBeenCalledWith('back')
-    expect(actions.resizeSelection).toHaveBeenCalledTimes(2)
+    expect(actions.travelHistory).toHaveBeenCalledWith('back')
+    expect(actions.stepWidth).toHaveBeenCalledTimes(2)
   })
 
-  it('has nothing to resize with no selection', () => {
+  it('has no width to step with no selection', () => {
     const actions = actionsWith()
-    const e = press('ArrowDown', actions, { altKey: true, shiftKey: true })
-    expect(actions.resizeSelection).not.toHaveBeenCalled()
-    expect(e.preventDefault).not.toHaveBeenCalled()
+    press('ArrowRight', actions, { altKey: true, shiftKey: true })
+    expect(actions.stepWidth).not.toHaveBeenCalled()
+  })
+
+  // T89: ↑/↓ read along the thread, ←/→ switch branches, PgUp/PgDn page, − is the tree view.
+  it.each([
+    ['ArrowUp', 'stepThread', [-1, false]],
+    ['ArrowDown', 'stepThread', [1, false]],
+    ['Home', 'stepThread', [-1, true]],
+    ['End', 'stepThread', [1, true]],
+    ['ArrowLeft', 'switchBranch', [-1]],
+    ['ArrowRight', 'switchBranch', [1]],
+    ['PageDown', 'page', [1]],
+    ['-', 'openTree', []]
+  ] as const)('%s reads the canvas (%s)', (key, action, args) => {
+    const actions = actionsWith()
+    press(key, actions)
+    expect(actions[action]).toHaveBeenCalledWith(...args)
   })
 
   it('leaves Escape to the IME while text is being composed', () => {
@@ -177,9 +189,9 @@ describe('canvas keys', () => {
     expect(actions.clearSelection).toHaveBeenCalledOnce()
   })
 
-  // The shortcut list, a drag or a placement opened over a streaming card is let go first;
+  // The shortcut list, the tree view or a pick opened over a streaming card is let go first;
   // the answer keeps going.
-  it.each(['clearGesture', 'closeHelp', 'cancelPlacing', 'cancelDraft'] as const)(
+  it.each(['closeHelp', 'closeTree', 'cancelPicking', 'cancelDraft'] as const)(
     'lets %s go before it stops an answer',
     (name) => {
       const actions = actionsWith(['card'])
@@ -201,7 +213,7 @@ describe('canvas keys', () => {
     const e = press(key, actions, { shiftKey })
     expect(actions.openMenu).toHaveBeenCalledOnce()
     expect(e.preventDefault).toHaveBeenCalled()
-    expect(actions.chooseTool).not.toHaveBeenCalled()
+    expect(actions.newSession).not.toHaveBeenCalled()
   })
 
   it('opens no menu for F10 alone, or for the Menu key in a text field', () => {

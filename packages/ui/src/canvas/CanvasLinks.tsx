@@ -44,6 +44,11 @@ interface CanvasLinksProps {
   onLinkMenu: (e: React.MouseEvent, id: string) => void
   onEditLink: (id: string | null) => void
   onLabelLink: (id: string, label: string) => void
+  /**
+   * Cards that stand beside the thread as titles (T89): a branch's place says what it continues,
+   * so no session line runs to it and its relation is written on its title instead.
+   */
+  quietIds?: ReadonlySet<string>
 }
 
 type TermOffsets = Readonly<Record<string, CanvasPoint>>
@@ -196,7 +201,8 @@ function CanvasLinks({
   onSelectLink,
   onLinkMenu,
   onEditLink,
-  onLabelLink
+  onLabelLink,
+  quietIds
 }: CanvasLinksProps): React.JSX.Element {
   const [offsets, setOffsets] = useState<TermOffsets>({})
 
@@ -226,7 +232,7 @@ function CanvasLinks({
 
   const rectOf = new Map(cards.map((card) => [card.id, card.rect]))
   const cardOf = new Map(cards.map((card) => [card.id, card]))
-  const continuations = canvasContinuations(cards)
+  const continuations = canvasContinuations(cards).filter((item) => !quietIds?.has(item.id))
   const allSeams = continuations.filter((item) => item.kind === 'seam')
   // Seams are drawn above every card, so one under a third card has to be left out.
   const rankOf = (id: string | undefined): number => (id ? (stackRanks.get(id) ?? -1) : -1)
@@ -265,7 +271,7 @@ function CanvasLinks({
     return reach === 'none' ? [] : [{ ...item, reach, dim: dimClass(parent, item.id) }]
   })
   const termLinks = cards.filter(isLinked).flatMap((card) => {
-    if (allSeams.some((seam) => seam.id === card.id)) return []
+    if (allSeams.some((seam) => seam.id === card.id) || quietIds?.has(card.id)) return []
     const host = cardOf.get(card.hostId)
     if (!host) return []
     const raw = offsets[card.id] ?? { x: host.rect.w / 2, y: host.rect.h / 2 }

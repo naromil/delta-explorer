@@ -3,9 +3,9 @@ import type {
   CanvasExpansionCard,
   CanvasMessageCard,
   CanvasPageCard,
-  CanvasRect,
-  CanvasSide
+  CanvasRect
 } from '@delta/core/canvas'
+import type { LinearRole } from '@delta/core/linear-canvas'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../conversation/Markdown'
@@ -17,13 +17,10 @@ import { useToolActivity } from '../lib/tool-activity'
 import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
 import { cardKeyAction } from './card-keys'
-import { titleFontSize } from './far-face'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
 export interface CanvasCardActions {
-  onDragStart: (e: React.PointerEvent, id: string) => void
-  onResizeStart: (e: React.PointerEvent, id: string) => void
   onStop: (id: string) => void
   /** Retry on a failed card, Regenerate on a finished one: both use its current size. */
   /** `viaKey`: Shift+R, which always asks first; the button asks only when later cards would go. */
@@ -31,9 +28,8 @@ export interface CanvasCardActions {
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
   onEdit: (id: string, question: string) => boolean | Promise<boolean>
   onDelete: (id: string) => void
-  /** The keyboard's way to the `+`; a pointer goes through `onContinueStart`. */
-  onContinue: (id: string, side: CanvasSide) => void
-  onContinueStart: (e: React.PointerEvent, id: string, side: CanvasSide) => void
+  /** The `+` under a card of the thread: the composer continues it (Enter does the same). */
+  onContinue: (id: string) => void
   onContextMenu: (e: React.MouseEvent) => void
   onOpenExpansion: (expansionId: number) => void
   /** Back along the session: an expansion's term, or the card a message continues. */
@@ -43,7 +39,6 @@ export interface CanvasCardActions {
   /** A click that reached the card rather than a control inside it. */
   onCardClick: (e: React.MouseEvent, id: string) => void
   onCardMenu: (e: React.MouseEvent, id: string) => void
-  onToggleCollapse: (id: string) => void
   /** Expand or Silence a guidance mark in this card's answer. */
   onGuidance: (id: string, mark: GuidanceMark, action: GuidanceAction) => void
 }
@@ -66,11 +61,19 @@ interface CanvasCardViewProps extends CanvasCardActions {
   status: CanvasCardStatus
   /** Why the card has no answer, when `status` is `failed`. */
   failure?: string
-  dragging: boolean
-  /** Whether each side's `+` has open space to sit in. */
-  handleRight: boolean
-  handleBottom: boolean
-  /** Its height in the pile where cards overlap; a held card rises above all of them. */
+  /** The whole card, or its title bar alone (T89: cards off the main thread). */
+  face: 'full' | 'title'
+  /** How it takes part in the linear canvas: the thread, a title beside it, an unfolded level. */
+  role: LinearRole
+  /** How many cards hang from it that are folded away. */
+  hidden: number
+  /** An expansion that lies over the card it expands (#167 A). */
+  over: boolean
+  /** An expansion lies over this card from this far below its top; the rest is dimmed. */
+  under?: number
+  /** The last card of the thread shows its `+`, for continuing it with the pointer. */
+  continuable: boolean
+  /** Its height in the pile where cards overlap. */
   stackLevel: number
   pulsing: boolean
   dimmed: boolean
@@ -87,6 +90,13 @@ interface CanvasCardViewProps extends CanvasCardActions {
 const noop = (): void => undefined
 
 const CARD_KIND_LABEL = { message: 'Question', expansion: 'Expansion', page: 'Page' } as const
+
+/** What a title beside the thread is, said before its words. */
+const ROLE_LABEL: Partial<Record<LinearRole, string>> = {
+  branch: 'Branch',
+  expansion: 'Expansion',
+  visual: 'Visual'
+}
 
 function Skeleton({ lines }: { lines: number }): React.JSX.Element {
   return (
@@ -176,11 +186,21 @@ function CardQuestionEditor({
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
   const { marks, title, onGuidance } = props
-  const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
-    props
-  const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
-  const { onDragStart, onStop, onRegenerate, onEdit, onDelete } = props
-  const { onContinue, onContinueStart } = props
+  const {
+    face,
+    role,
+    hidden,
+    over,
+    under,
+    continuable,
+    stackLevel,
+    pulsing,
+    dimmed,
+    selected,
+    onPath
+  } = props
+  const { continued, pulseTermId, onCardClick, onCardMenu } = props
+  const { onStop, onRegenerate, onEdit, onDelete, onContinue } = props
   const { onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
   const cardId = card.id
   const handleGuidance = useCallback(
@@ -270,23 +290,27 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     [onOpenExpansion, pulseTermId]
   )
 
-  const collapsed = card.collapsedFrom !== undefined
+  // A title beside the thread shows its title bar alone; the card's stored collapse means nothing here.
+  const collapsed = face === 'title'
   const classes = [
     'canvas-card',
     `canvas-card--${card.kind}`,
-    collapsed ? 'is-collapsed' : '',
+    collapsed ? 'is-collapsed is-title' : '',
+    `is-${role}`,
+    over ? 'is-over' : '',
+    under !== undefined ? 'is-under' : '',
+    hidden > 0 ? 'has-folded' : '',
     selected ? 'is-selected' : '',
     onPath ? 'is-on-path' : '',
     status === 'streaming' ? 'is-streaming' : '',
     status === 'failed' ? 'is-failed' : '',
-    dragging ? 'is-dragging' : '',
     pulsing ? 'is-pulsing' : '',
     dimmed ? 'is-dimmed' : '',
     continued ? 'is-continued' : ''
   ]
     .filter(Boolean)
     .join(' ')
-  const canContinue = status === 'done' && !collapsed
+  const canContinue = status === 'done' && !collapsed && continuable
   const waiting = status === 'streaming' && answer === ''
   const toolActivity = useToolActivity()
   const activity =
@@ -305,15 +329,12 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const label = question ? `${caption}: ${question}` : caption
   // A titled answer names itself in the title bar; the question is then the body's first line.
   const heading = title || label
-  // Far out a finished titled card shows its title sized to fill the card; one collapsed to its
-  // title bar, or without a title yet, shows its heading at the size a question gets.
-  const face = title && status === 'done' && !collapsed ? title : undefined
-  const faceStyle = face
-    ? ({
-        '--face-fit': `${titleFontSize(rect.w, rect.h, face)}px`,
-        '--face-h': `${rect.h}px`
-      } as React.CSSProperties)
-    : undefined
+  // A branch the model added says how it relates to the card it continues (`relation`).
+  const roleLabel = !collapsed
+    ? undefined
+    : role === 'branch' && card.kind === 'message' && card.relation
+      ? card.relation
+      : ROLE_LABEL[role]
 
   return (
     <article
@@ -329,7 +350,8 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           transform: `translate(${rect.x}px, ${rect.y}px)`,
           width: rect.w,
           height: rect.h,
-          zIndex: dragging ? undefined : stackLevel
+          zIndex: stackLevel,
+          ...(under !== undefined ? { '--under': `${under}px` } : {})
         } as React.CSSProperties
       }
       onClick={(e) => onCardClick(e, card.id)}
@@ -356,16 +378,23 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       <div className="canvas-card-surface">
         <header
           className="canvas-card-header"
-          title="Drag to move, double-click to zoom"
-          onPointerDown={(e) => onDragStart(e, card.id)}
+          title={collapsed ? 'Click to read, Ctrl+click to show what hangs from it' : undefined}
           onContextMenu={(e) => onCardMenu(e, card.id)}
         >
           <div className="canvas-card-caption">
-            {card.kind !== 'message' ? (
-              <span className="canvas-card-kind">{CARD_KIND_LABEL[card.kind]}</span>
+            {roleLabel || card.kind !== 'message' ? (
+              <span className="canvas-card-kind">{roleLabel ?? CARD_KIND_LABEL[card.kind]}</span>
             ) : null}
             <span title={label}>{heading}</span>
           </div>
+          {hidden > 0 ? (
+            <span
+              className="canvas-card-folded"
+              title={`${hidden} more folded here. Ctrl+click to show them.`}
+            >
+              +{hidden}
+            </span>
+          ) : null}
           <div className="canvas-card-actions">
             {card.kind === 'message' && card.parentId !== undefined ? (
               <button
@@ -472,17 +501,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             ) : null}
             <button
               type="button"
-              className="canvas-icon-btn"
-              aria-label={collapsed ? 'Expand (.)' : 'Collapse to title (.)'}
-              title={collapsed ? 'Expand (.)' : 'Collapse to title (.)'}
-              onClick={() => onToggleCollapse(card.id)}
-            >
-              <ActionIcon>
-                <path d={collapsed ? 'M6 9l6 6 6-6' : 'M6 15l6-6 6 6'} />
-              </ActionIcon>
-            </button>
-            <button
-              type="button"
               className="canvas-icon-btn canvas-icon-btn--close"
               aria-label="Delete (Delete)"
               title="Delete (Delete)"
@@ -550,39 +568,14 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             </div>
           )}
         </div>
-        <div
-          className={face ? 'canvas-card-lod is-title' : 'canvas-card-lod'}
-          style={faceStyle}
-          onPointerDown={(e) => onDragStart(e, card.id)}
-          onContextMenu={(e) => onCardMenu(e, card.id)}
-        >
-          {face ?? heading}
-        </div>
       </div>
-      {canContinue && handleRight ? (
-        <button
-          type="button"
-          className="canvas-continue canvas-continue--right"
-          aria-label="Continue on the right (Shift+Enter)"
-          title="Click to continue here (Shift+Enter). Drag to place it, or onto a new message to link."
-          onPointerDown={(e) => onContinueStart(e, card.id, 'right')}
-          onClick={(e) => {
-            if (e.detail === 0) onContinue(card.id, 'right')
-          }}
-        >
-          +
-        </button>
-      ) : null}
-      {canContinue && handleBottom ? (
+      {canContinue ? (
         <button
           type="button"
           className="canvas-continue canvas-continue--bottom"
-          aria-label="Reply below (Enter)"
-          title="Click to continue here (Enter). Drag to place it, or onto a new message to link."
-          onPointerDown={(e) => onContinueStart(e, card.id, 'bottom')}
-          onClick={(e) => {
-            if (e.detail === 0) onContinue(card.id, 'bottom')
-          }}
+          aria-label="Continue below (Enter)"
+          title="Continue below (Enter)"
+          onClick={() => onContinue(card.id)}
         >
           +
         </button>

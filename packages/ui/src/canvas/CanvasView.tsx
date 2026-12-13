@@ -1,91 +1,32 @@
 import type { AnswerLength } from '@delta/core/answer-length'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type {
-  CanvasCard,
-  CanvasLinkContext,
-  CanvasPoint,
-  CanvasRect,
-  CanvasSide,
-  CanvasViewport,
-  SnapResult
-} from '@delta/core/canvas'
+import type { CanvasCard, CanvasLinkContext, CanvasPoint, CanvasRect } from '@delta/core/canvas'
 import {
-  CLICK_DRAG_LIMIT,
-  DEFAULT_EXPANSION_SIZE,
   BOTH_AXES,
+  CANVAS_COLORS,
+  DEFAULT_EXPANSION_SIZE,
   DEFAULT_MESSAGE_SIZE,
   DEFAULT_NOTE_SIZE,
-  FAR_ZOOM,
-  MIN_EXPANSION_SIZE,
-  MIN_FRAME_SIZE,
-  MIN_MESSAGE_SIZE,
-  MIN_NOTE_SIZE,
-  adjacentSlot,
-  cardRects,
-  cardStackRanks,
   cascadeCardIds,
-  containsPoint,
-  continuationCandidates,
-  continueHandleBlocked,
-  draftGrowth,
-  fitViewport,
-  fitsOnScreen,
-  gridSpacing,
-  nearestCardInDirection,
-  clickRectAt,
-  minCardSize,
   defaultAnswerLengthForWidth,
-  steppedCardWidth,
+  gridSpacing,
   openCardSize,
-  successorSize,
-  rectAgainst,
-  rectCenteredAt,
-  rectFromCorner,
-  rectClearOf,
-  rectFromPoints,
-  rectsOverlap,
-  resizeCard,
-  resizeFollowerIds,
-  resizeDraftRect,
-  resizeCorner,
-  resizeKeyStep,
-  resolveMove,
-  sessionCardIds,
-  turnsThroughCard,
   screenToWorld,
-  snapEdges,
-  snapMove,
-  unionRect,
-  visibleWorldRect,
-  zoomAt,
+  sessionCardIds,
+  steppedCardWidth,
+  turnsThroughCard,
   QUOTE_TEXT_LIMIT
 } from '@delta/core/canvas'
-import type { CanvasArrangeResult } from '@delta/core/canvas-arrange'
-import {
-  alignSelection,
-  distributeSelection,
-  selectionBlockCount
-} from '@delta/core/canvas-arrange'
-import { tidySelection } from '@delta/core/canvas-tidy'
 import { canvasOutline } from '@delta/core/canvas-outline'
-import {
-  boundsOf,
-  cardAtPoint,
-  cardsInsideFrame,
-  marqueeHits,
-  movingBounds,
-  movingForSelection,
-  selectedCards,
-  selectionMarkdown,
-  sessionAncestorIds,
-  sharedColor
-} from '@delta/core/canvas-selection'
+import { selectedCards, selectionMarkdown } from '@delta/core/canvas-selection'
 import type { CanvasContextLink } from '@delta/core/canvas-context'
 import { contextExcerpts, sessionContextLinks } from '@delta/core/canvas-context'
 import { guidanceCardRect } from '@delta/core/canvas-spawn'
 import { estimateTokens } from '@delta/core/context-budget'
+import { LINEAR_DRAFT_ID, expansionSide } from '@delta/core/linear-canvas'
+import { upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
-import { findExpansionInTurns, flattenMarkdown } from '@delta/core/rich-text'
+import { findExpansionInTurns } from '@delta/core/rich-text'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
 import ExpandPrompt from '../conversation/ExpandPrompt'
@@ -100,97 +41,53 @@ import type { ConversationMeta, Turn } from '@delta/core/conversation'
 import type { ViewportMotion } from '../lib/viewport-motion'
 import { createViewportMotion } from '../lib/viewport-motion'
 import CanvasCardView from './CanvasCardView'
-import { CanvasEmpty, CanvasHint, CanvasTitleBar, CanvasZoomBar } from './CanvasChrome'
+import { CanvasEmpty, CanvasHint, CanvasTitleBar, CanvasViewBar } from './CanvasChrome'
 import type { CanvasExportState } from './CanvasChrome'
 import type { CanvasCardActions } from './CanvasCardView'
 import type { CanvasDraftContext } from './CanvasDraft'
 import CanvasDraft from './CanvasDraft'
-import CanvasFrameView from './CanvasFrames'
 import CanvasLinks from './CanvasLinks'
-import type { CanvasMinimapHandle } from './CanvasMinimap'
-import CanvasMinimap from './CanvasMinimap'
 import CanvasNoteView, { CanvasNoteDraft } from './CanvasNoteView'
 import CanvasOutline from './CanvasOutline'
-import CanvasSelectionBar from './CanvasSelectionBar'
 import CanvasShortcuts from './CanvasShortcuts'
+import CanvasTreeView from './CanvasTreeView'
 import ConfirmDialog from '../conversation/ConfirmDialog'
 import type { ConfirmRequest } from '../conversation/ConfirmDialog'
-import type { CanvasTool } from './CanvasToolRail'
-import CanvasToolRail from './CanvasToolRail'
 import {
   cascadeConfirmation,
-  cornerName,
+  cardHeightAt,
   deletedNotice,
   dependentsPhrase,
-  cardHeightAt,
-  readMinimapPreference,
-  releaseFocus,
-  saveMinimapPreference
+  releaseFocus
 } from './board-helpers'
 import { cardContent } from './card-content'
-import { cardsToTitle, farFade, paintFarFade } from './far-face'
-import { createRightDrag } from './right-drag'
-import {
-  cardMenuItems,
-  frameMenuItems,
-  historyMenuItems,
-  linkMenuItems,
-  planeMenuItems
-} from './canvas-menus'
+import { cardMenuItems, historyMenuItems, linkMenuItems, planeMenuItems } from './canvas-menus'
 import { useFocusOnPlane, useWheelOnPlane } from './useBoardSurface'
 import { useBoardNavigation } from './useBoardNavigation'
 import { useBoardNotice } from './useBoardNotice'
-import { useCanvasKeyboard } from './useCanvasKeyboard'
-import { useEdgePan } from './useEdgePan'
+import { handleReadingKey, useCanvasKeyboard } from './useCanvasKeyboard'
+import { useLinearView } from './useLinearView'
 import { useUiHost } from '../host'
 import { useMaterialsDrop } from '../lib/materials-drop'
-import type { DropPoint } from '../lib/materials-drop'
 import MaterialChips from '../conversation/MaterialChips'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
 
-import type {
-  Canvas,
-  CanvasNotice,
-  Draft,
-  DrawKind,
-  DrawOutcome,
-  Gesture,
-  Placing
-} from './board-model'
+import type { Canvas, CanvasNotice, Draft } from './board-model'
 import {
-  ALREADY_TIDY,
-  ARROW_SIDES,
-  CONNECT_ANOTHER,
-  DEFAULT_FRAME_SIZE,
   DOUBLE_PRESS_MS,
   draftLinkKey,
-  DRAG_START_PX,
   EXPORT_SAVED_MS,
-  MINIMAP_DRAG_PACE,
-  EXTEND_HINT,
   FAILED_PARENT,
-  FRAME_PADDING,
-  LINK_IN_HISTORY,
   NARROW_VIEW_PX,
-  NEW_SESSION_GAP,
-  NO_CARD_TO_CONNECT,
   NO_CONTINUE_FAILED,
-  NUDGE,
-  NUDGE_LARGE,
   OUTLINE_WIDTH,
   PASSAGE_ANOTHER,
   PASSAGE_NO_TARGET,
   PASSAGE_SOURCE_GONE,
-  REFUSE_ARRANGE,
-  REFUSE_TOO_SMALL,
-  SIZE_HINT,
-  SNAP_SCREEN_PX,
-  TOOL_HINTS,
   VIEWPORT_TRANSITION_MS,
   WAITING_CONTEXT,
-  WAITING_PARENT,
-  withDraftRect
+  WAITING_PARENT
 } from './board-model'
 
 /** A right click, or the Menu key's stand-in for one: where the menu opens and what was under it. */
@@ -202,8 +99,24 @@ interface MenuEvent {
   stopPropagation?: () => void
 }
 
-/** How far inside a card, frame or connection the Menu key opens its menu, in screen pixels. */
+/** How far inside a card or connection the Menu key opens its menu, in screen pixels. */
 const MENU_KEY_INSET = 12
+/** The composer's height before it is sent; the answer then sizes the card. */
+const DRAFT_HEIGHT = 220
+/** Above the main card when it is taller than the view, in screen pixels. */
+const READING_TOP = 72
+/** Around a short main card held in the middle of the view. */
+const READING_MARGIN = 48
+/** The newest lines a streaming main card keeps on screen while the view follows it. */
+const FOLLOW_TAIL = 200
+/** Kept clear at either side of the view when the titles beside the thread are shown whole. */
+const SIDE_EDGE = 16
+/** How much of the view PgUp and PgDn move. */
+const PAGE_SHARE = 0.85
+/** The cards whose titles the tree view asks for at once, at most. */
+const TREE_TITLE_LIMIT = 24
+/** Cards read before the main card, for Alt+Left. */
+const READ_HISTORY_LIMIT = 50
 
 export interface CanvasViewProps {
   canvas: Canvas
@@ -222,6 +135,19 @@ export interface CanvasViewProps {
   focusExpansion?: { canvasId: string; expansionId: number; key: number } | null
 }
 
+/** The words a card is known by in a list: its title, else its question, or a note's text. */
+function cardLabel(card: CanvasCard, canvas: Canvas): string {
+  if (card.kind === 'note') return card.text.replace(/\s+/g, ' ').trim() || 'Note'
+  const content = cardContent(card, canvas)
+  return content.title || content.question || content.caption || 'Untitled'
+}
+
+/**
+ * The linear canvas (T89, *Convenient Interaction of Canvas*): the main thread runs down one
+ * centred column, the main card held in the middle of the view; what branches or expands from it
+ * stands beside it as titles (`useLinearView`, `linearLayout`). Nothing is placed by hand: cards
+ * are added by key or by `+`, read with ↑/↓ and ←/→, and zooming out is the tree view.
+ */
 function CanvasBoard({
   canvas,
   onOpenSearch,
@@ -231,46 +157,38 @@ function CanvasBoard({
   focusExpansion
 }: CanvasViewProps): React.JSX.Element {
   const host = useUiHost()
-  const { cards, frames, links, stack, viewport, turns, setViewport, moveItems, raiseCards } =
-    canvas
+  const { cards, links, viewport, turns, setViewport, moveItems } = canvas
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const [tool, setTool] = useState<CanvasTool>(cards.length === 0 ? 'answer' : 'select')
-  const [gesture, setGesture] = useState<Gesture | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const draftRef = useRef(draft)
   useEffect(() => {
     draftRef.current = draft
   }, [draft])
-  const [placing, setPlacing] = useState<Placing | null>(null)
   /** A passage chosen with Link…, waiting for a click on the card that receives it. */
   const [linkingPassage, setLinkingPassage] = useState<{ from: string; quote: string } | null>(null)
   const { notice, showNotice, clearNotice } = useBoardNotice()
   /*
-   * Files and folders dragged in from the desktop belong to this canvas, and a card at the drop
-   * point starts reading them at once, with no step after the drop (T77, #144-#146).
+   * Files and folders dragged in from the desktop belong to this canvas, and a card starts
+   * reading them at once, with no step after the drop (T77, #144-#146).
    */
-  const materialsDroppedRef = useRef<(items: MaterialRef[], point: DropPoint) => void>(() => {})
+  const materialsDroppedRef = useRef<(items: MaterialRef[]) => void>(() => {})
   const onMaterialsDropped = useCallback(
-    (items: MaterialRef[], point: DropPoint): void => materialsDroppedRef.current(items, point),
+    (items: MaterialRef[]): void => materialsDroppedRef.current(items),
     []
   )
   const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
-  const [noteDraft, setNoteDraft] = useState<{ key: number; rect: CanvasRect } | null>(null)
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
-  const [editingFrameId, setEditingFrameId] = useState<string | null>(null)
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null)
   const [outlineOpen, setOutlineOpen] = useState(false)
   const [outlineFocus, setOutlineFocus] = useState(0)
   const [searchMatches, setSearchMatches] = useState<ReadonlySet<string> | null>(null)
-  const [minimapOpen, setMinimapOpen] = useState(readMinimapPreference)
-  const [hoverCardId, setHoverCardId] = useState<string | null>(null)
   const outlineOpenRef = useRef(outlineOpen)
   useEffect(() => {
     outlineOpenRef.current = outlineOpen
   }, [outlineOpen])
+  const [treeOpen, setTreeOpen] = useState(false)
   const [animating, setAnimating] = useState(false)
-  const [spaceHeld, setSpaceHeld] = useState(false)
   const [listMenu, setListMenu] = useState<ContextMenuState | null>(null)
   const [exportState, setExportState] = useState<CanvasExportState>('idle')
   const [helpOpen, setHelpOpen] = useState(false)
@@ -284,69 +202,68 @@ function CanvasBoard({
   /* The Menu key's handler is made after the keyboard hook, so the hook reaches it through here. */
   const menuFromKeysRef = useRef<() => void>(() => {})
   /**
-   * Like a chat pinned to its bottom: while true, the viewport keeps the waiting
-   * draft and the answer it follows on screen. Moving the view by hand lets go.
+   * Like a chat pinned to its bottom: while true, the view keeps the waiting draft, or the
+   * newest lines of the main card's answer, on screen. Moving the view by hand lets go.
    */
   const followRef = useRef(true)
   const animationTimerRef = useRef<number | null>(null)
   const exportTimerRef = useRef<number | null>(null)
-
-  const worldRef = useRef<HTMLDivElement>(null)
-  const zoomValueRef = useRef<HTMLSpanElement>(null)
-  const minimapRef = useRef<CanvasMinimapHandle>(null)
-  /** Where the pointer last was on the surface: for edge panning and pasting. */
-  const lastPointerRef = useRef<{ clientX: number; clientY: number } | null>(null)
-  /** Where the gesture under way began: a press that has not moved does not edge-pan. */
-  const pressRef = useRef<{ clientX: number; clientY: number } | null>(null)
   const lastPressRef = useRef<{ key: string; at: number } | null>(null)
-  const doublePressedRef = useRef(false)
-  const lastCopyRef = useRef<{ text: string; ids: ReadonlySet<string> } | null>(null)
-  const zoomToItemRef = useRef<(id: string) => void>(() => undefined)
+  const lastCopyRef = useRef<string | null>(null)
+  const worldRef = useRef<HTMLDivElement>(null)
   const motionRef = useRef<ViewportMotion | null>(null)
-
   const viewportRef = useRef(viewport)
-  /** The fade last painted, so a frame that does not change it restyles no card. */
-  const farFadeRef = useRef(-1)
-  const paintViewport = useCallback((next: CanvasViewport): void => {
+
+  /* ---- The linear layout ---- */
+
+  const draftShape = useMemo(
+    () =>
+      draft
+        ? {
+            ...(draft.parentId !== undefined ? { parentId: draft.parentId } : {}),
+            w: draft.rect.w,
+            h: draft.rect.h
+          }
+        : null,
+    [draft]
+  )
+  const linear = useLinearView(cards, draftShape, surfaceRef)
+  const { layout, mainId, viewCards, setMain, toggleFold } = linear
+
+  const cardsRef = useRef(cards)
+  const viewCardsRef = useRef(viewCards)
+  const linksRef = useRef(links)
+  const selectedRef = useRef(selectedIds)
+  const mainRef = useRef(mainId)
+  const layoutRef = useRef(layout)
+  useLayoutEffect(() => {
+    cardsRef.current = cards
+    viewCardsRef.current = viewCards
+    linksRef.current = links
+    selectedRef.current = selectedIds
+    mainRef.current = mainId
+    layoutRef.current = layout
+  }, [cards, layout, links, mainId, selectedIds, viewCards])
+
+  /* ---- The plane: it only ever moves up and down, at 100% ---- */
+
+  const paintViewport = useCallback((next: { x: number; y: number; zoom: number }): void => {
     viewportRef.current = next
-    const { x, y, zoom } = next
-    const grid = gridSpacing(zoom)
-    if (worldRef.current) {
-      worldRef.current.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`
-    }
+    const { x, y } = next
+    const grid = gridSpacing(1)
+    if (worldRef.current) worldRef.current.style.transform = `translate(${x}px, ${y}px)`
     if (surfaceRef.current) {
       surfaceRef.current.style.backgroundSize = `${grid}px ${grid}px`
       surfaceRef.current.style.backgroundPosition = `${x}px ${y}px`
-      // Frame by frame, unlike `data-far`: zooming out, the answers fade into their faces.
-      const fade = farFade(zoom)
-      if (fade !== farFadeRef.current) {
-        farFadeRef.current = fade
-        paintFarFade(surfaceRef.current, fade)
-      }
     }
-    if (zoomValueRef.current) zoomValueRef.current.textContent = `${Math.round(zoom * 100)}%`
-    minimapRef.current?.paint(next)
   }, [])
 
   // The plane's position is never a React style prop: frames in motion are written
   // directly, and React's diff would skip a viewport equal to the one it last rendered.
   useLayoutEffect(() => {
     paintViewport(viewport)
-    // Inherited by every card, so it is restyled only at rest, never frame by frame.
-    worldRef.current?.style.setProperty('--canvas-zoom', String(viewport.zoom))
-    surfaceRef.current?.toggleAttribute('data-far', viewport.zoom < FAR_ZOOM)
+    worldRef.current?.style.setProperty('--canvas-zoom', '1')
   }, [paintViewport, viewport])
-
-  /*
-   * Zoomed out far enough that faces show, the finished cards on screen that have no title
-   * yet (answered before titles, or while the pass failed) are named once (#157), so the
-   * cost comes only for cards the user looks at this way.
-   */
-  const titleCards = canvas.titleCards
-  useEffect(() => {
-    const ids = cardsToTitle(cards, viewport, surfaceBox, (card) => cardContent(card, canvas))
-    if (ids.length > 0) titleCards(ids)
-  }, [canvas, cards, titleCards, surfaceBox, viewport])
 
   useEffect(() => {
     const motion = createViewportMotion({
@@ -364,10 +281,6 @@ function CanvasBoard({
   useEffect(() => {
     canvasRef.current = canvas
   }, [canvas])
-
-  const unfollow = useCallback((): void => {
-    followRef.current = false
-  }, [])
 
   useEffect(() => {
     return () => {
@@ -397,12 +310,17 @@ function CanvasBoard({
     return () => observer.disconnect()
   }, [])
 
-  /** Eases to a viewport; panning and wheel zoom go through `motionRef` instead. */
+  /** Eases to a view; the wheel and paging go through `motionRef` instead. */
   const glideTo = useCallback(
-    (next: CanvasViewport): void => {
+    (next: { x: number; y: number }): void => {
       motionRef.current?.settle()
+      const current = viewportRef.current
+      if (Math.abs(current.x - next.x) < 0.5 && Math.abs(current.y - next.y) < 0.5) return
       setAnimating(true)
-      setViewport(next)
+      const target = { x: next.x, y: next.y, zoom: 1 }
+      setViewport(target)
+      // Read at once by whatever moves the view next in this frame, before the target is painted.
+      viewportRef.current = target
       if (animationTimerRef.current !== null) window.clearTimeout(animationTimerRef.current)
       animationTimerRef.current = window.setTimeout(
         () => setAnimating(false),
@@ -412,82 +330,298 @@ function CanvasBoard({
     [setViewport]
   )
 
-  const pointerOnSurface = useCallback((e: { clientX: number; clientY: number }): CanvasPoint => {
+  const pointerInWorld = useCallback((e: { clientX: number; clientY: number }): CanvasPoint => {
     const box = surfaceRef.current?.getBoundingClientRect()
-    return { x: e.clientX - (box?.left ?? 0), y: e.clientY - (box?.top ?? 0) }
+    return screenToWorld(viewportRef.current, {
+      x: e.clientX - (box?.left ?? 0),
+      y: e.clientY - (box?.top ?? 0)
+    })
   }, [])
 
-  const pointerInWorld = useCallback(
-    (e: { clientX: number; clientY: number }): CanvasPoint =>
-      screenToWorld(viewportRef.current, pointerOnSurface(e)),
-    [pointerOnSurface]
+  // How far the layout reaches either side of the column's middle.
+  const extent = useMemo(() => {
+    const rects = [...layout.items.values()].map((item) => item.rect)
+    if (layout.draft) rects.push(layout.draft)
+    if (rects.length === 0) return null
+    return {
+      left: Math.min(...rects.map((rect) => rect.x)),
+      right: Math.max(...rects.map((rect) => rect.x + rect.w))
+    }
+  }, [layout])
+
+  /**
+   * Where the column's middle stands across the view: the middle of what the outline leaves open,
+   * moved only as far as it takes to show the titles beside the thread when the view is narrow.
+   */
+  const columnCentre = useCallback((): number => {
+    const { width } = surfaceSize()
+    const left = outlineOpenRef.current ? OUTLINE_WIDTH : 0
+    const centre = left + (width - left) / 2
+    if (!extent || extent.right - extent.left > width - left - SIDE_EDGE * 2) return centre
+    const lowest = left + SIDE_EDGE - extent.left
+    const highest = width - SIDE_EDGE - extent.right
+    return Math.min(Math.max(centre, lowest), highest)
+  }, [extent, surfaceSize])
+
+  /**
+   * "The main card is always centered by default": across, the column's middle; down, the card's
+   * middle, or its top near the top of the view when it is taller than the view.
+   */
+  const readingView = useCallback(
+    (rect: CanvasRect): { x: number; y: number } => {
+      const { height } = surfaceSize()
+      const x = columnCentre()
+      const fits = rect.h + READING_MARGIN * 2 <= height
+      return {
+        x,
+        y: fits ? height / 2 - (rect.y + rect.h / 2) : READING_TOP - rect.y
+      }
+    },
+    [columnCentre, surfaceSize]
   )
 
-  /* ---- Expansions: choose a term, then draw its size ---- */
+  /** The smallest move up or down that brings a rectangle on screen; none when it is. */
+  const revealOnScreen = useCallback(
+    (rect: CanvasRect): void => {
+      const { height } = surfaceSize()
+      const view = viewportRef.current
+      const top = rect.y + view.y
+      const bottom = top + rect.h
+      let y = view.y
+      if (rect.h > height - READING_MARGIN * 2 || top < READING_MARGIN) {
+        y = view.y + READING_MARGIN - top
+      } else if (bottom > height - READING_MARGIN) {
+        y = view.y + height - READING_MARGIN - bottom
+      }
+      glideTo({ x: columnCentre(), y })
+    },
+    [columnCentre, glideTo, surfaceSize]
+  )
 
-  const cardsRef = useRef(cards)
-  const stackRef = useRef(stack)
-  const framesRef = useRef(frames)
-  const linksRef = useRef(links)
-  const selectedRef = useRef(selectedIds)
-  useEffect(() => {
-    cardsRef.current = cards
-    framesRef.current = frames
-    linksRef.current = links
-    stackRef.current = stack
-    selectedRef.current = selectedIds
-  }, [cards, frames, links, selectedIds, stack])
+  /* ---- Choosing what is read ---- */
 
-  // However a card came to be chosen, by key, outline or marquee, it should be visible.
-  useEffect(() => raiseCards(selectedIds), [raiseCards, selectedIds])
+  const backRef = useRef<string[]>([])
+  const forwardRef = useRef<string[]>([])
 
-  const select = useCallback((ids: Iterable<string>): void => {
-    const next = new Set(ids)
-    selectedRef.current = next
-    setSelectedIds(next)
-  }, [])
+  /** Selects one card, which becomes the main card; links select without moving anything. */
+  const select = useCallback(
+    (ids: Iterable<string>): void => {
+      const next = new Set(ids)
+      selectedRef.current = next
+      setSelectedIds(next)
+      const only = next.size === 1 ? [...next][0] : undefined
+      // A card just asked is not in the list yet, so only a connection is told apart.
+      if (only === undefined || linksRef.current.some((link) => link.id === only)) return
+      currentIdRef.current = only
+      const previous = mainRef.current
+      if (previous !== null && previous !== only) {
+        backRef.current = [...backRef.current, previous].slice(-READ_HISTORY_LIMIT)
+        forwardRef.current = []
+      }
+      setMain(only)
+    },
+    [setMain]
+  )
 
   // Undo, a cascade or a canvas load can take away what was selected.
   useEffect(() => {
-    const known = new Set([
-      ...cards.map((card) => card.id),
-      ...frames.map((frame) => frame.id),
-      ...links.map((link) => link.id)
-    ])
+    const known = new Set([...cards.map((card) => card.id), ...links.map((link) => link.id)])
     const kept = [...selectedRef.current].filter((id) => known.has(id))
-    if (kept.length !== selectedRef.current.size) select(kept)
-  }, [cards, frames, links, select])
+    if (kept.length !== selectedRef.current.size) {
+      selectedRef.current = new Set(kept)
+      setSelectedIds(new Set(kept))
+    }
+  }, [cards, links])
 
-  const placeSelection = useCallback<ExpandRequest>(
-    (turnId, target, prompt, _images, answerLength) => {
-      const host = cardsRef.current.find((card) =>
-        target.parentExpansionId !== undefined
-          ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
-          : (card.kind === 'message' || card.kind === 'page') && card.turnId === turnId
-      )
-      if (!host) return { ok: false as const, reason: 'turn-not-found' }
-      window.getSelection()?.removeAllRanges()
-      setDraft(null)
-      setPlacing({
-        turnId,
-        target,
-        ...(prompt !== undefined ? { prompt } : {}),
-        ...(answerLength ? { answerLength } : {}),
-        hostId: host.id,
-        label: flattenMarkdown(target.selection ?? '').slice(0, 40)
-      })
-      return { ok: true as const }
+  /*
+   * The main card stays where the reader is looking: a new main card is brought to the middle,
+   * and when the layout moves the same one (a card above it grew, a title stepped aside), the view
+   * moves with it, so it never jumps under the reader.
+   */
+  const mainItem = mainId === null ? undefined : layout.items.get(mainId)
+  const placedMainRef = useRef<{ id: string; rect: CanvasRect } | null>(null)
+  useLayoutEffect(() => {
+    if (!mainItem || mainId === null || surfaceBox.width === 0 || treeOpen) return
+    const placed = placedMainRef.current
+    placedMainRef.current = { id: mainId, rect: mainItem.rect }
+    if (draft) return
+    if (!placed || placed.id !== mainId) {
+      glideTo(readingView(mainItem.rect))
+      return
+    }
+    const dx = mainItem.rect.x - placed.rect.x
+    const dy = mainItem.rect.y - placed.rect.y
+    if (dx === 0 && dy === 0) return
+    motionRef.current?.settle()
+    const view = viewportRef.current
+    const next = { x: view.x - dx, y: view.y - dy, zoom: 1 }
+    paintViewport(next)
+    setViewport(next)
+  }, [
+    draft,
+    glideTo,
+    mainId,
+    mainItem,
+    paintViewport,
+    readingView,
+    setViewport,
+    surfaceBox.width,
+    treeOpen
+  ])
+
+  const recentre = useCallback((): void => {
+    const item = mainRef.current === null ? undefined : layoutRef.current.items.get(mainRef.current)
+    if (!item) return
+    followRef.current = true
+    glideTo(readingView(item.rect))
+  }, [glideTo, readingView])
+
+  // A width the outline or the window changed: the column moves back to the middle.
+  useEffect(() => {
+    if (surfaceBox.width === 0) return
+    const view = viewportRef.current
+    const x = columnCentre()
+    if (Math.abs(view.x - x) > 0.5) glideTo({ x, y: view.y })
+  }, [columnCentre, glideTo, surfaceBox.width])
+
+  /* ---- Navigation ---- */
+
+  const {
+    pulseId,
+    pulseTerm,
+    focusCard,
+    goToSource,
+    handleOpenExpansion,
+    handleFollowLink,
+    handleFollowRelation,
+    goToItem
+  } = useBoardNavigation({ surfaceRef, cardsRef, viewCardsRef, pointerInWorld, select })
+
+  const travelHistory = useCallback(
+    (direction: 'back' | 'forward'): void => {
+      const [from, to] = direction === 'back' ? [backRef, forwardRef] : [forwardRef, backRef]
+      const known = (id: string): boolean => cardsRef.current.some((card) => card.id === id)
+      from.current = from.current.filter(known)
+      const next = from.current.at(-1)
+      if (next === undefined) return
+      from.current = from.current.slice(0, -1)
+      if (mainRef.current !== null) to.current = [...to.current, mainRef.current]
+      selectedRef.current = new Set([next])
+      setSelectedIds(new Set([next]))
+      setMain(next)
     },
-    []
+    [setMain]
   )
 
+  const stepThread = useCallback(
+    (direction: -1 | 1, far: boolean): void => {
+      const thread = layoutRef.current.thread.filter((id) => id !== LINEAR_DRAFT_ID)
+      const next = far ? thread.at(direction < 0 ? 0 : -1) : linear.threadStep(direction)
+      if (next !== undefined && next !== mainRef.current) focusCard(next)
+    },
+    [focusCard, linear]
+  )
+
+  const switchBranch = useCallback(
+    (direction: -1 | 1): void => {
+      const before = mainRef.current
+      const next = linear.switchBranch(direction)
+      if (next === null) {
+        showNotice(direction < 0 ? 'No older branch here.' : 'No newer branch here.')
+        return
+      }
+      if (next !== before && cardsRef.current.some((card) => card.id === next)) {
+        selectedRef.current = new Set([next])
+        setSelectedIds(new Set([next]))
+        if (mainRef.current === next) focusCard(next)
+      }
+    },
+    [focusCard, linear, showNotice]
+  )
+
+  const page = useCallback(
+    (direction: -1 | 1): void => {
+      followRef.current = false
+      const { height } = surfaceSize()
+      motionRef.current?.steer((view) => ({ ...view, y: view.y - direction * height * PAGE_SHARE }))
+    },
+    [surfaceSize]
+  )
+
+  /* ---- The tree view ---- */
+
+  const openTree = useCallback((): void => {
+    setDraft(null)
+    setTreeOpen(true)
+  }, [])
+  const openTreeRef = useRef(openTree)
+  useEffect(() => {
+    openTreeRef.current = openTree
+  }, [openTree])
+
+  /** Out of the tree view onto a card, which is then read. */
+  const pickInTree = useCallback(
+    (id: string): void => {
+      setTreeOpen(false)
+      placedMainRef.current = null
+      focusCard(id, true)
+    },
+    [focusCard]
+  )
+
+  /* ---- Titles the layout shows ---- */
+
+  /*
+   * A card standing as a title needs its title (T83); one answered before titles, or while the
+   * pass failed, is named once when it first stands as one, and in the tree view (#157).
+   */
+  const titleCards = canvas.titleCards
+  useEffect(() => {
+    const want = (card: CanvasCard): boolean => {
+      if (card.kind !== 'message' && card.kind !== 'expansion') return false
+      const content = cardContent(card, canvas)
+      return content.status === 'done' && !content.title && content.answer.trim() !== ''
+    }
+    const ids = treeOpen
+      ? cards.filter(want).slice(-TREE_TITLE_LIMIT)
+      : cards.filter((card) => layout.items.get(card.id)?.face === 'title' && want(card))
+    if (ids.length > 0) titleCards(ids.map((card) => card.id))
+  }, [canvas, cards, layout, titleCards, treeOpen])
+
+  /* ---- Fitting heights to answers ---- */
+
+  const { fitCardIds, fitCard, requestFit } = canvas
+
+  // A card shown whole is fitted to its answer the first time it is (T85): an older canvas may
+  // hold heights drawn by hand, and a card that waited as a title has not been measured yet.
+  const fittedRef = useRef(new Set<string>())
+  useEffect(() => {
+    for (const card of cards) {
+      if (layout.items.get(card.id)?.face !== 'full' || fittedRef.current.has(card.id)) continue
+      fittedRef.current.add(card.id)
+      if (card.kind === 'message' || card.kind === 'expansion') requestFit(card.id)
+    }
+  }, [cards, layout, requestFit])
+
+  // Before paint, so the card eases to its size from the frame the text settled in. Only a card
+  // shown whole can be measured; one standing as a title waits until it is read.
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current
+    if (!surface || fitCardIds.size === 0) return
+    for (const id of fitCardIds) {
+      if (layout.items.get(id)?.face !== 'full') continue
+      fitCard(id, cardHeightAt(surface, id))
+    }
+  }, [fitCard, fitCardIds, layout])
+
+  /* ---- Expansions: asked in the field, placed by the layout ---- */
+
   /**
-   * Expand on a guidance mark places its card itself, on the side and at the size the guidance
-   * pass chose, and brings it on screen; Silence just hides the mark. Both are kept for the curator.
+   * Expand on a guidance mark asks at once, on the side and at the width the guidance pass chose;
+   * Silence just hides the mark. Both are kept for the curator.
    */
   const setGuidanceStatus = canvas.setGuidanceStatus
   const expandCanvas = canvas.expand
-  const revealRef = useRef<(rect: CanvasRect) => void>(() => {})
   const handleGuidance = useCallback(
     (id: string, mark: GuidanceMark, action: GuidanceAction): void => {
       const card = cardsRef.current.find((item) => item.id === id)
@@ -513,7 +647,12 @@ function CanvasBoard({
         scope.turnId,
         target,
         mark.question,
-        { hostId: card.id, rect, unfixed: BOTH_AXES },
+        {
+          hostId: card.id,
+          rect,
+          unfixed: BOTH_AXES,
+          side: mark.side === 'left' ? 'left' : 'right'
+        },
         // The size the pass chose carries its preset's length (T87).
         defaultAnswerLengthForWidth(rect.w)
       )
@@ -522,9 +661,40 @@ function CanvasBoard({
         return
       }
       setGuidanceStatus(scope, mark.start, 'expanded')
-      revealRef.current(rect)
+      // "Every new card … switches on and becomes the main card."
+      if (result.cardId) focusCard(result.cardId)
     },
-    [expandCanvas, setGuidanceStatus, showNotice]
+    [expandCanvas, focusCard, setGuidanceStatus, showNotice]
+  )
+
+  /** The expand field's answer: the card is made at once, beside its term, and read. */
+  const expandSelection = useCallback<ExpandRequest>(
+    (turnId, target, prompt, _images, answerLength, placement) => {
+      const hostCard = cardsRef.current.find((card) =>
+        target.parentExpansionId !== undefined
+          ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
+          : (card.kind === 'message' || card.kind === 'page') && card.turnId === turnId
+      )
+      if (!hostCard) return { ok: false as const, reason: 'turn-not-found' }
+      window.getSelection()?.removeAllRanges()
+      setDraft(null)
+      const width = placement?.width ?? DEFAULT_EXPANSION_SIZE.w
+      const result = expandCanvas(
+        turnId,
+        target,
+        prompt,
+        {
+          hostId: hostCard.id,
+          rect: { x: 0, y: 0, w: width, h: DEFAULT_EXPANSION_SIZE.h },
+          unfixed: BOTH_AXES,
+          side: placement?.side ?? 'right'
+        },
+        answerLength
+      )
+      if (result.ok && result.cardId) focusCard(result.cardId)
+      return result
+    },
+    [expandCanvas, focusCard]
   )
 
   // A page's text is a user turn, and as expandable as an answer.
@@ -579,8 +749,9 @@ function CanvasBoard({
 
   const selection = useExpansionContextMenu({
     turns,
-    onExpand: placeSelection,
+    onExpand: expandSelection,
     defaultAnswerLength: defaultAnswerLengthForWidth(DEFAULT_EXPANSION_SIZE.w),
+    defaultPlacement: { side: 'right', width: DEFAULT_EXPANSION_SIZE.w },
     onUnfold: () => {},
     canExpandTurn,
     onHighlight: canvas.toggleHighlight,
@@ -589,179 +760,7 @@ function CanvasBoard({
     onLinkSelection: linkPassage
   })
 
-  /* ---- Drawing ---- */
-
-  const drawnRect = useCallback(
-    (what: DrawKind, start: CanvasPoint, end: CanvasPoint): DrawOutcome => {
-      const threshold = SNAP_SCREEN_PX / viewport.zoom
-      const others = cardRects(cards)
-      const raw = rectFromPoints(start, end)
-      const isClick = raw.w < CLICK_DRAG_LIMIT && raw.h < CLICK_DRAG_LIMIT
-
-      if (what === 'frame') {
-        const snapped = snapEdges(
-          isClick ? rectFromCorner(start, DEFAULT_FRAME_SIZE) : raw,
-          others,
-          threshold
-        )
-        const tooSmall = snapped.rect.w < MIN_FRAME_SIZE.w || snapped.rect.h < MIN_FRAME_SIZE.h
-        return { ...snapped, refusal: tooSmall ? REFUSE_TOO_SMALL.frame : null, sized: !isClick }
-      }
-
-      const min = placing ? MIN_EXPANSION_SIZE : what === 'note' ? MIN_NOTE_SIZE : MIN_MESSAGE_SIZE
-      const clickSize = placing
-        ? DEFAULT_EXPANSION_SIZE
-        : what === 'note'
-          ? DEFAULT_NOTE_SIZE
-          : DEFAULT_MESSAGE_SIZE
-      const snapped: SnapResult = snapEdges(
-        isClick ? clickRectAt(start, clickSize, others, threshold) : raw,
-        others,
-        threshold
-      )
-      const tooSmall = snapped.rect.w < min.w || snapped.rect.h < min.h
-      return { ...snapped, refusal: tooSmall ? REFUSE_TOO_SMALL[what] : null, sized: !isClick }
-    },
-    [cards, placing, viewport.zoom]
-  )
-
-  const finishDraw = useCallback(
-    (what: DrawKind, start: CanvasPoint, end: CanvasPoint, continues?: string): void => {
-      const outcome = drawnRect(what, start, end)
-      if (outcome.refusal) {
-        showNotice(outcome.refusal)
-        return
-      }
-      if (what === 'frame') {
-        const id = canvas.addFrame(outcome.rect, '')
-        select([id])
-        setEditingFrameId(id)
-        setTool('select')
-        return
-      }
-      if (what === 'note') {
-        setNoteDraft({ key: ++draftKeyRef.current, rect: outcome.rect })
-        setTool('select')
-        return
-      }
-      if (placing) {
-        const result = canvas.expand(
-          placing.turnId,
-          placing.target,
-          placing.prompt,
-          {
-            hostId: placing.hostId,
-            rect: outcome.rect,
-            ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
-          },
-          placing.answerLength
-        )
-        if (!result.ok) showNotice('That selection is no longer available. Select it again.')
-        setPlacing(null)
-        setTool('select')
-        return
-      }
-      const touching = continuationCandidates(outcome.rect, cards).map((card) => card.id)
-      const sessions = continues
-        ? [continues, ...touching.filter((id) => id !== continues)]
-        : touching
-      followRef.current = true
-      setDraft({
-        key: ++draftKeyRef.current,
-        rect: outcome.rect,
-        ...(sessions.length > 0 ? { parentId: sessions[0] } : {}),
-        sessions,
-        ...(outcome.sized ? {} : { unfixed: BOTH_AXES }),
-        ...(!outcome.sized && sessions.length === 0 ? { centred: true as const } : {})
-      })
-      setTool('select')
-    },
-    [canvas, cards, drawnRect, placing, select, showNotice]
-  )
-
-  /* ---- Pointer gestures ---- */
-
-  const drawKind: DrawKind | null =
-    tool === 'answer' || tool === 'note' || tool === 'frame' ? tool : null
-  const isDrawMode = drawKind !== null || placing !== null
-
-  /*
-   * A gesture owns its press from here. It cannot cancel pointerdown for that: doing so
-   * also suppresses mousedown, which is how open menus and prompts notice an outside click.
-   */
-  const claimedPressRef = useRef(false)
-  const claimPress = useCallback((e: React.PointerEvent): void => {
-    claimedPressRef.current = true
-    pressRef.current = { clientX: e.clientX, clientY: e.clientY }
-    lastPointerRef.current = pressRef.current
-    motionRef.current?.settle()
-    surfaceRef.current?.setPointerCapture(e.pointerId)
-  }, [])
-
-  // Stops text selection and middle-click autoscroll. Runs after a closing menu has
-  // handed focus back, so that focus is released too.
-  const handleSurfaceMouseDown = (e: React.MouseEvent): void => {
-    if (doublePressedRef.current) {
-      // The press already opened an editor; focusing what it landed on would close it.
-      doublePressedRef.current = false
-      e.preventDefault()
-      return
-    }
-    if (!claimedPressRef.current) return
-    claimedPressRef.current = false
-    e.preventDefault()
-    releaseFocus(e.target as Element)
-  }
-
-  /**
-   * Whether this press and the one before it, on the same thing, make a double click.
-   * It is counted by hand: a claimed press captures the pointer, so `dblclick` would
-   * reach the surface rather than what was pressed.
-   */
-  const isDoublePress = useCallback((key: string, at: number): boolean => {
-    const last = lastPressRef.current
-    const double = last !== null && last.key === key && at - last.at < DOUBLE_PRESS_MS
-    lastPressRef.current = double ? null : { key, at }
-    doublePressedRef.current = double
-    return double
-  }, [])
-
-  const [rightDrag] = useState(createRightDrag)
-
-  const focusDraftInput = (): void => {
-    surfaceRef.current
-      ?.querySelector<HTMLTextAreaElement>('.canvas-card--draft textarea')
-      ?.focus({ preventScroll: true })
-  }
-
-  /** Adds cards to what the composer sends; one already in its history has nothing to add. */
-  const linkToDraft = (ids: string[]): void => {
-    if (!draft) return
-    const context = draft.context ?? []
-    const history = sessionCardIds(cards, draft.parentId)
-    if (ids.some((id) => history.includes(id))) showNotice(LINK_IN_HISTORY)
-    const added = ids
-      .filter(
-        (id) => !history.includes(id) && context.every((link) => link.from !== id || link.quote)
-      )
-      .map((from): CanvasContextLink => {
-        const isNote = cards.some((card) => card.id === from && card.kind === 'note')
-        return { from, context: isNote ? 'card' : 'branch' }
-      })
-    if (added.length > 0) setDraft({ ...draft, context: [...context, ...added] })
-    focusDraftInput()
-  }
-
-  /*
-   * While a dropped `+` is being sized, a press belongs to it whatever it lands on, so it is
-   * taken before a card's own handlers. Any other button gives up.
-   */
-  /** A press on a card that something covers brings it forward, whatever the press goes on to do. */
-  const raisePressedCard = (e: React.PointerEvent): void => {
-    if (tool !== 'select' || placing || spaceHeld || e.button === 1) return
-    const id = (e.target as Element).closest('[data-canvas-card]')?.getAttribute('data-canvas-card')
-    if (id) raiseCards([id])
-  }
+  /* ---- Presses ---- */
 
   /** The click that ends Link…: the card under it receives the passage as context. */
   const finishPassageLink = (e: React.PointerEvent): void => {
@@ -770,384 +769,42 @@ function CanvasBoard({
     e.stopPropagation()
     setLinkingPassage(null)
     if (e.button !== 0) return
-    const target = cardAtPoint(cards, pointerInWorld(e), stack)
+    const id = (e.target as Element).closest('[data-canvas-card]')?.getAttribute('data-canvas-card')
+    const target = id ? cardsRef.current.find((card) => card.id === id) : undefined
     if (!target || target.id === linkingPassage.from) {
       showNotice(target ? PASSAGE_ANOTHER : PASSAGE_NO_TARGET)
       if (target) setLinkingPassage(linkingPassage)
       return
     }
-    const id = canvas.addLink(linkingPassage.from, target.id, linkingPassage.quote)
-    if (id !== null) select([id])
+    const linkId = canvas.addLink(linkingPassage.from, target.id, linkingPassage.quote)
+    if (linkId !== null) select([linkId])
   }
 
-  const handleSizingPress = (e: React.PointerEvent): void => {
-    if (linkingPassage) {
-      finishPassageLink(e)
-      return
-    }
-    raisePressedCard(e)
-    if (gesture?.type !== 'draw' || !gesture.unheld) return
-    if (e.button !== 0) {
-      setGesture(null)
-      return
-    }
-    e.stopPropagation()
-    const { what, start, continues } = gesture
-    claimPress(e)
-    setGesture({
-      type: 'draw',
-      what,
-      start,
-      end: pointerInWorld(e),
-      ...(continues ? { continues } : {})
-    })
-  }
-
-  const handleSurfaceDown = (e: React.PointerEvent): void => {
-    rightDrag.onPress(e)
+  // A press on the empty plane lets go of focus, so the board's keys work; it moves nothing.
+  const handleSurfaceMouseDown = (e: React.MouseEvent): void => {
     const target = e.target as Element
-    const startPan = e.button === 1 || (e.button === 0 && (spaceHeld || tool === 'hand'))
-    if (startPan) {
-      window.getSelection()?.removeAllRanges()
-      claimPress(e)
-      unfollow()
-      setGesture({ type: 'pan', pointer: pointerOnSurface(e), origin: viewportRef.current })
+    if (e.button !== 0 || target.closest('.canvas-card, .canvas-link-hit, .canvas-connector-label'))
       return
-    }
-    if (e.button !== 0) return
-    if (isDrawMode) {
-      const start = pointerInWorld(e)
-      claimPress(e)
-      setGesture({
-        type: 'draw',
-        what: placing ? 'answer' : (drawKind as DrawKind),
-        start,
-        end: start
-      })
-      return
-    }
-    if (tool === 'connect') {
-      const start = pointerInWorld(e)
-      const from = cardAtPoint(cardsRef.current, start, stackRef.current)
-      if (!from) {
-        showNotice(NO_CARD_TO_CONNECT)
-        return
-      }
-      claimPress(e)
-      setGesture({ type: 'connect', from: from.id, pointer: start })
-      return
-    }
-    // Links, labels, cards and frame titles each deal with their own press.
-    if (
-      target.closest(
-        '.canvas-link-hit, .canvas-connector-label, .canvas-card, .canvas-frame-title, .canvas-frame-resize'
-      )
-    ) {
-      return
-    }
-    const start = pointerInWorld(e)
     window.getSelection()?.removeAllRanges()
-    if (isDoublePress('plane', e.timeStamp)) {
-      askAt(start)
-      return
-    }
-    claimPress(e)
-    setGesture({
-      type: 'marquee',
-      start,
-      end: start,
-      base: e.shiftKey || e.ctrlKey || e.metaKey ? selectedRef.current : new Set()
-    })
+    releaseFocus(target)
   }
 
-  const moveGesture = (at: { clientX: number; clientY: number }): void => {
-    if (!gesture) return
-    if (gesture.type === 'pan') {
-      const pointer = pointerOnSurface(at)
-      const next = {
-        ...gesture.origin,
-        x: gesture.origin.x + pointer.x - gesture.pointer.x,
-        y: gesture.origin.y + pointer.y - gesture.pointer.y
-      }
-      motionRef.current?.steer(() => next, true)
-    } else if (gesture.type === 'draw' || gesture.type === 'marquee') {
-      setGesture({ ...gesture, end: pointerInWorld(at) })
-    } else {
-      setGesture({ ...gesture, pointer: pointerInWorld(at) })
-    }
-  }
+  /** Whether this press and the one before it, on the same thing, make a double click. */
+  const isDoublePress = useCallback((key: string, at: number): boolean => {
+    const last = lastPressRef.current
+    const double = last !== null && last.key === key && at - last.at < DOUBLE_PRESS_MS
+    lastPressRef.current = double ? null : { key, at }
+    return double
+  }, [])
 
-  const handleSurfaceMove = (e: React.PointerEvent): void => {
-    lastPointerRef.current = { clientX: e.clientX, clientY: e.clientY }
-    const rightPress = rightDrag.onMove(e)
-    if (rightPress) {
-      window.getSelection()?.removeAllRanges()
-      motionRef.current?.settle()
-      surfaceRef.current?.setPointerCapture(rightPress.pointerId)
-      unfollow()
-      setGesture({
-        type: 'pan',
-        pointer: pointerOnSurface(rightPress),
-        origin: viewportRef.current
-      })
-      return
-    }
-    if (gesture) {
-      moveGesture(e)
-    } else if (tool === 'connect') {
-      setHoverCardId(cardAtPoint(cardsRef.current, pointerInWorld(e), stackRef.current)?.id ?? null)
-    }
-  }
-
-  useEdgePan({
-    active: gesture !== null && gesture.type !== 'pan' && gesture.type !== 'frameResize',
-    surfaceRef,
-    pressRef,
-    pointerRef: lastPointerRef,
-    onPan: useCallback(
-      (dx: number, dy: number, at: { clientX: number; clientY: number }): void => {
-        followRef.current = false
-        motionRef.current?.steer((view) => ({ ...view, x: view.x + dx, y: view.y + dy }), true)
-        const world = pointerInWorld(at)
-        setGesture((current) => {
-          if (!current || current.type === 'pan') return current
-          if (current.type === 'draw' || current.type === 'marquee') {
-            return { ...current, end: world }
-          }
-          return { ...current, pointer: world }
-        })
-      },
-      [pointerInWorld]
-    )
-  })
-
-  const dragDelta = useMemo((): {
-    dx: number
-    dy: number
-    guidesX: number[]
-    guidesY: number[]
-  } => {
-    const still = { dx: 0, dy: 0, guidesX: [], guidesY: [] }
-    if (gesture?.type !== 'drag') return still
-    const items = { cards, frames }
-    const single = cards.find((item) => item.id === gesture.id)
-    const subject =
-      gesture.group || !single
-        ? movingBounds(items, { cards: gesture.ids, frames: gesture.frameIds })
-        : single.rect
-    if (!subject) return still
-    const travelX = gesture.pointer.x - gesture.start.x
-    const travelY = gesture.pointer.y - gesture.start.y
-    if (Math.hypot(travelX, travelY) * viewport.zoom < DRAG_START_PX) return still
-    const moved = { ...subject, x: subject.x + travelX, y: subject.y + travelY }
-    const snap = snapMove(moved, cardRects(cards, gesture.ids), SNAP_SCREEN_PX / viewport.zoom)
-    return {
-      dx: snap.rect.x - subject.x,
-      dy: snap.rect.y - subject.y,
-      guidesX: snap.guidesX,
-      guidesY: snap.guidesY
-    }
-  }, [cards, frames, gesture, viewport.zoom])
-
-  const resizedRect = useMemo((): CanvasRect | null => {
-    if (gesture?.type !== 'resize') return null
-    const card = cards.find((item) => item.id === gesture.id)
-    if (!card) return null
-    const min = minCardSize(card)
-    const { corner } = gesture
-    const w = Math.max(card.rect.w + corner.x * (gesture.pointer.x - gesture.start.x), min.w)
-    const h = Math.max(card.rect.h + corner.y * (gesture.pointer.y - gesture.start.y), min.h)
-    // The handle's corner moves; the opposite one stays.
-    const right = card.rect.x + card.rect.w
-    const bottom = card.rect.y + card.rect.h
-    const rect = {
-      x: corner.x < 0 ? right - w : card.rect.x,
-      y: corner.y < 0 ? bottom - h : card.rect.y,
-      w,
-      h
-    }
-    // A card that follows the moving edge is not a target: it would hold the edge in place.
-    const carried = new Set([card.id, ...resizeFollowerIds(cards, card.id, corner)])
-    const snapped = snapEdges(rect, cardRects(cards, carried), SNAP_SCREEN_PX / viewport.zoom).rect
-    return {
-      ...rect,
-      w: corner.x < 0 ? right - snapped.x : snapped.x + snapped.w - rect.x,
-      h: corner.y < 0 ? bottom - snapped.y : snapped.y + snapped.h - rect.y
-    }
-  }, [cards, gesture, viewport.zoom])
-
-  const resizedDraft = useMemo(() => {
-    if (gesture?.type !== 'draftResize') return null
-    const grow = draftGrowth(gesture.side)
-    return resizeDraftRect(
-      gesture.rect,
-      gesture.side,
-      {
-        dw: grow.x * (gesture.pointer.x - gesture.start.x),
-        dh: grow.y * (gesture.pointer.y - gesture.start.y)
-      },
-      cardRects(cards),
-      SNAP_SCREEN_PX / viewport.zoom
-    )
-  }, [cards, gesture, viewport.zoom])
-
-  const resizedFrameRect = useMemo((): CanvasRect | null => {
-    if (gesture?.type !== 'frameResize') return null
-    const frame = frames.find((item) => item.id === gesture.id)
-    if (!frame) return null
-    return {
-      ...frame.rect,
-      w: Math.max(frame.rect.w + gesture.pointer.x - gesture.start.x, MIN_FRAME_SIZE.w),
-      h: Math.max(frame.rect.h + gesture.pointer.y - gesture.start.y, MIN_FRAME_SIZE.h)
-    }
-  }, [frames, gesture])
-
-  // What the box being dragged would select, shown live and committed when it is let go.
-  const marqueeSelection =
-    gesture?.type === 'marquee'
-      ? new Set([
-          ...gesture.base,
-          ...marqueeHits({ cards, frames }, rectFromPoints(gesture.start, gesture.end))
-        ])
-      : null
-  const liveSelection = marqueeSelection ?? selectedIds
-
-  const dragResult = useMemo(
-    () =>
-      gesture?.type === 'drag' ? resolveMove(cards, gesture.ids, dragDelta.dx, dragDelta.dy) : null,
-    [cards, dragDelta, gesture]
-  )
-
-  // Each card's resize handle sits on its free corner, the way its free sides resize.
-  const resizeCorners = useMemo(
-    () => new Map(cards.map((card) => [card.id, cornerName(resizeCorner(cards, card.id))])),
-    [cards]
-  )
-
-  const resizeUpdates = useMemo(
-    () =>
-      gesture?.type === 'resize' && resizedRect
-        ? resizeCard(cards, gesture.id, { w: resizedRect.w, h: resizedRect.h }, 'free')
-        : null,
-    [cards, gesture, resizedRect]
-  )
-
-  const focusCardElement = (id: string): void => {
-    surfaceRef.current
-      ?.querySelector<HTMLElement>(`[data-canvas-card="${id}"]`)
-      ?.focus({ preventScroll: true })
-  }
-
-  const finishConnect = (from: string, at: CanvasPoint): void => {
-    const target = cardAtPoint(cards, at, stack)
-    if (!target || target.id === from) {
-      showNotice(CONNECT_ANOTHER)
-      return
-    }
-    const id = canvas.addLink(from, target.id)
-    if (id === null) return
-    select([id])
-    setEditingLinkId(id)
-    setTool('select')
-  }
-
-  const handleDragStart = useCallback<CanvasCardActions['onDragStart']>(
-    (e, id) => {
-      const target = e.target as Element
-      if (e.button !== 0 || (target.closest('button') && !target.closest('.canvas-frame-handle'))) {
-        return
-      }
-      if (isDoublePress(id, e.timeStamp)) {
-        if (framesRef.current.some((frame) => frame.id === id)) setEditingFrameId(id)
-        else if (cardsRef.current.some((card) => card.id === id && card.kind === 'note')) {
-          setEditingNoteId(id)
-        } else zoomToItemRef.current(id)
-        return
-      }
-      const start = pointerInWorld(e)
-      const items = { cards: cardsRef.current, frames: framesRef.current }
-      const additive = e.ctrlKey || e.metaKey
-      const shiftPress = e.shiftKey && !additive
-      const carrying = e.altKey ? 'pulled' : e.shiftKey ? 'descendants' : 'detached'
-      let chosen = selectedRef.current
-      if (additive) {
-        const next = new Set(chosen)
-        if (!next.delete(id)) next.add(id)
-        chosen = next
-        select(next)
-        if (!next.has(id)) return
-      } else if (!chosen.has(id)) {
-        chosen = new Set([id])
-        if (!shiftPress) select(chosen)
-      }
-      const moving = movingForSelection(items, chosen, carrying)
-      claimPress(e)
-      currentIdRef.current = id
-      setGesture({
-        type: 'drag',
-        id,
-        ids: moving.cards,
-        frameIds: moving.frames,
-        group: chosen.size > 1 || moving.frames.size > 0,
-        plainPress: !additive && !shiftPress,
-        shiftPress,
-        start,
-        pointer: start
-      })
-    },
-    [claimPress, isDoublePress, pointerInWorld, select]
-  )
-
-  const handleResizeStart = useCallback<CanvasCardActions['onResizeStart']>(
-    (e, id) => {
-      if (e.button !== 0) return
-      const start = pointerInWorld(e)
-      claimPress(e)
-      setGesture({
-        type: 'resize',
-        id,
-        start,
-        pointer: start,
-        corner: resizeCorner(cardsRef.current, id)
-      })
-    },
-    [claimPress, pointerInWorld]
-  )
-
-  const handleFrameResizeStart = useCallback<CanvasCardActions['onResizeStart']>(
-    (e, id) => {
-      if (e.button !== 0) return
-      const start = pointerInWorld(e)
-      claimPress(e)
-      setGesture({ type: 'frameResize', id, start, pointer: start })
-    },
-    [claimPress, pointerInWorld]
-  )
-
-  /* ---- Wheel: pan, or zoom with Ctrl/pinch; a card with more text scrolls first ---- */
-
-  useWheelOnPlane(surfaceRef, followRef, motionRef)
-
-  /* ---- Fitting heights to finished answers ---- */
-
-  const { fitCardIds, fitCard, requestFit } = canvas
-
-  // Before paint, so the card eases to its size from the frame the text settled in.
-  useLayoutEffect(() => {
-    const surface = surfaceRef.current
-    if (!surface || gesture || fitCardIds.size === 0) return
-    for (const id of fitCardIds) {
-      fitCard(id, cardHeightAt(surface, id))
-    }
-  }, [fitCard, fitCardIds, gesture])
+  useWheelOnPlane(surfaceRef, followRef, motionRef, openTreeRef)
 
   /* ---- Card actions ---- */
 
   const { stopCard, regenerateCard, editCard, removeItems, exportCanvas, setCollapsed } = canvas
-  const { undo, redo, addLink, setColor, duplicate, addNote, updateNote, addFrame } = canvas
-  const { labelLink, reverseLink, setLinkContext, renameFrame } = canvas
+  const { undo, redo, setColor, addNote, updateNote, setExpansionSide } = canvas
+  const { labelLink, reverseLink, setLinkContext } = canvas
 
-  /** Deletes, asking only about cards it would take along that were not chosen. */
   /** Asks in the canvas's own dialog; resolves false when cancelled or replaced by another. */
   const askConfirm = useCallback(
     (text: { message: string; detail: string }, confirmLabel: string): Promise<boolean> =>
@@ -1166,6 +823,7 @@ function CanvasBoard({
     request?.resolve(confirmed)
   }, [])
 
+  /** Deletes, asking only about cards it would take along that were not chosen. */
   const deleteItems = useCallback(
     (ids: ReadonlySet<string>): void => {
       if (ids.size === 0) return
@@ -1178,10 +836,22 @@ function CanvasBoard({
           }
         }
       }
+      // What was read goes; the card it came from is read instead.
+      const main = mainRef.current
+      const gone = main !== null && (ids.has(main) || takenAlong.has(main))
+      const deleted = main === null ? undefined : all.find((card) => card.id === main)
       const remove = (): void => {
         removeItems(ids)
-        select([])
+        selectedRef.current = new Set()
+        setSelectedIds(new Set())
         showNotice(deletedNotice(ids.size + takenAlong.size), true)
+        let up = deleted
+        while (gone && up && (ids.has(up.id) || takenAlong.has(up.id))) {
+          const source =
+            up.kind === 'expansion' ? up.hostId : up.kind === 'page' ? undefined : up.parentId
+          up = source === undefined ? undefined : all.find((card) => card.id === source)
+        }
+        if (gone && up) setMain(up.id)
       }
       if (takenAlong.size === 0) {
         remove()
@@ -1198,7 +868,7 @@ function CanvasBoard({
         if (confirmed) remove()
       })
     },
-    [askConfirm, removeItems, select, showNotice]
+    [askConfirm, removeItems, setMain, showNotice]
   )
 
   const handleDelete = useCallback(
@@ -1235,7 +905,7 @@ function CanvasBoard({
     (id: string, viaKey = false): void => {
       void confirmReplacing(id, viaKey).then((confirmed) => {
         if (!confirmed) return
-        // The rectangle decides the answer's length, so it needs its real height back.
+        // A card collapsed on the free canvas gets its height back to answer again.
         setCollapsed(new Set([id]), false)
         regenerateCard(id)
       })
@@ -1260,54 +930,13 @@ function CanvasBoard({
     [showNotice]
   )
 
-  const handleCollapse = useCallback(
-    (ids: ReadonlySet<string>): void => {
-      const chosen = cardsRef.current.filter((card) => ids.has(card.id) && card.kind !== 'note')
-      const allCollapsed = chosen.every(
-        (card) => card.kind !== 'note' && card.collapsedFrom !== undefined
-      )
-      setCollapsed(ids, !allCollapsed)
-    },
-    [setCollapsed]
-  )
-
-  const handleToggleCollapse = useCallback(
-    (id: string): void => handleCollapse(new Set([id])),
-    [handleCollapse]
-  )
-
-  const applyArrangement = useCallback(
-    (label: string, result: CanvasArrangeResult): void => {
-      if (result.ok) moveItems(label, result.cards, result.frames)
-      else showNotice(REFUSE_ARRANGE)
-    },
-    [moveItems, showNotice]
-  )
-
-  const applyTidy = useCallback(
-    (result: CanvasArrangeResult): void => {
-      if (result.ok) moveItems('Tidy up', result.cards, result.frames)
-      else showNotice(ALREADY_TIDY)
-    },
-    [moveItems, showNotice]
-  )
-
-  const handleDuplicate = useCallback(
-    (ids: ReadonlySet<string>): void => {
-      const copies = duplicate(ids)
-      if (copies.length > 0) select(copies)
-      else showNotice('Nothing here can be copied yet.')
-    },
-    [duplicate, select, showNotice]
-  )
-
   const handleCopy = useCallback(
     (ids: ReadonlySet<string>): void => {
-      const items = { cards: cardsRef.current, frames: framesRef.current }
+      const items = { cards: cardsRef.current, frames: [] }
       const covered = new Set(selectedCards(items, ids).map((card) => card.id))
       const text = selectionMarkdown(items.cards, canvasRef.current.turns, covered)
       if (text === '') return
-      lastCopyRef.current = { text, ids }
+      lastCopyRef.current = text
       navigator.clipboard.writeText(text).then(
         () => showNotice('Copied as markdown.'),
         () => showNotice('The clipboard is not available.')
@@ -1316,28 +945,21 @@ function CanvasBoard({
     [showNotice]
   )
 
-  /** A frame around the selection, with its title ready to type. */
-  const frameSelection = useCallback(
-    (ids: ReadonlySet<string>): void => {
-      const bounds = boundsOf(
-        [...cardsRef.current, ...framesRef.current]
-          .filter((item) => ids.has(item.id))
-          .map((item) => item.rect)
-      )
-      if (!bounds) return
-      const id = addFrame(
-        {
-          x: bounds.x - FRAME_PADDING,
-          y: bounds.y - FRAME_PADDING,
-          w: bounds.w + FRAME_PADDING * 2,
-          h: bounds.h + FRAME_PADDING * 2
-        },
-        ''
-      )
-      select([id])
-      setEditingFrameId(id)
+  /** Alt+Shift+←/→: the selected answer one width narrower or wider, its height refitted (T87). */
+  const stepWidth = useCallback(
+    (direction: -1 | 1): void => {
+      for (const card of cardsRef.current) {
+        if (!selectedRef.current.has(card.id) || card.kind === 'note' || card.kind === 'page') {
+          continue
+        }
+        const open = openCardSize(card)
+        const w = steppedCardWidth(open.w, direction > 0 ? 'wider' : 'narrower')
+        if (w === open.w) continue
+        moveItems('Width', [{ id: card.id, rect: { ...card.rect, w } }])
+        requestFit(card.id)
+      }
     },
-    [addFrame, select]
+    [moveItems, requestFit]
   )
 
   const handleExport = async (): Promise<void> => {
@@ -1358,39 +980,6 @@ function CanvasBoard({
     setExportState('idle')
   }
 
-  /* ---- Moving between cards ---- */
-
-  const {
-    pulseId,
-    pulseTerm,
-    openArea,
-    revealOnScreen,
-    rememberView,
-    travelViewHistory,
-    focusCard,
-    goToSource,
-    handleOpenExpansion,
-    handleFollowLink,
-    handleFollowRelation,
-    zoomToRects,
-    zoomToItem,
-    goToItem
-  } = useBoardNavigation({
-    surfaceRef,
-    viewportRef,
-    outlineOpenRef,
-    cardsRef,
-    framesRef,
-    selectedRef,
-    currentIdRef,
-    followRef,
-    surfaceSize,
-    glideTo,
-    unfollow,
-    pointerInWorld,
-    select
-  })
-
   // An expansion asked for from outside (Explored): its card, or the card whose answer holds it.
   const focusedExpansionKeyRef = useRef<number | null>(null)
   useEffect(() => {
@@ -1406,282 +995,103 @@ function CanvasBoard({
     focusCard(card.id, true)
   }, [focusExpansion, canvas.canvasId, cards, turns, focusCard])
 
-  /* ---- The composer: drafts, and the conversation they follow ---- */
+  /* ---- The composer: it stands in the thread after the card it continues ---- */
 
   const openDraft = useCallback((next: Omit<Draft, 'key'>): void => {
     followRef.current = true
-    setPlacing(null)
-    setTool('select')
+    setTreeOpen(false)
     setDraft({ unfixed: BOTH_AXES, ...next, key: ++draftKeyRef.current })
   }, [])
 
-  /** A draft against the first free side of `sides`, sized like the card it continues. */
+  /** A draft after a card, as wide as it (a branch inherits its width, T87). */
   const continueCard = useCallback(
-    (id: string, sides: CanvasSide[]): void => {
+    (id: string): void => {
       const card = cardsRef.current.find((item) => item.id === id)
       if (!card) return
-      if (card.kind === 'note') {
-        // A note holds no session to continue, so the next card is about it instead.
-        const size = DEFAULT_MESSAGE_SIZE
-        const side =
-          sides.find((item) => adjacentSlot(card, item, cardsRef.current, size)) ?? sides[0]
-        openDraft({ rect: rectAgainst(card.rect, side, size), sessions: [], sourceIds: [id] })
-        return
-      }
-      if (cardContent(card, canvasRef.current).status === 'failed') {
+      if (card.kind !== 'note' && cardContent(card, canvasRef.current).status === 'failed') {
         showNotice(NO_CONTINUE_FAILED)
         return
       }
-      // A page is long; what follows it is a message of the usual size. Otherwise the next
-      // message lines up with the card along the join and is of the usual size across it.
-      const sizeOn = (side: CanvasSide): { w: number; h: number } =>
-        card.kind === 'page' ? DEFAULT_MESSAGE_SIZE : successorSize(openCardSize(card), side)
-      const side =
-        sides.find((item) => adjacentSlot(card, item, cardsRef.current, sizeOn(item)) !== null) ??
-        sides[0]
+      const w =
+        card.kind === 'page' || card.kind === 'note' ? DEFAULT_MESSAGE_SIZE.w : openCardSize(card).w
       currentIdRef.current = id
+      if (mainRef.current !== id) select([id])
       openDraft({
-        rect: { ...card.rect, ...sizeOn(side) },
+        rect: { x: 0, y: 0, w, h: DRAFT_HEIGHT },
         parentId: id,
-        side,
-        sessions: [id]
+        sessions: [id],
+        // A note holds no conversation, so what follows it is asked about it too.
+        ...(card.kind === 'note' ? { sourceIds: [id] } : {})
       })
     },
-    [openDraft, showNotice]
+    [openDraft, select, showNotice]
   )
 
-  /* A page just put down by `startFromPage` gets its question box beside it, with the view
-     zoomed out far enough to show both, since a page is taller than most windows. */
-  const { startedPageId, clearStartedPage } = canvas
-  useEffect(() => {
-    if (startedPageId === null) return
-    clearStartedPage()
-    const page = cardsRef.current.find((card) => card.id === startedPageId)
-    const { left, width, height } = openArea()
-    if (page && width > 0) {
-      const both = unionRect(page.rect, rectAgainst(page.rect, 'right', DEFAULT_MESSAGE_SIZE))
-      const fit = fitViewport([both], { width, height })
-      glideTo({ ...fit, x: fit.x + left })
-    }
-    continueCard(startedPageId, ['right'])
-  }, [clearStartedPage, continueCard, glideTo, openArea, startedPageId])
+  /** A new session: the composer alone, at the top of a thread of its own. */
+  const newSession = useCallback((): void => {
+    openDraft({ rect: { x: 0, y: 0, w: DEFAULT_MESSAGE_SIZE.w, h: DRAFT_HEIGHT }, sessions: [] })
+  }, [openDraft])
 
-  /**
-   * A question about what is selected: a single answer simply continues, as its history
-   * is the better context, and anything else goes along as text beside a new card.
-   */
-  const askAboutSelection = useCallback((): void => {
-    const all = cardsRef.current
-    const chosen = selectedCards({ cards: all, frames: framesRef.current }, selectedRef.current)
-    const only = chosen.length === 1 ? chosen[0] : undefined
-    if (only && only.kind !== 'note') {
-      continueCard(only.id, ['bottom', 'right'])
-      return
-    }
-    const bounds = boundsOf(chosen.map((card) => card.rect))
-    if (!bounds) return
-    const rect = rectClearOf(
-      { x: bounds.x + bounds.w + NEW_SESSION_GAP, y: bounds.y, ...DEFAULT_MESSAGE_SIZE },
-      cardRects(all),
-      NEW_SESSION_GAP / 2
-    )
-    openDraft({ rect, sessions: [], sourceIds: chosen.map((card) => card.id) })
-  }, [continueCard, openDraft])
-
-  /**
-   * A draft centred on a point on the plane, for a double-click or a menu. Its answer sizes the
-   * card, so only where it starts is chosen here: around the pointer, not hung from it.
-   */
-  const askAt = useCallback(
-    (point: CanvasPoint): void => {
-      const rect = rectClearOf(
-        rectCenteredAt(point, DEFAULT_MESSAGE_SIZE),
-        cardRects(cardsRef.current),
-        NEW_SESSION_GAP / 2
-      )
-      openDraft({ rect, sessions: [], centred: true })
+  /** T: a note after the main card, typed where it stands. */
+  const startNote = useCallback(
+    (after?: string): void => {
+      const parentId = after ?? mainRef.current ?? undefined
+      openDraft({
+        rect: { x: 0, y: 0, ...DEFAULT_NOTE_SIZE },
+        ...(parentId !== undefined ? { parentId } : {}),
+        sessions: [],
+        note: true
+      })
     },
     [openDraft]
   )
 
+  /* A page just put down by `startFromPage` gets its question box under it. */
+  const { startedPageId, clearStartedPage } = canvas
   useEffect(() => {
-    materialsDroppedRef.current = (items, point) => {
+    if (startedPageId === null) return
+    clearStartedPage()
+    continueCard(startedPageId)
+  }, [clearStartedPage, continueCard, startedPageId])
+
+  /* What the app asked for as this canvas opened (`beginAt`), such as the extension's web chat
+     canvas: a notice, and the composer under the newest exchange. */
+  const { opening, clearOpening } = canvas
+  useEffect(() => {
+    if (opening === null) return
+    clearOpening()
+    if (opening.notice) showNotice(opening.notice)
+    if (opening.continueId === undefined) return
+    const tail = opening.continueId
+    if (tail !== null && cardsRef.current.some((card) => card.id === tail)) continueCard(tail)
+    else newSession()
+  }, [clearOpening, continueCard, newSession, opening, showNotice])
+
+  useEffect(() => {
+    materialsDroppedRef.current = (items) => {
       canvas.addMaterials(items)
-      const rect = rectClearOf(
-        rectCenteredAt(pointerInWorld(point), DEFAULT_MESSAGE_SIZE),
-        cardRects(cardsRef.current),
-        NEW_SESSION_GAP / 2
-      )
-      currentIdRef.current = canvas.ask(
-        rect,
+      const id = canvas.ask(
+        { x: 0, y: 0, ...DEFAULT_MESSAGE_SIZE },
         dropQuestion(items),
         undefined,
         [],
         [],
         {},
-        BOTH_AXES,
-        true
+        BOTH_AXES
       )
-      select([])
-    }
-  }, [canvas, pointerInWorld, select])
-
-  const handleContinue = useCallback(
-    (id: string, side: CanvasSide): void => continueCard(id, [side]),
-    [continueCard]
-  )
-
-  const handleContinueStart = useCallback<CanvasCardActions['onContinueStart']>(
-    (e, id, side) => {
-      // Other tools and panning treat a press here like one anywhere else.
-      if (e.button !== 0 || tool !== 'select' || placing || spaceHeld) return
-      const start = pointerInWorld(e)
-      claimPress(e)
       currentIdRef.current = id
-      setGesture({ type: 'extend', from: id, side, start, pointer: start })
-    },
-    [claimPress, placing, pointerInWorld, spaceHeld, tool]
-  )
-
-  /** A `+` let go: a click continues on its side, a drag places the next message there. */
-  const finishExtend = (extend: Extract<Gesture, { type: 'extend' }>): void => {
-    const travel = Math.hypot(extend.pointer.x - extend.start.x, extend.pointer.y - extend.start.y)
-    if (travel * viewport.zoom < DRAG_START_PX) {
-      continueCard(extend.from, [extend.side])
-    } else if (overDraft) {
-      linkToDraft([extend.from])
-    } else {
-      setGesture({
-        type: 'draw',
-        what: 'answer',
-        start: extend.pointer,
-        end: extend.pointer,
-        continues: extend.from,
-        unheld: true
-      })
+      select([id])
     }
-  }
-
-  const handleSurfaceUp = (e: React.PointerEvent): void => {
-    rightDrag.onRelease(e)
-    claimedPressRef.current = false
-    if (!gesture || (gesture.type === 'draw' && gesture.unheld)) return
-    setGesture(null)
-    if (gesture.type === 'draw') {
-      finishDraw(gesture.what, gesture.start, gesture.end, gesture.continues)
-    } else if (gesture.type === 'extend') {
-      finishExtend(gesture)
-    } else if (gesture.type === 'marquee') {
-      select(marqueeSelection ?? [])
-    } else if (gesture.type === 'connect') {
-      finishConnect(gesture.from, gesture.pointer)
-    } else if (gesture.type === 'draftResize') {
-      if (resizedDraft) {
-        setDraft((prev) => prev && withDraftRect(prev, gesture.rect, resizedDraft.rect))
-      }
-      focusDraftInput()
-    } else if (gesture.type === 'frameResize') {
-      if (resizedFrameRect) {
-        moveItems('Resize frame', [], [{ id: gesture.id, rect: resizedFrameRect }])
-      }
-    } else if (gesture.type === 'drag') {
-      if (dragDelta.dx === 0 && dragDelta.dy === 0) {
-        if (gesture.plainPress) {
-          select([gesture.id])
-          focusCardElement(gesture.id)
-        } else if (gesture.shiftPress) {
-          const next = new Set(selectedIds)
-          if (!next.delete(gesture.id)) next.add(gesture.id)
-          select(next)
-        }
-        return
-      }
-      if (overDraft) {
-        // Everything chosen goes along, and the cards return to where they stood.
-        linkToDraft(
-          selectedIds.has(gesture.id)
-            ? cards.map((card) => card.id).filter((id) => selectedIds.has(id))
-            : [gesture.id]
-        )
-        return
-      }
-      if (gesture.shiftPress && !selectedIds.has(gesture.id)) select([gesture.id])
-      if (!dragResult) return
-      const frameUpdates = frames
-        .filter((frame) => gesture.frameIds.has(frame.id))
-        .map((frame) => ({
-          id: frame.id,
-          rect: { ...frame.rect, x: frame.rect.x + dragDelta.dx, y: frame.rect.y + dragDelta.dy }
-        }))
-      moveItems('Move', dragResult, frameUpdates)
-    } else if (gesture.type === 'resize' && resizedRect) {
-      if (resizeUpdates) moveItems('Resize', resizeUpdates)
-    }
-  }
-
-  /** A new session in open space near the middle of the screen. */
-  const newSession = useCallback((): void => {
-    const size = surfaceSize()
-    const center = screenToWorld(viewportRef.current, { x: size.width / 2, y: size.height / 2 })
-    const rect = rectClearOf(
-      rectCenteredAt(center, DEFAULT_MESSAGE_SIZE),
-      cardRects(cardsRef.current),
-      NEW_SESSION_GAP
-    )
-    openDraft({ rect, sessions: [] })
-  }, [openDraft, surfaceSize])
-
-  /* What the app asked for as this canvas opened (`beginAt`), such as the extension's web chat
-     canvas: everything in view, a notice, and the composer under the newest exchange. */
-  const { opening, clearOpening } = canvas
-  useEffect(() => {
-    if (opening === null) return
-    clearOpening()
-    if (opening.fit) {
-      zoomToRects([
-        ...cardsRef.current.map((card) => card.rect),
-        ...framesRef.current.map((frame) => frame.rect)
-      ])
-    }
-    if (opening.notice) showNotice(opening.notice)
-    if (opening.continueId === undefined) return
-    const tail = opening.continueId
-    if (tail !== null && cardsRef.current.some((card) => card.id === tail)) {
-      continueCard(tail, ['bottom', 'right'])
-    } else {
-      newSession()
-    }
-  }, [clearOpening, continueCard, newSession, opening, showNotice, zoomToRects])
-
-  const pasteAsNote = useCallback(
-    (text: string): void => {
-      const point = lastPointerRef.current
-      const size = surfaceSize()
-      const placed = point
-        ? rectCenteredAt(pointerInWorld(point), DEFAULT_NOTE_SIZE)
-        : rectCenteredAt(
-            screenToWorld(viewportRef.current, { x: size.width / 2, y: size.height / 2 }),
-            DEFAULT_NOTE_SIZE
-          )
-      const rect = rectClearOf(placed, cardRects(cardsRef.current), NEW_SESSION_GAP / 2)
-      select([addNote(rect, text)])
-    },
-    [addNote, pointerInWorld, select, surfaceSize]
-  )
-
-  useEffect(() => {
-    revealRef.current = revealOnScreen
-  }, [revealOnScreen])
-
-  const followRectRef = useRef<CanvasRect | null>(null)
+  }, [canvas, select])
 
   /** Pins the view to the composer again and brings it on screen. */
   const refollow = useCallback((): void => {
     followRef.current = true
-    if (followRectRef.current) revealOnScreen(followRectRef.current)
+    const rect = layoutRef.current.draft
+    if (rect) revealOnScreen(rect)
   }, [revealOnScreen])
 
-  /** Enter with no card focused: the composer if one is open, else a reply to the current card. */
+  /** Enter with no card focused: the composer if one is open, else a reply to the main card. */
   const compose = useCallback((): void => {
     const input = surfaceRef.current?.querySelector<HTMLTextAreaElement>(
       '[data-canvas-draft] textarea'
@@ -1691,198 +1101,64 @@ function CanvasBoard({
       input.focus({ preventScroll: true })
       return
     }
-    const all = cardsRef.current
-    const current =
-      all.find((card) => card.id === currentIdRef.current) ??
-      all.findLast((card) => card.kind === 'message')
-    if (current) continueCard(current.id, ['bottom', 'right'])
+    const main = mainRef.current
+    if (main !== null) continueCard(main)
     else newSession()
   }, [continueCard, newSession, refollow])
-
-  const navigateFromMinimap = useCallback(
-    (point: CanvasPoint, dragging: boolean): void => {
-      const { width, height } = surfaceSize()
-      const { zoom } = viewportRef.current
-      const next = { x: width / 2 - point.x * zoom, y: height / 2 - point.y * zoom, zoom }
-      unfollow()
-      if (dragging) {
-        // Eased, and slower than the wheel: one pixel on the map is many on the plane, so a
-        // shaky hand would shake the view (T53). The view trails the pointer a little instead.
-        motionRef.current?.steer(() => next, false, MINIMAP_DRAG_PACE)
-      } else {
-        rememberView()
-        glideTo(next)
-      }
-    },
-    [glideTo, rememberView, surfaceSize, unfollow]
-  )
-
-  const zoomBy = useCallback(
-    (factor: number): void => {
-      const { width, height } = surfaceSize()
-      const current = viewportRef.current
-      unfollow()
-      glideTo(zoomAt(current, { x: width / 2, y: height / 2 }, current.zoom * factor))
-    },
-    [glideTo, surfaceSize, unfollow]
-  )
-
-  const showEverything = useCallback((): void => {
-    zoomToRects([
-      ...cardsRef.current.map((card) => card.rect),
-      ...framesRef.current.map((frame) => frame.rect)
-    ])
-  }, [zoomToRects])
-
-  const zoomToSelection = useCallback((): void => {
-    const chosen = [...cardsRef.current, ...framesRef.current].filter((item) =>
-      selectedRef.current.has(item.id)
-    )
-    zoomToRects(chosen.map((item) => item.rect))
-  }, [zoomToRects])
-
-  const selectEverything = useCallback((): void => {
-    select([
-      ...cardsRef.current.map((card) => card.id),
-      ...framesRef.current.map((frame) => frame.id)
-    ])
-  }, [select])
 
   const openOutline = useCallback((): void => {
     setOutlineOpen(true)
     setOutlineFocus((count) => count + 1)
   }, [])
 
-  const nudgeSelection = useCallback(
-    (side: CanvasSide, far: boolean): void => {
-      const chosen = selectedRef.current
-      const all = cardsRef.current
-      const moving = movingForSelection(
-        { cards: all, frames: framesRef.current },
-        chosen,
-        'detached'
-      )
-      if (moving.cards.size === 0 && moving.frames.size === 0) return
-      const step = far ? NUDGE_LARGE : NUDGE
-      const dx = side === 'left' ? -step : side === 'right' ? step : 0
-      const dy = side === 'top' ? -step : side === 'bottom' ? step : 0
-      moveItems(
-        'Nudge',
-        resolveMove(all, moving.cards, dx, dy),
-        framesRef.current
-          .filter((frame) => moving.frames.has(frame.id))
-          .map((frame) => ({
-            id: frame.id,
-            rect: { ...frame.rect, x: frame.rect.x + dx, y: frame.rect.y + dy }
-          }))
-      )
-    },
-    [moveItems]
-  )
-
-  /**
-   * Alt+Shift+arrows: right and down grow the selected cards by a step, left and up shrink
-   * them, each from its free side so what is joined to it stays put. One undo step.
-   */
-  /**
-   * Alt+Shift+arrows. An answer's width steps through the presets (T87: ← narrower, → wider) and
-   * its height then refits; its height has no key, as the answer sets it. A note is resized freely.
-   */
-  const resizeSelection = useCallback(
-    (side: CanvasSide): void => {
-      const step = resizeKeyStep(viewportRef.current.zoom)
-      const dw = side === 'right' ? step : side === 'left' ? -step : 0
-      const dh = side === 'bottom' ? step : side === 'top' ? -step : 0
-      let working = cardsRef.current
-      const refit: string[] = []
-      for (const card of cardsRef.current) {
-        // A collapsed card is its title; its open height is kept for reopening.
-        if (!selectedRef.current.has(card.id)) continue
-        if (card.kind !== 'note' && card.collapsedFrom !== undefined) continue
-        const current = working.find((item) => item.id === card.id) ?? card
-        const min = minCardSize(card)
-        const answered = card.kind === 'message' || card.kind === 'expansion'
-        if (answered && dw === 0) continue
-        const size = answered
-          ? {
-              w: steppedCardWidth(current.rect.w, dw > 0 ? 'wider' : 'narrower'),
-              h: current.rect.h
-            }
-          : {
-              w: Math.max(current.rect.w + dw, min.w),
-              h: Math.max(current.rect.h + dh, min.h)
-            }
-        if (answered && size.w !== current.rect.w) refit.push(card.id)
-        if (size.w === current.rect.w && size.h === current.rect.h) continue
-        const rects = new Map(
-          resizeCard(working, card.id, size, 'free').map((update) => [update.id, update.rect])
-        )
-        working = working.map((item) => {
-          const rect = rects.get(item.id)
-          return rect ? { ...item, rect } : item
-        })
-      }
-      const updates = working.flatMap((card, index) =>
-        card === cardsRef.current[index] ? [] : [{ id: card.id, rect: card.rect }]
-      )
-      if (updates.length > 0) moveItems('Resize', updates)
-      for (const id of refit) requestFit(id)
-    },
-    [moveItems, requestFit]
-  )
-
   /* ---- Keyboard ---- */
+
+  const readingKeys = useMemo(
+    () => ({ stepThread, switchBranch, page }),
+    [page, stepThread, switchBranch]
+  )
 
   const handleCardKeyDown = useCallback(
     (e: React.KeyboardEvent, id: string): void => {
-      const side = ARROW_SIDES[e.key]
-      if (side) {
+      if (e.key === 'Enter') {
         e.preventDefault()
-        const next = nearestCardInDirection(cardsRef.current, id, side)
-        if (next) focusCard(next.id, false, e.shiftKey)
-      } else if (e.key === 'Enter') {
-        e.preventDefault()
-        continueCard(id, e.shiftKey ? ['right'] : ['bottom', 'right'])
+        // A title is read first; a card being read is continued.
+        if (layoutRef.current.items.get(id)?.face === 'title') focusCard(id)
+        else continueCard(id)
       } else if (e.key === 'b' || e.key === 'B') {
         e.preventDefault()
         goToSource(id)
+      } else if (e.key === 't' || e.key === 'T') {
+        e.preventDefault()
+        startNote(id)
       } else if (e.key === 'Delete') {
         e.preventDefault()
         handleDelete(id)
+      } else {
+        handleReadingKey(e, readingKeys)
       }
     },
-    [continueCard, focusCard, goToSource, handleDelete]
+    [continueCard, focusCard, goToSource, handleDelete, readingKeys, startNote]
   )
-
-  const chooseTool = useCallback((next: CanvasTool): void => {
-    setPlacing(null)
-    setHoverCardId(null)
-    setTool(next)
-  }, [])
-
-  const toggleMinimap = useCallback((): void => {
-    setMinimapOpen((open) => {
-      saveMinimapPreference(!open)
-      return !open
-    })
-  }, [])
 
   useCanvasKeyboard({
     openMenu: () => menuFromKeysRef.current(),
     selectedRef,
     linksRef,
-    framesRef,
-    viewportRef,
-    clearGesture: gesture ? () => setGesture(null) : null,
     closeHelp: helpOpen ? () => setHelpOpen(false) : null,
-    cancelPlacing: placing
-      ? () => setPlacing(null)
-      : linkingPassage
-        ? () => setLinkingPassage(null)
-        : null,
-    cancelDraft: draft ? () => setDraft(null) : null,
-    clearSelection: () => select([]),
-    resetTool: tool !== 'select' ? () => chooseTool('select') : null,
+    closeTree: treeOpen ? () => setTreeOpen(false) : null,
+    cancelPicking: linkingPassage ? () => setLinkingPassage(null) : null,
+    cancelDraft: draft
+      ? () => {
+          const parentId = draft.parentId
+          setDraft(null)
+          if (parentId !== undefined) focusCard(parentId)
+        }
+      : null,
+    clearSelection: () => {
+      selectedRef.current = new Set()
+      setSelectedIds(new Set())
+    },
     stopAnswer: (id) => {
       const card = cardsRef.current.find((item) => item.id === id)
       const live = { turns, streamingTurnIds: canvas.streamingTurnIds }
@@ -1892,46 +1168,36 @@ function CanvasBoard({
     },
     escapeIdle: onEscapeIdle ?? null,
     toggleHelp: () => setHelpOpen((open) => !open),
-    holdSpace: setSpaceHeld,
-    chooseTool,
     toggleOutline: () => setOutlineOpen((open) => !open),
     openOutline,
-    toggleMinimap,
-    zoomToSelection,
+    openTree,
     newSession,
-    askAboutSelection,
-    collapseSelection: () => handleCollapse(selectedRef.current),
-    zoomBy,
-    showEverything,
+    addNote: () => startNote(),
+    recentre,
     deleteSelection: () => deleteItems(selectedRef.current),
     editLinkLabel: setEditingLinkId,
-    editFrameTitle: setEditingFrameId,
     compose,
-    panBy: (dx, dy) => {
-      unfollow()
-      motionRef.current?.steer((view) => ({ ...view, x: view.x + dx, y: view.y + dy }))
-    },
+    stepThread,
+    switchBranch,
+    page,
     undo: () => handleUndo(undo),
     redo: () => handleUndo(redo),
-    selectEverything,
-    nudgeSelection,
-    resizeSelection,
-    duplicateSelection: () => handleDuplicate(selectedRef.current),
-    frameSelection: () => frameSelection(selectedRef.current),
+    stepWidth,
     copySelection: () => handleCopy(selectedRef.current),
-    travelViewHistory,
+    travelHistory,
     pasteText: (text) => {
-      const copied = lastCopyRef.current
-      // Pasting what was just copied from here means the cards themselves.
-      if (copied?.text === text) handleDuplicate(copied.ids)
-      else pasteAsNote(text)
+      // Text pasted on the canvas is a note after the card being read.
+      if (text === lastCopyRef.current) return
+      const main = mainRef.current
+      const id = addNote({ x: 0, y: 0, ...DEFAULT_NOTE_SIZE }, text, main ?? undefined)
+      select([id])
     }
   })
 
   /* ---- Focus never scrolls the plane ---- */
 
   useFocusOnPlane(surfaceRef, {
-    cardsRef,
+    cardsRef: viewCardsRef,
     selectedRef,
     currentIdRef,
     followRef,
@@ -1953,28 +1219,14 @@ function CanvasBoard({
   const openPlaneMenu = (e: MenuEvent): void => {
     const target = e.target ?? null
     if (isEditableTarget(target)) return
-    if (
-      (target as Element | null)?.closest?.('.canvas-card, .canvas-frame-title, .canvas-link-hit')
-    ) {
-      return
-    }
-    const at = pointerInWorld(e)
+    if ((target as Element | null)?.closest?.('.canvas-card, .canvas-link-hit')) return
     openListMenu(
       e,
       'Canvas',
       planeMenuItems({
-        askHere: () => askAt(at),
-        noteHere: () => {
-          const rect = rectClearOf(
-            rectCenteredAt(at, DEFAULT_NOTE_SIZE),
-            cardRects(cards),
-            NEW_SESSION_GAP / 2
-          )
-          setNoteDraft({ key: ++draftKeyRef.current, rect })
-        },
-        selectEverything,
-        tidyUp: () => applyTidy(tidySelection({ cards, frames, links })),
-        showEverything
+        newSession,
+        addNote: mainRef.current === null ? null : () => startNote(),
+        treeView: openTree
       })
     )
   }
@@ -1984,65 +1236,63 @@ function CanvasBoard({
       if (isEditableTarget(e.target ?? null)) return
       const card = cardsRef.current.find((item) => item.id === id)
       if (!card) return
-      const chosen = selectedRef.current.has(id) ? selectedRef.current : new Set([id])
-      if (chosen !== selectedRef.current) select(chosen)
-      openListMenu(
-        e,
-        'Card',
-        cardMenuItems(card, {
-          ask: askAboutSelection,
-          duplicate: () => handleDuplicate(chosen),
-          copy: () => handleCopy(chosen),
-          collapse: () => handleCollapse(chosen),
-          frame: () => frameSelection(chosen),
-          zoom: () => zoomToItem(id),
-          remove: () => deleteItems(chosen)
-        })
-      )
+      const item = layoutRef.current.items.get(id)
+      const host =
+        card.kind === 'expansion'
+          ? cardsRef.current.find((other) => other.id === card.hostId)
+          : undefined
+      const side = card.kind === 'expansion' ? expansionSide(card, host) : null
+      const only = new Set([id])
+      openListMenu(e, 'Card', [
+        ...cardMenuItems(card, {
+          read: mainRef.current === id ? null : () => focusCard(id),
+          ask: () => continueCard(id),
+          note: () => startNote(id),
+          copy: () => handleCopy(only),
+          fold:
+            item && cardsRef.current.some((other) => upstreamOf(other) === id)
+              ? { open: item.hidden === 0, toggle: () => toggleFold(id) }
+              : null,
+          side: side
+            ? { side, toggle: () => setExpansionSide(id, side === 'left' ? 'right' : 'left') }
+            : null,
+          remove: () => deleteItems(only)
+        }),
+        {
+          label: 'Colour…',
+          onSelect: () =>
+            setListMenu({
+              x: e.clientX,
+              y: e.clientY,
+              label: 'Colour',
+              items: [
+                ...CANVAS_COLORS.map((color) => ({
+                  label: color[0].toUpperCase() + color.slice(1),
+                  onSelect: () => setColor(only, color)
+                })),
+                { label: 'No colour', onSelect: () => setColor(only, undefined) }
+              ]
+            })
+        }
+      ])
     },
     [
-      askAboutSelection,
+      continueCard,
       deleteItems,
-      frameSelection,
-      handleCollapse,
+      focusCard,
       handleCopy,
-      handleDuplicate,
       openListMenu,
-      select,
-      zoomToItem
+      setColor,
+      setExpansionSide,
+      startNote,
+      toggleFold
     ]
-  )
-
-  const handleFrameMenu = useCallback(
-    (e: MenuEvent, id: string): void => {
-      if (isEditableTarget(e.target ?? null)) return
-      const frame = framesRef.current.find((item) => item.id === id)
-      if (!frame) return
-      const only = new Set([id])
-      select(only)
-      openListMenu(
-        e,
-        'Frame',
-        frameMenuItems({
-          rename: () => setEditingFrameId(id),
-          zoom: () => zoomToItem(id),
-          selectInside: () =>
-            select(cardsInsideFrame(cardsRef.current, frame).map((card) => card.id)),
-          duplicate: () => handleDuplicate(only),
-          remove: () => deleteItems(only)
-        })
-      )
-    },
-    [deleteItems, handleDuplicate, openListMenu, select, zoomToItem]
   )
 
   const handleSelectLink = useCallback(
     (e: React.MouseEvent, id: string): void => {
       e.stopPropagation()
-      const double = isDoublePress(id, e.timeStamp)
-      // This is the click, so no mousedown follows for the double press to hold back.
-      doublePressedRef.current = false
-      if (double) setEditingLinkId(id)
+      if (isDoublePress(id, e.timeStamp)) setEditingLinkId(id)
       else select([id])
     },
     [isDoublePress, select]
@@ -2077,11 +1327,9 @@ function CanvasBoard({
   )
 
   /**
-   * The Menu key (or Shift+F10) opens the right-click menu of what is selected, at that thing:
-   * one connection or frame gets its own menu, cards get the card menu of the focused one (or the
-   * first), several frames or connections without a card get the first one's menu, and with
-   * nothing selected the canvas menu opens in the middle of the view, where its
-   * "Ask here" and "Note here" then place their card. So every menu item has a key.
+   * The Menu key (or Shift+F10) opens the right-click menu of what is selected, at that thing: a
+   * connection gets its own menu, a card the card menu, and with nothing selected the canvas
+   * menu opens in the middle of the view. So every menu item has a key.
    */
   const openMenuFromKeys = (): void => {
     const surface = surfaceRef.current
@@ -2100,41 +1348,19 @@ function CanvasBoard({
     const find = (attribute: string, id: string): Element | null =>
       surface.querySelector(`[${attribute}="${CSS.escape(id)}"]`)
     const selected = [...selectedRef.current]
-    const isLink = (id: string): boolean => linksRef.current.some((link) => link.id === id)
-    const isFrame = (id: string): boolean => framesRef.current.some((frame) => frame.id === id)
     const only = selected.length === 1 ? selected[0] : undefined
-    if (only !== undefined && isLink(only)) {
+    if (only !== undefined && linksRef.current.some((link) => link.id === only)) {
       handleLinkMenu(at(find('data-canvas-link', only)), only)
       return
     }
-    if (only !== undefined && isFrame(only)) {
-      handleFrameMenu(at(find('data-canvas-frame', only)), only)
-      return
-    }
-    const isCard = (id: string | null): id is string =>
-      id !== null && selectedRef.current.has(id) && cardsRef.current.some((card) => card.id === id)
-    const cardId = isCard(currentIdRef.current)
-      ? currentIdRef.current
-      : selected.find((id) => isCard(id))
-    if (cardId !== undefined) {
+    const cardId =
+      only !== undefined && cardsRef.current.some((card) => card.id === only)
+        ? only
+        : (mainRef.current ?? undefined)
+    if (cardId !== undefined && find('data-canvas-card', cardId)) {
       handleCardMenu(at(find('data-canvas-card', cardId)), cardId)
       return
     }
-    // Frames or connections but no card: the first one's menu, as a right click on it opens
-    // (it narrows the selection to that one), not the canvas menu, which is for nothing selected.
-    const frameId = selected.find(isFrame)
-    if (frameId !== undefined) {
-      handleFrameMenu(at(find('data-canvas-frame', frameId)), frameId)
-      return
-    }
-    const linkId = selected.find(isLink)
-    if (linkId !== undefined) {
-      handleLinkMenu(at(find('data-canvas-link', linkId)), linkId)
-      return
-    }
-    // Esc clears the selection but leaves focus on the card. The menu gives focus back when it
-    // closes, which would select that card again and drop the note or question "here" just
-    // made; a right click lets go of that focus by itself.
     const focused = document.activeElement
     if (focused instanceof HTMLElement && surface.contains(focused)) focused.blur()
     openPlaneMenu(at(null))
@@ -2143,23 +1369,24 @@ function CanvasBoard({
     menuFromKeysRef.current = openMenuFromKeys
   })
 
-  /** A click that reached a card's body: it selects, unless it was the end of selecting text. */
+  /**
+   * A click that reached a card: it is read (a title steps into the thread), unless it was the
+   * end of selecting text. Ctrl+click shows or folds what hangs from it (#166).
+   */
   const handleCardClick = useCallback(
     (e: React.MouseEvent, id: string): void => {
       const target = e.target as Element
       // A guidance mark is a Tab stop drawn as a button, but a click on it is a click on the
       // text: it selects the card as the rest of the body does.
-      const controls =
-        'button, a, input, select, textarea, [role="button"]:not([data-guidance]), header'
+      const controls = 'button, a, input, select, textarea, [role="button"]:not([data-guidance])'
       if (target.closest(controls)) return
       if (!(window.getSelection()?.isCollapsed ?? true)) return
-      if (e.shiftKey || e.ctrlKey || e.metaKey) {
-        const next = new Set(selectedRef.current)
-        if (!next.delete(id)) next.add(id)
-        select(next)
-      } else {
-        select([id])
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault()
+        toggleFold(id)
+        return
       }
+      select([id])
       // The press focused the mark; the card takes focus back, as a click elsewhere on its text
       // gives it, so Delete and Enter act on the card and not on a mark it was never Tabbed to.
       const mark = target.closest('[data-guidance]')
@@ -2167,13 +1394,8 @@ function CanvasBoard({
         mark.closest<HTMLElement>('[data-canvas-card]')?.focus({ preventScroll: true })
       }
     },
-    [select]
+    [select, toggleFold]
   )
-
-  /* The drag handler is created before `zoomToItem`, so it reaches it through here. */
-  useEffect(() => {
-    zoomToItemRef.current = zoomToItem
-  }, [zoomToItem])
 
   const showHistoryMenu = (x: number, y: number, sessions: ConversationMeta[]): void => {
     setListMenu({
@@ -2209,131 +1431,72 @@ function CanvasBoard({
 
   /* ---- What is on screen ---- */
 
-  const stackRanks = useMemo(() => cardStackRanks(cards, stack), [cards, stack])
-
-  // Faded while a search, or a term waiting for its rectangle, singles out other cards.
+  // Faded while a search singles out other cards.
   const dimmedIds = useMemo((): ReadonlySet<string> => {
-    const faded = (id: string): boolean =>
-      placing ? placing.hostId !== id : searchMatches !== null && !searchMatches.has(id)
-    return new Set(cards.map((card) => card.id).filter(faded))
-  }, [cards, placing, searchMatches])
-
-  const displayed = useMemo((): CanvasCard[] => {
-    if (gesture?.type === 'drag') {
-      const { dx, dy } = dragDelta
-      return cards.map((card) =>
-        gesture.ids.has(card.id)
-          ? { ...card, rect: { ...card.rect, x: card.rect.x + dx, y: card.rect.y + dy } }
-          : card
-      )
-    }
-    if (gesture?.type === 'resize' && resizedRect) {
-      const moved = new Map(resizeUpdates?.map((update) => [update.id, update.rect]))
-      return cards.map((card) => {
-        const rect = moved.get(card.id)
-        return rect ? { ...card, rect } : card
-      })
-    }
-    return cards
-  }, [cards, dragDelta, gesture, resizedRect, resizeUpdates])
-
-  const displayedFrames = useMemo(() => {
-    if (gesture?.type === 'drag' && gesture.frameIds.size > 0) {
-      const { dx, dy } = dragDelta
-      return frames.map((frame) =>
-        gesture.frameIds.has(frame.id)
-          ? { ...frame, rect: { ...frame.rect, x: frame.rect.x + dx, y: frame.rect.y + dy } }
-          : frame
-      )
-    }
-    if (gesture?.type === 'frameResize' && resizedFrameRect) {
-      return frames.map((frame) =>
-        frame.id === gesture.id ? { ...frame, rect: resizedFrameRect } : frame
-      )
-    }
-    return frames
-  }, [dragDelta, frames, gesture, resizedFrameRect])
-
-  // The cards whose history the one selected card would send.
-  const pathIds = useMemo((): ReadonlySet<string> => {
-    if (selectedIds.size !== 1) return new Set()
-    return sessionAncestorIds(cards, [...selectedIds][0])
-  }, [cards, selectedIds])
+    if (searchMatches === null) return new Set()
+    return new Set(cards.map((card) => card.id).filter((id) => !searchMatches.has(id)))
+  }, [cards, searchMatches])
 
   const outlineRows = useMemo(
-    () => (outlineOpen ? canvasOutline({ cards, frames }, turns) : []),
-    [cards, frames, outlineOpen, turns]
+    () => (outlineOpen ? canvasOutline({ cards, frames: [] }, turns) : []),
+    [cards, outlineOpen, turns]
   )
   const streamingIds = useMemo((): ReadonlySet<string> => {
-    if (!outlineOpen) return new Set()
     const live = { turns, streamingTurnIds: canvas.streamingTurnIds }
     return new Set(
       cards.filter((card) => cardContent(card, live).status === 'streaming').map((card) => card.id)
     )
-  }, [canvas.streamingTurnIds, cards, outlineOpen, turns])
+  }, [canvas.streamingTurnIds, cards, turns])
 
   const draftParent = useMemo(
     () =>
-      draft?.parentId === undefined
-        ? undefined
-        : displayed.find((card) => card.id === draft.parentId),
-    [displayed, draft]
+      draft?.parentId === undefined ? undefined : cards.find((card) => card.id === draft.parentId),
+    [cards, draft]
   )
+  const draftRect = layout.draft
 
-  // A draft kept against its parent follows it as it grows or moves.
-  const draftRect = useMemo(() => {
-    if (!draft) return null
-    if (resizedDraft) return resizedDraft.rect
-    return draft.side && draftParent
-      ? rectAgainst(draftParent.rect, draft.side, draft.rect)
-      : draft.rect
-  }, [draft, draftParent, resizedDraft])
-
-  // Held over the composer, a card or a `+` links rather than moves.
-  const overDraft =
-    draftRect !== null &&
-    (gesture?.type === 'extend' ||
-      (gesture?.type === 'drag' && cards.some((card) => card.id === gesture.id))) &&
-    containsPoint(draftRect, gesture.pointer)
-
-  // The answer being continued and its composer, both when they fit; else the composer,
-  // with the newest lines of the answer just above it, as in a chat.
-  const followRect = useMemo((): CanvasRect | null => {
-    if (!draftRect) return null
-    if (!draftParent) return draftRect
-    const both = unionRect(draftParent.rect, draftRect)
-    return fitsOnScreen(both, viewport.zoom, surfaceBox) ? both : draftRect
-  }, [draftParent, draftRect, surfaceBox, viewport.zoom])
-
+  // The composer, with the card it continues when both fit; else the composer alone.
   useEffect(() => {
-    followRectRef.current = followRect
-    if (!followRef.current || !followRect || gesture || surfaceBox.width === 0) return
-    revealOnScreen(followRect)
-  }, [followRect, gesture, revealOnScreen, surfaceBox.width])
+    if (!draftRect || !followRef.current || surfaceBox.width === 0) return
+    const parent = draftParent ? layout.items.get(draftParent.id)?.rect : undefined
+    const both =
+      parent && draftRect.y + draftRect.h - parent.y <= surfaceBox.height - READING_MARGIN * 2
+        ? { ...draftRect, y: parent.y, h: draftRect.y + draftRect.h - parent.y }
+        : draftRect
+    revealOnScreen(both)
+  }, [draftParent, draftRect, layout, revealOnScreen, surfaceBox])
 
-  const draftHidden =
-    draftRect !== null &&
-    surfaceBox.width > 0 &&
-    !rectsOverlap(draftRect, visibleWorldRect(viewport, surfaceBox))
+  // While the main card is answering, its newest lines stay on screen until the reader scrolls.
+  const mainStreaming = mainId !== null && streamingIds.has(mainId)
+  useEffect(() => {
+    if (!mainStreaming || !mainItem || draft || !followRef.current || mainItem.face !== 'full') {
+      return
+    }
+    const { rect } = mainItem
+    const tail = Math.min(rect.h, FOLLOW_TAIL)
+    revealOnScreen({ ...rect, y: rect.y + rect.h - tail, h: tail })
+  }, [draft, mainItem, mainStreaming, revealOnScreen])
 
   const submitDraft = (question: string, answerLength?: AnswerLength): void => {
-    if (!draftRect) return
+    if (!draft || !draftRect) return
     const known = new Set(cards.map((card) => card.id))
     const inHistory = sessionCardIds(cards, draftParent?.id)
     const id = canvas.ask(
-      draftRect,
+      { ...draftRect, h: DEFAULT_MESSAGE_SIZE.h },
       question,
       draftParent?.id,
-      draft?.sourceIds,
-      draft?.context?.filter((link) => known.has(link.from) && !inHistory.includes(link.from)),
+      draft.sourceIds,
+      draft.context?.filter((link) => known.has(link.from) && !inHistory.includes(link.from)),
       {},
-      draft?.unfixed ?? {},
-      draft?.centred === true,
+      BOTH_AXES,
+      false,
       answerLength
     )
     currentIdRef.current = id
-    select([])
     setDraft(null)
+    followRef.current = true
+    // "Every new card … switches on and becomes the main card."
+    select([id])
   }
 
   const cancelDraft = (): void => {
@@ -2343,17 +1506,15 @@ function CanvasBoard({
   }
 
   const changeDraftParent = (parentId: string | undefined): void => {
-    if (!draft || !draftRect) return
-    // Choosing another session pins the rectangle where it stands now.
+    if (!draft) return
     setDraft({
       key: draft.key,
-      rect: draftRect,
+      rect: draft.rect,
       ...(parentId !== undefined ? { parentId } : {}),
       sessions: draft.sessions,
       ...(draft.sourceIds ? { sourceIds: draft.sourceIds } : {}),
       ...(draft.context ? { context: draft.context } : {}),
-      ...(draft.unfixed ? { unfixed: draft.unfixed } : {}),
-      ...(draft.centred ? { centred: draft.centred } : {})
+      ...(draft.unfixed ? { unfixed: draft.unfixed } : {})
     })
   }
 
@@ -2376,30 +1537,20 @@ function CanvasBoard({
     )
   }
 
-  const resizeDraftBy = (stepsW: number, stepsH: number): void => {
-    if (!draft || !draftRect) return
-    const side = draftParent ? draft.side : undefined
-    const step = resizeKeyStep(viewportRef.current.zoom)
-    // Its width steps through the presets (T87), as a card's does.
-    const dw =
-      stepsW === 0
-        ? 0
-        : steppedCardWidth(draftRect.w, stepsW > 0 ? 'wider' : 'narrower') - draftRect.w
-    const { rect } = resizeDraftRect(
-      draftRect,
-      side,
-      { dw, dh: stepsH * step },
-      cardRects(displayed),
-      0
-    )
-    setDraft(withDraftRect(draft, draftRect, rect))
+  /** Alt+←/→ in the composer: its width steps through the presets (T87). */
+  const resizeDraftBy = (stepsW: number): void => {
+    if (!draft || stepsW === 0) return
+    const w = steppedCardWidth(draft.rect.w, stepsW > 0 ? 'wider' : 'narrower')
+    if (w !== draft.rect.w) setDraft({ ...draft, rect: { ...draft.rect, w } })
     refollow()
   }
 
   const commitNoteDraft = (text: string): void => {
-    if (!noteDraft) return
-    setNoteDraft(null)
-    if (text.trim() !== '') select([addNote(noteDraft.rect, text)])
+    if (!draft) return
+    const parentId = draft.parentId
+    setDraft(null)
+    if (text.trim() === '') return
+    select([addNote({ x: 0, y: 0, ...DEFAULT_NOTE_SIZE }, text, parentId)])
   }
 
   const draftSessions = (draft?.sessions ?? []).flatMap((id) => {
@@ -2410,7 +1561,8 @@ function CanvasBoard({
       { id, label: content.question ? `${content.caption}: ${content.question}` : content.caption }
     ]
   })
-  const parentStatus = draftParent ? cardContent(draftParent, canvas).status : undefined
+  const parentStatus =
+    draftParent && draftParent.kind !== 'note' ? cardContent(draftParent, canvas).status : undefined
 
   const draftOwnContext = useMemo(() => {
     const known = new Set(cards.map((card) => card.id))
@@ -2454,10 +1606,7 @@ function CanvasBoard({
       }
     ]
   })
-  const contextStreaming = draftOwnContext.some((link) => {
-    const card = cards.find((item) => item.id === link.from)
-    return card !== undefined && cardContent(card, canvas).status === 'streaming'
-  })
+  const contextStreaming = draftOwnContext.some((link) => streamingIds.has(link.from))
   const pickedIds = useMemo(
     () => new Set(draftOwnContext.map((link) => link.from)),
     [draftOwnContext]
@@ -2465,155 +1614,79 @@ function CanvasBoard({
   const draftLinks =
     draftRect === null
       ? []
-      : [
-          ...draftOwnContext.flatMap((link) => {
-            const from = displayed.find((card) => card.id === link.from)
-            return from ? [{ id: draftLinkKey(link), from: from.rect, to: draftRect }] : []
-          }),
-          // Placed away from what it continues, nothing else shows that it does.
-          ...(draftParent &&
-          !continuationCandidates(draftRect, displayed).some((card) => card.id === draftParent.id)
-            ? [{ id: `parent-${draftParent.id}`, from: draftParent.rect, to: draftRect }]
-            : [])
-        ]
+      : draftOwnContext.flatMap((link) => {
+          const from = viewCards.find((card) => card.id === link.from)
+          return from ? [{ id: draftLinkKey(link), from: from.rect, to: draftRect }] : []
+        })
 
-  const drawing =
-    gesture?.type === 'draw' ? drawnRect(gesture.what, gesture.start, gesture.end) : null
-  const drawsAnswer = gesture?.type === 'draw' && gesture.what === 'answer'
-  const drawSessions =
-    drawing && drawsAnswer && !placing && !drawing.refusal
-      ? continuationCandidates(drawing.rect, cards)
-      : []
-  const drawContinues =
-    gesture?.type === 'draw' && gesture.continues
-      ? cards.find((card) => card.id === gesture.continues)
-      : undefined
-  const drawParent = drawContinues ?? drawSessions.at(0)
-  const connectFromId =
-    gesture?.type === 'connect' || gesture?.type === 'extend' ? gesture.from : null
-  const connectToId = useMemo(() => {
-    if (gesture?.type !== 'connect') return null
-    const target = cardAtPoint(cards, gesture.pointer, stack)
-    return target && target.id !== gesture.from ? target.id : null
-  }, [cards, gesture, stack])
-  const pendingConnector = useMemo(() => {
-    if (drawContinues && drawing) return { from: drawContinues.rect, to: drawing.rect }
-    if (gesture?.type === 'extend') {
-      const from = cards.find((card) => card.id === gesture.from)
-      if (!from) return null
-      return {
-        from: from.rect,
-        to:
-          overDraft && draftRect
-            ? draftRect
-            : { x: gesture.pointer.x, y: gesture.pointer.y, w: 1, h: 1 }
-      }
-    }
-    if (gesture?.type !== 'connect') return null
-    const from = cards.find((card) => card.id === gesture.from)
-    if (!from) return null
-    const to = cards.find((card) => card.id === connectToId)
-    return {
-      from: from.rect,
-      to: to?.rect ?? { x: gesture.pointer.x, y: gesture.pointer.y, w: 1, h: 1 }
-    }
-  }, [cards, connectToId, draftRect, drawContinues, drawing, gesture, overDraft])
-  const continuedId = drawing ? drawParent?.id : draftParent?.id
-  const activeGuides =
-    gesture?.type === 'drag'
-      ? { x: dragDelta.guidesX, y: dragDelta.guidesY }
-      : drawing
-        ? { x: drawing.guidesX, y: drawing.guidesY }
-        : resizedDraft
-          ? { x: resizedDraft.guidesX, y: resizedDraft.guidesY }
-          : { x: [] as number[], y: [] as number[] }
+  // A card lying over its host sits above it; the card read above the titles beside it.
+  const stackRanks = useMemo(
+    () =>
+      new Map(
+        viewCards.map((card) => {
+          const item = layout.items.get(card.id)
+          return [card.id, item?.over ? 3 : item?.role === 'main' ? 2 : 1]
+        })
+      ),
+    [layout, viewCards]
+  )
 
   const actions: CanvasCardActions = useMemo(
     () => ({
-      onDragStart: handleDragStart,
-      onResizeStart: handleResizeStart,
       onStop: stopCard,
       onRegenerate: handleRegenerate,
       onEdit: handleEdit,
       onDelete: handleDelete,
-      onContinue: handleContinue,
-      onContinueStart: handleContinueStart,
+      onContinue: continueCard,
       onContextMenu: selection.handleContextMenu,
       onOpenExpansion: handleOpenExpansion,
       onGoToSource: goToSource,
       onCardKeyDown: handleCardKeyDown,
       onCardClick: handleCardClick,
       onCardMenu: handleCardMenu,
-      onToggleCollapse: handleToggleCollapse,
       onGuidance: handleGuidance
     }),
     [
-      handleGuidance,
+      continueCard,
       goToSource,
       handleCardClick,
       handleCardKeyDown,
       handleCardMenu,
-      handleContinue,
-      handleContinueStart,
       handleDelete,
-      handleDragStart,
       handleEdit,
+      handleGuidance,
       handleOpenExpansion,
       handleRegenerate,
-      handleResizeStart,
-      handleToggleCollapse,
       selection.handleContextMenu,
       stopCard
     ]
   )
 
-  const moved = dragDelta.dx !== 0 || dragDelta.dy !== 0
   // What the open outline covers, which the chrome centred on the board has to clear.
   const narrow =
     surfaceBox.width > 0 && surfaceBox.width - (outlineOpen ? OUTLINE_WIDTH : 0) < NARROW_VIEW_PX
   const surfaceClasses = [
     'canvas-surface',
+    'is-linear',
     animating ? 'is-animating' : '',
-    isDrawMode || tool === 'connect' ? 'is-drawing' : '',
-    tool === 'hand' || spaceHeld || gesture?.type === 'pan' ? 'is-panning' : '',
-    gesture?.type === 'pan' || (gesture?.type === 'drag' && moved) ? 'is-grabbing' : '',
-    gesture?.type === 'resize' || gesture?.type === 'frameResize' ? 'is-resizing' : '',
-    gesture?.type === 'draftResize'
-      ? gesture.side === 'left' || gesture.side === 'top'
-        ? 'is-resizing-across'
-        : 'is-resizing'
-      : '',
     linkingPassage ? 'is-picking' : '',
-    placing ? 'is-placing' : '',
-    overDraft && gesture?.type === 'drag' ? 'is-linking' : ''
+    treeOpen ? 'is-tree' : ''
   ]
     .filter(Boolean)
     .join(' ')
-  const showEmpty = cards.length === 0 && frames.length === 0 && !draft && !noteDraft && !drawing
+  const showEmpty = cards.length === 0 && !draft
   const message: CanvasNotice | null =
     notice ?? (selection.notice ? { text: selection.notice } : null)
-  const toolHint =
-    gesture?.type === 'extend'
-      ? EXTEND_HINT
-      : gesture?.type === 'draw' && gesture.unheld
-        ? SIZE_HINT
-        : placing || linkingPassage || gesture || showEmpty
-          ? undefined
-          : TOOL_HINTS[tool]
-
-  const barItems = { cards, frames }
-  const chosenCards = cards.filter((card) => selectedIds.has(card.id))
-  const collapsibleCards = chosenCards.flatMap((card) => (card.kind === 'note' ? [] : [card]))
-  const selectedFrameCount = frames.filter((frame) => selectedIds.has(frame.id)).length
-  // Off while a title or label is being typed: it could be sitting right over the field.
-  const showBar =
-    selectedIds.size > 0 &&
-    !gesture &&
-    !placing &&
-    !noteDraft &&
-    !editingFrameId &&
-    !editingLinkId &&
-    !editingNoteId
+  const threadIds = useMemo(() => new Set(layout.thread), [layout.thread])
+  const quietIds = useMemo(
+    () =>
+      new Set(
+        [...layout.items]
+          .filter(([, item]) => item.face === 'title' && item.role !== 'expansion')
+          .map(([id]) => id)
+      ),
+    [layout]
+  )
 
   return (
     <ToolActivityContext.Provider value={canvas.toolActivity}>
@@ -2623,45 +1696,22 @@ function CanvasBoard({
         <div
           ref={surfaceRef}
           className={surfaceClasses}
-          onPointerDownCapture={handleSizingPress}
-          onPointerDown={handleSurfaceDown}
-          onMouseDown={handleSurfaceMouseDown}
-          onPointerMove={handleSurfaceMove}
-          onPointerUp={handleSurfaceUp}
-          onPointerCancel={() => {
-            rightDrag.onCancel()
-            setGesture(null)
+          onPointerDownCapture={finishPassageLink}
+          onPointerDown={(e) => {
+            if (e.button !== 0 || (e.target as Element).closest('.canvas-card, .canvas-link-hit'))
+              return
+            if (isDoublePress('plane', e.timeStamp)) compose()
           }}
-          onContextMenuCapture={rightDrag.onContextMenuCapture}
+          onMouseDown={handleSurfaceMouseDown}
           onContextMenu={openPlaneMenu}
           onDragOver={materialsDrop.onDragOver}
           onDrop={materialsDrop.onDrop}
         >
           <div ref={worldRef} className={`canvas-world${animating ? ' is-animating' : ''}`}>
-            {displayedFrames.map((frame) => (
-              <CanvasFrameView
-                key={frame.id}
-                frame={frame}
-                editing={editingFrameId === frame.id}
-                selected={liveSelection.has(frame.id)}
-                dragging={gesture?.type === 'drag' && gesture.frameIds.has(frame.id)}
-                pulsing={pulseId === frame.id}
-                dimmed={searchMatches !== null && !searchMatches.has(frame.id)}
-                onDragStart={handleDragStart}
-                onResizeStart={handleFrameResizeStart}
-                onMenu={handleFrameMenu}
-                onEdit={setEditingFrameId}
-                onRename={renameFrame}
-                onZoomTo={zoomToItem}
-              />
-            ))}
-            {displayed.map((card) => {
-              const dragging =
-                (gesture?.type === 'drag' && gesture.ids.has(card.id)) ||
-                (gesture?.type === 'resize' &&
-                  (gesture.id === card.id ||
-                    (resizeUpdates?.some((update) => update.id === card.id) ?? false)))
-              const stackLevel = (stackRanks.get(card.id) ?? 0) + 1
+            {viewCards.map((card) => {
+              const item = layout.items.get(card.id)
+              if (!item) return null
+              const stackLevel = stackRanks.get(card.id) ?? 1
               const dimmed = dimmedIds.has(card.id)
               if (card.kind === 'note') {
                 return (
@@ -2669,20 +1719,12 @@ function CanvasBoard({
                     key={card.id}
                     card={card}
                     editing={editingNoteId === card.id}
-                    selected={liveSelection.has(card.id)}
-                    dragging={dragging}
+                    selected={selectedIds.has(card.id)}
                     stackLevel={stackLevel}
-                    resizeCorner={resizeCorners.get(card.id) ?? 'bottom-right'}
+                    face={item.face}
                     pulsing={pulseId === card.id}
                     dimmed={dimmed}
-                    continued={
-                      connectFromId === card.id ||
-                      connectToId === card.id ||
-                      pickedIds.has(card.id) ||
-                      (tool === 'connect' && !gesture && hoverCardId === card.id)
-                    }
-                    onDragStart={handleDragStart}
-                    onResizeStart={handleResizeStart}
+                    continued={pickedIds.has(card.id) || draftParent?.id === card.id}
                     onClick={handleCardClick}
                     onKeyDown={handleCardKeyDown}
                     onMenu={handleCardMenu}
@@ -2698,35 +1740,32 @@ function CanvasBoard({
                   rect={card.rect}
                   {...cardContent(card, canvas)}
                   {...actions}
-                  dragging={dragging}
-                  handleRight={!continueHandleBlocked(card, 'right', displayed, stackRanks)}
-                  handleBottom={!continueHandleBlocked(card, 'bottom', displayed, stackRanks)}
+                  face={item.face}
+                  role={item.role}
+                  hidden={item.hidden}
+                  over={item.over === true}
+                  under={item.under}
+                  continuable={item.role === 'main' && !draft}
                   stackLevel={stackLevel}
                   pulsing={pulseId === card.id}
                   dimmed={dimmed}
-                  selected={liveSelection.has(card.id)}
-                  onPath={pathIds.has(card.id)}
-                  continued={
-                    continuedId === card.id ||
-                    connectFromId === card.id ||
-                    connectToId === card.id ||
-                    pickedIds.has(card.id) ||
-                    (tool === 'connect' && !gesture && hoverCardId === card.id)
-                  }
+                  selected={selectedIds.has(card.id)}
+                  onPath={false}
+                  continued={draftParent?.id === card.id || pickedIds.has(card.id)}
                   pulseTermId={pulseTerm?.cardId === card.id ? pulseTerm.expansionId : null}
                 />
               )
             })}
             <CanvasLinks
-              cards={displayed}
+              cards={viewCards}
               links={links}
               stackRanks={stackRanks}
               surfaceRef={surfaceRef}
-              dragging={gesture?.type === 'drag' || gesture?.type === 'resize'}
-              selectedIds={liveSelection}
+              dragging={false}
+              selectedIds={selectedIds}
               dimmedIds={dimmedIds}
               editingLinkId={editingLinkId}
-              pending={pendingConnector}
+              pending={null}
               draftLinks={draftLinks}
               onFollow={handleFollowLink}
               onFollowRelation={handleFollowRelation}
@@ -2734,23 +1773,27 @@ function CanvasBoard({
               onLinkMenu={handleLinkMenu}
               onEditLink={setEditingLinkId}
               onLabelLink={labelLink}
+              quietIds={quietIds}
             />
-            {draft && draftRect ? (
+            {draft && draftRect && draft.note ? (
+              <CanvasNoteDraft
+                key={draft.key}
+                rect={draftRect}
+                onCancel={cancelDraft}
+                onCommit={commitNoteDraft}
+              />
+            ) : draft && draftRect ? (
               <CanvasDraft
                 key={draft.key}
                 rect={draftRect}
-                held={
-                  gesture?.type === 'draftResize' ||
-                  gesture?.type === 'drag' ||
-                  gesture?.type === 'resize'
-                }
+                held={false}
                 sessions={draftSessions}
                 parentId={draftParent?.id}
                 sourceCount={draft.sourceIds?.length ?? 0}
                 context={draftChips}
                 contextTokens={draftContextSize.tokens}
                 contextClipped={draftContextSize.clipped}
-                linkTarget={overDraft}
+                linkTarget={false}
                 waiting={
                   parentStatus === 'streaming'
                     ? WAITING_PARENT
@@ -2770,68 +1813,20 @@ function CanvasBoard({
                 onSubmit={submitDraft}
               />
             ) : null}
-            {noteDraft ? (
-              <CanvasNoteDraft
-                key={noteDraft.key}
-                rect={noteDraft.rect}
-                onCancel={() => setNoteDraft(null)}
-                onCommit={commitNoteDraft}
-              />
-            ) : null}
-            {activeGuides.x.map((x) => (
-              <span key={`x${x}`} className="canvas-guide canvas-guide--x" style={{ left: x }} />
-            ))}
-            {activeGuides.y.map((y) => (
-              <span key={`y${y}`} className="canvas-guide canvas-guide--y" style={{ top: y }} />
-            ))}
-            {drawing && gesture?.type === 'draw' ? (
-              <div
-                className={`canvas-draw-rect${drawing.refusal ? ' is-invalid' : ''}`}
-                style={{
-                  transform: `translate(${drawing.rect.x}px, ${drawing.rect.y}px)`,
-                  width: drawing.rect.w,
-                  height: drawing.rect.h
-                }}
-              >
-                <span className="canvas-draw-badge">
-                  {drawsAnswer ? (placing ? 'Expansion' : 'Answer') : ''}
-                  {!drawsAnswer && gesture.what === 'note' ? 'Note' : ''}
-                  {!drawsAnswer && gesture.what === 'frame' ? 'Frame' : ''}
-                  {drawParent
-                    ? drawSessions.length > 1
-                      ? ` · continues the newest of ${drawSessions.length} sessions`
-                      : ' · continues session'
-                    : ''}
-                </span>
-              </div>
-            ) : null}
-            {gesture?.type === 'marquee' ? (
-              <div
-                className="canvas-marquee"
-                style={(() => {
-                  const box = rectFromPoints(gesture.start, gesture.end)
-                  return {
-                    transform: `translate(${box.x}px, ${box.y}px)`,
-                    width: box.w,
-                    height: box.h
-                  }
-                })()}
-              />
-            ) : null}
           </div>
           {showEmpty ? <CanvasEmpty /> : null}
+          {treeOpen ? (
+            <CanvasTreeView
+              cards={cards}
+              labelOf={(card) => cardLabel(card, canvas)}
+              thread={threadIds}
+              mainId={mainId}
+              size={surfaceBox}
+              onPick={pickInTree}
+              onClose={() => setTreeOpen(false)}
+            />
+          ) : null}
         </div>
-
-        <CanvasToolRail
-          tool={placing ? 'answer' : tool}
-          onTool={chooseTool}
-          undoLabel={canvas.undoLabel}
-          redoLabel={canvas.redoLabel}
-          onUndo={() => handleUndo(undo)}
-          onRedo={() => handleUndo(redo)}
-          outlineOpen={outlineOpen}
-          onToggleOutline={() => (outlineOpen ? setOutlineOpen(false) : openOutline())}
-        />
 
         {outlineOpen ? (
           <CanvasOutline
@@ -2847,7 +1842,7 @@ function CanvasBoard({
 
         <CanvasTitleBar
           title={canvas.title}
-          empty={{ cards: cards.length === 0, frames: frames.length === 0 }}
+          empty={cards.length === 0}
           exportState={exportState}
           extras={toolbarExtras}
           onRename={canvas.rename}
@@ -2856,26 +1851,10 @@ function CanvasBoard({
           onExport={() => void handleExport()}
         />
 
-        {minimapOpen && cards.length + frames.length > 0 ? (
-          <CanvasMinimap
-            ref={minimapRef}
-            cards={displayed}
-            frames={displayedFrames}
-            selectedIds={liveSelection}
-            size={surfaceBox}
-            viewportRef={viewportRef}
-            onNavigate={navigateFromMinimap}
-          />
-        ) : null}
-
-        <CanvasZoomBar
-          zoomValueRef={zoomValueRef}
-          viewportRef={viewportRef}
-          minimapOpen={minimapOpen}
+        <CanvasViewBar
+          treeOpen={treeOpen}
           helpOpen={helpOpen}
-          onZoomBy={zoomBy}
-          onShowEverything={showEverything}
-          onToggleMinimap={toggleMinimap}
+          onToggleTree={() => (treeOpen ? setTreeOpen(false) : openTree())}
           onToggleHelp={() => setHelpOpen((open) => !open)}
         />
 
@@ -2891,69 +1870,12 @@ function CanvasBoard({
         <div className="canvas-bottom">
           <CanvasHint
             message={message}
-            placing={placing}
             linkingPassage={linkingPassage !== null}
-            toolHint={toolHint}
             onUndo={() => {
               clearNotice()
               handleUndo(undo)
             }}
           />
-          {draftHidden ? (
-            <button
-              type="button"
-              className="canvas-jump"
-              title="Bring your question box back into view (Enter)"
-              onClick={() => {
-                refollow()
-                surfaceRef.current
-                  ?.querySelector<HTMLTextAreaElement>('[data-canvas-draft] textarea')
-                  ?.focus({ preventScroll: true })
-              }}
-            >
-              Back to your question
-            </button>
-          ) : null}
-          {showBar ? (
-            <CanvasSelectionBar
-              count={selectedIds.size}
-              colorable={chosenCards.length + selectedFrameCount > 0}
-              color={sharedColor(barItems, selectedIds)}
-              askable={chosenCards.length + selectedFrameCount > 0}
-              connectable={chosenCards.length === 2 && selectedIds.size === 2}
-              collapsible={collapsibleCards.length > 0}
-              collapsed={collapsibleCards.every((card) => card.collapsedFrom !== undefined)}
-              blocks={selectionBlockCount(barItems, selectedIds)}
-              linkOnly={
-                selectedIds.size === 1 && chosenCards.length === 0 && selectedFrameCount === 0
-              }
-              onAsk={askAboutSelection}
-              onColor={(color) => setColor(selectedIds, color)}
-              onAlign={(edge) =>
-                applyArrangement('Align', alignSelection(barItems, selectedIds, edge))
-              }
-              onDistribute={(axis) =>
-                applyArrangement('Space evenly', distributeSelection(barItems, selectedIds, axis))
-              }
-              onTidy={() => applyTidy(tidySelection({ ...barItems, links }, selectedIds))}
-              onConnect={() => {
-                const [from, to] = chosenCards
-                const id = addLink(from.id, to.id)
-                if (id !== null) {
-                  select([id])
-                  setEditingLinkId(id)
-                }
-              }}
-              onCollapse={() => handleCollapse(selectedIds)}
-              onFrame={() => frameSelection(selectedIds)}
-              onDuplicate={() => handleDuplicate(selectedIds)}
-              onCopy={() => handleCopy(selectedIds)}
-              onZoom={zoomToSelection}
-              onDelete={() => deleteItems(selectedIds)}
-              onLabelLink={() => setEditingLinkId([...selectedIds][0])}
-              onReverseLink={() => reverseLink([...selectedIds][0])}
-            />
-          ) : null}
           <MaterialChips
             className="canvas-materials"
             items={canvas.materials}
@@ -2975,7 +1897,7 @@ function CanvasBoard({
   )
 }
 
-/** Remounts the board per canvas, so a half-drawn rectangle never carries over. */
+/** Remounts the board per canvas, so a draft or a read card never carries over. */
 function CanvasView(props: CanvasViewProps): React.JSX.Element {
   const { canvas } = props
   const { ensureLoaded, loaded, canvasId } = canvas

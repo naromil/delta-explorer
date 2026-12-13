@@ -18,7 +18,7 @@ import { useUiHost } from '../host'
 import { isEditableTarget } from '../lib/editable'
 import { anchoredRange, isAnchoredRange, transformRange } from '../lib/markdown'
 import type { ContextMenuItem, ContextMenuState } from './ContextMenu'
-import type { ExpandPromptState } from './ExpandPrompt'
+import type { ExpandPlacement, ExpandPromptState } from './ExpandPrompt'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
 import type { FramePopupAt } from './ExpansionFrame'
 import { confirmAction } from './confirm-action'
@@ -62,7 +62,8 @@ export type ExpandRequest = (
   target: ExpansionTarget,
   prompt?: string,
   attachments?: ImageAttachment[],
-  answerLength?: AnswerLength
+  answerLength?: AnswerLength,
+  placement?: ExpandPlacement
 ) => ExpandOutcome
 
 interface SourceAnchor {
@@ -104,6 +105,8 @@ interface UseExpansionContextMenuOptions {
   onLinkSelection?: (passage: SelectedPassage) => void
   /** The length the expand field starts with (T87: the canvas's, from its expansion width). */
   defaultAnswerLength?: AnswerLength
+  /** The side and width a new expansion starts with, offered in the field (the canvas, T89). */
+  defaultPlacement?: ExpandPlacement
 }
 
 const isAnswer = (turn: Turn): boolean => turn.role === 'assistant'
@@ -520,7 +523,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     onHighlight,
     onTransform,
     onLinkSelection,
-    defaultAnswerLength
+    defaultAnswerLength,
+    defaultPlacement
   } = options
 
   // Submits happen after the menu opened; read the newest turns, not the
@@ -554,7 +558,12 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   }, [])
 
   const submit = useCallback(
-    (prompt?: string, attachments?: ImageAttachment[], answerLength?: AnswerLength) => {
+    (
+      prompt?: string,
+      attachments?: ImageAttachment[],
+      answerLength?: AnswerLength,
+      placement?: ExpandPlacement
+    ) => {
       const pending = pendingRef.current
       if (!pending) return
 
@@ -597,7 +606,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         return
       }
 
-      const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength)
+      const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength, placement)
       if (!outcome.ok) showNotice(refusalMessage(outcome.reason))
     },
     [onExpand, showNotice]
@@ -612,12 +621,13 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         y: at.y,
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
+        ...(defaultPlacement ? { initialPlacement: defaultPlacement } : {}),
         // Enter on the field left blank is the plain define/explain answer (T84).
-        onSubmit: (prompt, attachments, answerLength) =>
-          submit(prompt.trim() ? prompt : undefined, attachments, answerLength)
+        onSubmit: (prompt, attachments, answerLength, placement) =>
+          submit(prompt.trim() ? prompt : undefined, attachments, answerLength, placement)
       })
     },
-    [allowImages, defaultAnswerLength, submit]
+    [allowImages, defaultAnswerLength, defaultPlacement, submit]
   )
 
   /** Confirms what goes with the passage, then rewrites it while its text stays tinted. */

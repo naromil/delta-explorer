@@ -5,23 +5,34 @@ interface ShortcutGroup {
 
 const SHORTCUTS: readonly ShortcutGroup[] = [
   {
-    title: 'Tools',
+    title: 'Reading',
     items: [
-      { keys: ['V'], what: 'Select: click, Shift+click, or drag a box around cards' },
-      { keys: ['H'], what: 'Hand: drag anywhere to pan' },
-      { keys: ['R'], what: 'Answer: draw a rectangle to ask in' },
-      { keys: ['T'], what: 'Note: your own text' },
-      { keys: ['C'], what: 'Connect: drag from one card to another' },
-      { keys: ['F'], what: 'Frame: group a region under a title' }
+      { keys: ['↑', '↓'], what: 'The card before or after the one you read, down the thread' },
+      { keys: ['←', '→'], what: 'The older or newer branch where the thread forks' },
+      { keys: ['Home', 'End'], what: 'The start or the end of the thread' },
+      { keys: ['Click'], what: 'Read a card; a title beside the thread steps into it' },
+      { keys: ['Ctrl', 'Click'], what: 'Show or fold what hangs from a card' },
+      { keys: ['B'], what: 'Back: from an expansion to its term, or to the previous card' },
+      { keys: ['Alt', '←', '→'], what: 'Back and forward through the cards you read' },
+      { keys: ['Scroll'], what: 'Move up and down' },
+      { keys: ['PgUp', 'PgDn'], what: 'A screen up or down' },
+      { keys: ['0'], what: 'The card you read back in the middle' },
+      { keys: ['−'], what: 'Tree view: every card; + or Esc comes back' },
+      { keys: ['Ctrl', 'Scroll'], what: 'Out to the tree view' },
+      { keys: ['Tab'], what: 'Next card, term or button' }
     ]
   },
   {
     title: 'Asking',
     items: [
-      { keys: ['Enter'], what: 'Reply below the focused card, or the newest one' },
-      { keys: ['Shift', 'Enter'], what: 'Continue the focused card on its right' },
-      { keys: ['A'], what: 'Ask about the selected cards' },
+      { keys: ['Enter'], what: 'Continue the card you read (a new branch if it has one)' },
+      { keys: ['Ctrl', 'E'], what: 'Expand the selected words beside the card' },
+      {
+        keys: ['Alt', '← →'],
+        what: 'While expanding: which side it stands on; with Shift, its width'
+      },
       { keys: ['N'], what: 'Ask a question in a new session' },
+      { keys: ['T'], what: 'Write a note after the card you read' },
       { keys: ['E'], what: 'Edit the focused question and resend, or a note' },
       {
         keys: ['Ctrl', 'T'],
@@ -37,11 +48,8 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
         what: 'Regenerate the focused answer; asks first if later cards would go'
       },
       { keys: ['Esc'], what: 'Stop the focused answer while it is written' },
-      { keys: ['Double-click'], what: 'On empty space: ask here. On a title: zoom to it' },
-      {
-        keys: ['Alt', '↑ ↓ ← →'],
-        what: 'While asking: ← → the next width preset, ↑ ↓ the height until the answer sets it'
-      },
+      { keys: ['Double-click'], what: 'On empty space: continue the card you read' },
+      { keys: ['Alt', '← →'], what: 'While asking: the next width preset' },
       { keys: ['Ctrl', 'Click'], what: 'On a dashed guidance mark: silence it' },
       {
         keys: ['Tab', 'Enter', 'Delete'],
@@ -50,45 +58,19 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
     ]
   },
   {
-    title: 'Selection',
+    title: 'The card you read',
     items: [
-      { keys: ['Ctrl', 'A'], what: 'Select everything' },
-      { keys: ['Shift', '↑ ↓ ← →'], what: 'Add the nearest card that way' },
-      { keys: ['Ctrl', '↑ ↓ ← →'], what: 'Nudge the selection; Shift for further' },
       {
-        keys: ['Alt', 'Shift', '↑ ↓ ← →'],
-        what: 'Answers: ← → the next width preset, and the height refits. Notes: resize'
+        keys: ['Alt', 'Shift', '← →'],
+        what: 'The next width preset; the height refits'
       },
-      { keys: ['Ctrl', 'D'], what: 'Duplicate' },
       { keys: ['Ctrl', 'C'], what: 'Copy as markdown' },
-      { keys: ['Ctrl', 'V'], what: 'Paste text as a note' },
-      { keys: ['Ctrl', 'G'], what: 'Put in a frame' },
-      { keys: ['.'], what: 'Collapse to the title, or expand' },
+      { keys: ['Ctrl', 'V'], what: 'Paste text as a note after it' },
       { keys: ['Delete'], what: 'Delete' },
       { keys: ['Ctrl', 'Z'], what: 'Undo; add Shift to redo' },
-      { keys: ['Shift', 'Drag'], what: 'Move a card with all its continuations and expansions' },
-      { keys: ['Alt', 'Drag'], what: 'Pull a card and its attached children away from the rest' }
-    ]
-  },
-  {
-    title: 'Getting around',
-    items: [
-      { keys: ['↑', '↓', '←', '→'], what: 'Go to the nearest card that way, or pan' },
-      { keys: ['Tab'], what: 'Next card, term or button' },
-      { keys: ['B'], what: 'Back: from an expansion to its term, or to the previous card' },
-      { keys: ['Alt', '←', '→'], what: 'Back and forward through places you jumped to' },
       { keys: ['O'], what: 'Outline of every card' },
       { keys: ['Ctrl', 'F'], what: 'Search this canvas' },
-      { keys: ['M'], what: 'Show or hide the map' },
-      { keys: ['PgUp', 'PgDn'], what: 'Scroll the focused card' },
-      { keys: ['Z'], what: 'Zoom to the selection' },
-      { keys: ['+', '−', '0', '1'], what: 'Zoom in, zoom out, show everything, 100%' },
-      { keys: ['Right-drag'], what: 'Pan, anywhere; a plain right click opens the menu' },
-      { keys: ['Space'], what: 'Hold and drag to pan' },
-      { keys: ['Ctrl', 'Scroll'], what: 'Zoom at the pointer' },
-      { keys: ['Scroll'], what: 'Pan up and down' },
-      { keys: ['Shift', 'Scroll'], what: 'Pan left and right' },
-      { keys: ['Menu'], what: 'The right-click menu of the selection; Shift+F10 too' },
+      { keys: ['Menu'], what: 'The right-click menu of the card; Shift+F10 too' },
       { keys: ['Esc'], what: 'Cancel, then clear the selection' }
     ]
   }

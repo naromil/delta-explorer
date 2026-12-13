@@ -5,6 +5,7 @@
 import type { AnswerLength } from '@delta/core/answer-length'
 import type {
   CanvasAxes,
+  CanvasExpansionSide,
   CanvasCard,
   CanvasColor,
   CanvasFrame,
@@ -80,6 +81,8 @@ export interface CanvasExpandPlacement {
   rect: CanvasRect
   /** Dimensions the answer may choose: those of a default size, not of one the user drew. */
   unfixed?: CanvasAxes
+  /** The side of its host it stands on in the linear canvas (T89). */
+  side?: CanvasExpansionSide
 }
 
 /** A question for a `CanvasAsker`, which builds what it sends from the canvas when it is free. */
@@ -235,7 +238,8 @@ export interface CanvasState {
   raiseCards: (ids: Iterable<string>) => void
   undo: () => CanvasHistoryStep | null
   redo: () => CanvasHistoryStep | null
-  addNote: (rect: CanvasRect, text: string) => string
+  addNote: (rect: CanvasRect, text: string, parentId?: string) => string
+  setExpansionSide: (id: string, side: CanvasExpansionSide) => void
   updateNote: (id: string, text: string) => void
   addFrame: (rect: CanvasRect, title: string) => string
   renameFrame: (id: string, title: string) => void

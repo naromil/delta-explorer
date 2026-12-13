@@ -5,6 +5,7 @@
 import { useCallback } from 'react'
 import type { RefObject } from 'react'
 import type {
+  CanvasExpansionSide,
   CanvasColor,
   CanvasLayout,
   CanvasLink,
@@ -41,7 +42,8 @@ export interface CanvasLayoutEdits {
   updateCards: (updates: CanvasCardUpdate[]) => void
   raiseCards: (ids: Iterable<string>) => void
   moveItems: (label: string, cards: CanvasCardUpdate[], frames?: CanvasFrameUpdate[]) => void
-  addNote: (rect: CanvasRect, text: string) => string
+  addNote: (rect: CanvasRect, text: string, parentId?: string) => string
+  setExpansionSide: (id: string, side: CanvasExpansionSide) => void
   updateNote: (id: string, text: string) => void
   addFrame: (rect: CanvasRect, title: string) => string
   renameFrame: (id: string, title: string) => void
@@ -137,14 +139,33 @@ export function useCanvasLayout({
     [recorded, requestSave, updateDoc]
   )
 
+  /** A note, written after `parentId` when it stands in that card's thread (T89). */
   const addNote = useCallback(
-    (rect: CanvasRect, text: string): string => {
+    (rect: CanvasRect, text: string, parentId?: string): string => {
       const id = crypto.randomUUID()
       editLayout('Add note', (layout) => ({
         ...layout,
-        cards: [...layout.cards, { kind: 'note', id, rect, text }]
+        cards: [
+          ...layout.cards,
+          { kind: 'note', id, rect, text, ...(parentId !== undefined ? { parentId } : {}) }
+        ]
       }))
       return id
+    },
+    [editLayout]
+  )
+
+  /** Which side of its host an expansion's title stands on (T89). */
+  const setExpansionSide = useCallback(
+    (id: string, side: CanvasExpansionSide): void => {
+      editLayout('Move expansion', (layout) => ({
+        ...layout,
+        cards: layout.cards.map((card) =>
+          card.id === id && card.kind === 'expansion' && card.side !== side
+            ? { ...card, side }
+            : card
+        )
+      }))
     },
     [editLayout]
   )
@@ -307,6 +328,7 @@ export function useCanvasLayout({
     raiseCards,
     moveItems,
     addNote,
+    setExpansionSide,
     updateNote,
     addFrame,
     renameFrame,

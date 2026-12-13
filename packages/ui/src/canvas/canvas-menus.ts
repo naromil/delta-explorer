@@ -12,65 +12,56 @@ const HISTORY_OTHERS_LIMIT = 4
 /** Right-click menus, one list per thing on the plane. Each names the key that does the same. */
 
 export function planeMenuItems(actions: {
-  askHere: () => void
-  noteHere: () => void
-  selectEverything: () => void
-  tidyUp: () => void
-  showEverything: () => void
+  newSession: () => void
+  addNote: (() => void) | null
+  treeView: () => void
 }): ContextMenuItem[] {
   return [
-    { label: 'Ask here', shortcut: 'Double-click', onSelect: actions.askHere },
-    { label: 'Note here', shortcut: 'T', onSelect: actions.noteHere },
-    { label: 'Select everything', shortcut: 'Ctrl+A', onSelect: actions.selectEverything },
-    { label: 'Tidy up the canvas', onSelect: actions.tidyUp },
-    { label: 'Show everything', shortcut: '0', onSelect: actions.showEverything }
+    { label: 'New session', shortcut: 'N', onSelect: actions.newSession },
+    ...(actions.addNote ? [{ label: 'Add a note', shortcut: 'T', onSelect: actions.addNote }] : []),
+    { label: 'Tree view', shortcut: '−', onSelect: actions.treeView }
   ]
 }
 
 export function cardMenuItems(
   card: CanvasCard,
   actions: {
+    read: (() => void) | null
     ask: () => void
-    duplicate: () => void
+    note: () => void
     copy: () => void
-    collapse: () => void
-    frame: () => void
-    zoom: () => void
+    fold: { open: boolean; toggle: () => void } | null
+    side: { side: 'left' | 'right'; toggle: () => void } | null
     remove: () => void
   }
 ): ContextMenuItem[] {
   return [
-    { label: 'Ask about this', shortcut: 'A', onSelect: actions.ask },
-    { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: actions.duplicate },
+    ...(actions.read ? [{ label: 'Read this', shortcut: 'Click', onSelect: actions.read }] : []),
+    {
+      label: card.kind === 'note' ? 'Ask about this' : 'Continue',
+      shortcut: 'Enter',
+      onSelect: actions.ask
+    },
+    { label: 'Add a note after this', shortcut: 'T', onSelect: actions.note },
     { label: 'Copy as markdown', shortcut: 'Ctrl+C', onSelect: actions.copy },
-    ...(card.kind === 'note'
-      ? []
-      : [
+    ...(actions.fold
+      ? [
           {
-            label: card.collapsedFrom === undefined ? 'Collapse to title' : 'Expand',
-            shortcut: '.',
-            onSelect: actions.collapse
+            label: actions.fold.open ? 'Fold what hangs from it' : 'Show what hangs from it',
+            shortcut: 'Ctrl+click',
+            onSelect: actions.fold.toggle
           }
-        ]),
-    { label: 'Put in a frame', shortcut: 'Ctrl+G', onSelect: actions.frame },
-    { label: 'Zoom to this', shortcut: 'Z', onSelect: actions.zoom },
+        ]
+      : []),
+    ...(actions.side
+      ? [
+          {
+            label: actions.side.side === 'right' ? 'Stand on the left' : 'Stand on the right',
+            onSelect: actions.side.toggle
+          }
+        ]
+      : []),
     { label: 'Delete', shortcut: 'Del', onSelect: actions.remove }
-  ]
-}
-
-export function frameMenuItems(actions: {
-  rename: () => void
-  zoom: () => void
-  selectInside: () => void
-  duplicate: () => void
-  remove: () => void
-}): ContextMenuItem[] {
-  return [
-    { label: 'Rename', shortcut: 'F2', onSelect: actions.rename },
-    { label: 'Zoom to this', shortcut: 'Z', onSelect: actions.zoom },
-    { label: 'Select what is inside', onSelect: actions.selectInside },
-    { label: 'Duplicate', shortcut: 'Ctrl+D', onSelect: actions.duplicate },
-    { label: 'Remove frame, keep cards', onSelect: actions.remove }
   ]
 }
 

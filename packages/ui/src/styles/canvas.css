@@ -2462,3 +2462,303 @@
   box-shadow: var(--shadow-2);
   animation: canvas-hint-in 240ms var(--canvas-ease-out) both;
 }
+
+/* ---- The linear canvas (T89): the thread down the middle, titles beside it ---- */
+
+.canvas-surface.is-linear .canvas-card-header {
+  cursor: default;
+}
+
+/* A card off the thread is its title bar: one line, its buttons left for when it is read. */
+.canvas-card.is-title .canvas-card-header {
+  cursor: pointer;
+}
+
+.canvas-card.is-title .canvas-card-actions {
+  display: none;
+}
+
+.canvas-card.is-title .canvas-card-surface {
+  border-radius: var(--radius-pill);
+  box-shadow: none;
+  animation-duration: 240ms;
+}
+
+.canvas-card.is-title .canvas-card-header {
+  padding: 0 14px;
+  background: var(--surface-2);
+}
+
+.canvas-card.is-title:hover .canvas-card-surface {
+  border-color: var(--accent);
+}
+
+/* An expansion's title sits by its term like a comment: tinted, rounded. A branch is a fork of
+   the thread: square-cornered, with the rule of the column it would continue. */
+.canvas-card.is-title.is-expansion .canvas-card-header,
+.canvas-card.is-title.is-visual .canvas-card-header {
+  background: color-mix(in srgb, var(--accent) 10%, var(--surface-2));
+}
+
+.canvas-card.is-title.is-branch .canvas-card-surface {
+  border-radius: var(--radius-sm);
+  border-style: dashed;
+}
+
+.canvas-card.is-title.is-branch .canvas-card-header {
+  background: var(--surface-1);
+  box-shadow: inset 3px 0 0 var(--border-strong);
+}
+
+.canvas-card.is-title.is-child .canvas-card-surface {
+  border-radius: var(--radius-sm);
+  opacity: 0.85;
+}
+
+/* The titles stacked above the card an expansion came from: the way back, kept quiet. */
+.canvas-card.is-title.is-thread .canvas-card-surface {
+  border-radius: var(--radius-sm);
+  opacity: 0.7;
+}
+
+.canvas-card.is-title.is-thread:hover .canvas-card-surface {
+  opacity: 1;
+}
+
+/* The card being read. */
+.canvas-card.is-main .canvas-card-surface {
+  box-shadow: var(--shadow-2);
+}
+
+/* An expansion being read lies over the card it came from, from under its term; the rest of
+   that card is dimmed beneath it. */
+.canvas-card.is-over .canvas-card-surface {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  box-shadow: var(--shadow-3);
+}
+
+.canvas-card.is-under .canvas-card-surface {
+  mask-image: linear-gradient(
+    to bottom,
+    #000 var(--under),
+    rgb(0 0 0 / 35%) calc(var(--under) + 24px)
+  );
+}
+
+/* What hangs from a card but is folded away: Ctrl+click shows it. */
+.canvas-card-folded {
+  flex: none;
+  align-self: center;
+  padding: 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-3);
+  font-size: 11px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+
+.canvas-card:not(.is-title) .canvas-card-folded {
+  margin-right: 72px;
+}
+
+.canvas-note-title {
+  display: flex;
+  align-items: center;
+  height: 100%;
+  padding: 0 14px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.canvas-card--note.is-title .canvas-card-surface {
+  border-radius: var(--radius-sm);
+}
+
+.expand-placement-chip {
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* ---- The tree view: zooming out of the thread lands here ---- */
+
+.canvas-surface.is-tree .canvas-world {
+  opacity: 0;
+  transform-origin: 50% 30%;
+  pointer-events: none;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.canvas-tree {
+  position: absolute;
+  inset: 0;
+  z-index: 100010;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--surface-1) 92%, transparent);
+  opacity: 0;
+  transform: scale(1.35);
+  transform-origin: 50% 40%;
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform 420ms var(--canvas-ease-out);
+}
+
+.canvas-tree.is-shown {
+  opacity: 1;
+  transform: none;
+}
+
+.canvas-tree-world {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: 0 0;
+}
+
+.canvas-tree-lines {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: visible;
+  width: 1px;
+  height: 1px;
+}
+
+.canvas-tree-edge {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: calc(1.5px / var(--tree-scale));
+}
+
+.canvas-tree-edge.is-thread {
+  stroke: var(--accent);
+  stroke-width: calc(2.5px / var(--tree-scale));
+}
+
+.canvas-tree-tether {
+  stroke: var(--border);
+  stroke-width: calc(1px / var(--tree-scale));
+  stroke-dasharray: calc(3px / var(--tree-scale));
+}
+
+.canvas-tree-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+}
+
+.canvas-tree-node {
+  position: absolute;
+  top: 0;
+  left: 0;
+  translate: -50% -50%;
+  overflow: hidden;
+  padding: 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+  color: var(--text-1);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 17px;
+  text-align: left;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  box-shadow: var(--shadow-1);
+}
+
+.canvas-tree-node--note {
+  background: var(--note-paper, var(--surface-2));
+}
+
+.canvas-tree-node.is-thread {
+  border-color: var(--accent);
+}
+
+.canvas-tree-node.is-main {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-contrast);
+  font-weight: 600;
+}
+
+.canvas-tree-node:hover,
+.canvas-tree-node:focus-visible {
+  border-color: var(--accent);
+  box-shadow: var(--focus-ring);
+  outline: none;
+}
+
+/* An expansion is a small point beside its card, grown into its title while the card is hovered. */
+.canvas-tree-point {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 10px;
+  height: 10px;
+  margin: -5px 0 0 -5px;
+  padding: 0;
+  border: 1px solid var(--accent);
+  border-radius: 50%;
+  background: var(--surface-1);
+  cursor: pointer;
+  transition:
+    width var(--dur-2) var(--ease-out),
+    height var(--dur-2) var(--ease-out),
+    border-radius var(--dur-2) var(--ease-out);
+}
+
+.canvas-tree-point.is-thread {
+  background: var(--accent);
+}
+
+.canvas-tree-point.is-main {
+  box-shadow: 0 0 0 3px var(--accent-ring);
+}
+
+.canvas-tree-point-label {
+  position: absolute;
+  top: 50%;
+  left: 14px;
+  max-width: 200px;
+  overflow: hidden;
+  translate: 0 -50%;
+  padding: 3px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  color: var(--text-1);
+  font-size: 11.5px;
+  line-height: 15px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+
+.canvas-tree-point.is-left .canvas-tree-point-label {
+  right: 14px;
+  left: auto;
+}
+
+.canvas-tree-slot.is-open {
+  z-index: 1;
+}
+
+.canvas-tree-slot.is-open .canvas-tree-point-label {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-tree,
+  .canvas-tree-point,
+  .canvas-surface.is-tree .canvas-world {
+    transition: none;
+  }
+}

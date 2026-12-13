@@ -2,16 +2,34 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { CanvasExpansionSide } from '@delta/core/canvas'
+import { defaultAnswerLengthForWidth, steppedCardWidth } from '@delta/core/canvas'
 import { AnswerLengthChip } from './AnswerLengthChip'
 import { useImageAttachments } from './useImageAttachments'
 import { attachmentSrc } from '../lib/image-attachments'
 import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
 
+/** Where a canvas expansion stands and how wide it is (T89: "Expansions have layout configuration"). */
+export interface ExpandPlacement {
+  side: CanvasExpansionSide
+  width: number
+}
+
 export interface ExpandPromptState {
   x: number
   y: number
   /** `answerLength` is the preset chosen with Alt+1–3 (T86); never offered while editing. */
-  onSubmit: (prompt: string, attachments: ImageAttachment[], answerLength?: AnswerLength) => void
+  onSubmit: (
+    prompt: string,
+    attachments: ImageAttachment[],
+    answerLength?: AnswerLength,
+    placement?: ExpandPlacement
+  ) => void
+  /**
+   * The side and width a new canvas expansion starts with; the field then offers them (Alt+←/→
+   * for the side, Alt+Shift+←/→ for the width, which brings its length along, T87).
+   */
+  initialPlacement?: ExpandPlacement
   /** Present when editing an existing question. */
   initialPrompt?: string
   /** The length it starts with; none when absent (T87). */
@@ -42,6 +60,7 @@ function ExpandPromptPanel({
   const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
     state.initialAnswerLength
   )
+  const [placement, setPlacement] = useState<ExpandPlacement | undefined>(state.initialPlacement)
   const allowImages = state.allowImages === true
   const { notice, busy, addFiles } = useImageAttachments(
     attachments,
@@ -90,8 +109,23 @@ function ExpandPromptPanel({
 
   const submit = (prompt: string): void => {
     if (busy) return
-    state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined)
+    state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined, placement)
     onClose()
+  }
+
+  /** Alt+←/→ turns the side; with Shift it steps the width, and the length that width carries. */
+  const handlePlacementKey = (e: React.KeyboardEvent): boolean => {
+    if (!placement || !e.altKey || e.ctrlKey || e.metaKey) return false
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false
+    e.preventDefault()
+    if (e.shiftKey) {
+      const width = steppedCardWidth(placement.width, e.key === 'ArrowRight' ? 'wider' : 'narrower')
+      setPlacement({ ...placement, width })
+      setAnswerLength(defaultAnswerLengthForWidth(width))
+    } else {
+      setPlacement({ ...placement, side: e.key === 'ArrowLeft' ? 'left' : 'right' })
+    }
+    return true
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLInputElement>): void => {
@@ -153,6 +187,7 @@ function ExpandPromptPanel({
           title={offersLength ? ANSWER_LENGTH_KEYS_HINT : undefined}
           onKeyDown={(e) => {
             if (offersLength && handleAnswerLengthKey(e, setAnswerLength)) return
+            if (handlePlacementKey(e)) return
             if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
               e.preventDefault()
               submit(inputRef.current?.value ?? '')
@@ -162,6 +197,18 @@ function ExpandPromptPanel({
         {!offersLength ? null : (
           <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
         )}
+        {placement ? (
+          <button
+            type="button"
+            className="answer-length-chip expand-placement-chip"
+            title="Where the expansion stands: Alt+← or Alt+→ for the side, Alt+Shift+← or → for the width"
+            onClick={() =>
+              setPlacement({ ...placement, side: placement.side === 'left' ? 'right' : 'left' })
+            }
+          >
+            {placement.side === 'left' ? '← Left' : 'Right →'} · {placement.width}
+          </button>
+        ) : null}
         {allowImages ? (
           <>
             <input

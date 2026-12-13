@@ -83,21 +83,17 @@ describe('the Regenerate button', () => {
   // Spelled out: a Proxy spreads to no props at all.
   const actions = Object.fromEntries(
     [
-      'onDragStart',
-      'onResizeStart',
       'onStop',
       'onRegenerate',
       'onEdit',
       'onDelete',
       'onContinue',
-      'onContinueStart',
       'onContextMenu',
       'onOpenExpansion',
       'onGoToSource',
       'onCardKeyDown',
       'onCardClick',
       'onCardMenu',
-      'onToggleCollapse',
       'onGuidance'
     ].map((name) => [name, noop])
   ) as unknown as CanvasCardActions
@@ -119,9 +115,11 @@ describe('the Regenerate button', () => {
         answer: 'An answer.',
         expansions: [],
         status,
-        dragging: false,
-        handleRight: false,
-        handleBottom: false,
+        face: 'full',
+        role: 'main',
+        hidden: 0,
+        over: false,
+        continuable: true,
         stackLevel: 1,
         pulsing: false,
         dimmed: false,

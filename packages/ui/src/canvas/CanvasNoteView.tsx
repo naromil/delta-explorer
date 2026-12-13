@@ -2,7 +2,6 @@ import { memo, useEffect, useRef, useState } from 'react'
 import type { CanvasNoteCard, CanvasRect } from '@delta/core/canvas'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../conversation/Markdown'
-import type { CornerName } from './board-helpers'
 
 const noop = (): void => undefined
 const noExpansion = (): null => null
@@ -84,17 +83,14 @@ interface CanvasNoteViewProps {
   card: CanvasNoteCard
   editing: boolean
   selected: boolean
-  dragging: boolean
-  /** Its height in the pile where cards overlap; a held card rises above all of them. */
+  /** Its height in the pile where cards overlap. */
   stackLevel: number
-  /** The corner its resize handle sits on: the one on its free sides. */
-  resizeCorner: CornerName
+  /** The whole note, or one line of it beside the thread (T89). */
+  face: 'full' | 'title'
   pulsing: boolean
   dimmed: boolean
   /** A connection being drawn starts or would end here. */
   continued: boolean
-  onDragStart: (e: React.PointerEvent, id: string) => void
-  onResizeStart: (e: React.PointerEvent, id: string) => void
   onClick: (e: React.MouseEvent, id: string) => void
   onKeyDown: (e: React.KeyboardEvent, id: string) => void
   onMenu: (e: React.MouseEvent, id: string) => void
@@ -103,8 +99,8 @@ interface CanvasNoteViewProps {
 }
 
 function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
-  const { card, editing, selected, dragging, stackLevel, pulsing, dimmed, continued } = props
-  const { onDragStart, onResizeStart, onClick, onKeyDown, onMenu, onEdit, onCommit } = props
+  const { card, editing, selected, stackLevel, face, pulsing, dimmed, continued } = props
+  const { onClick, onKeyDown, onMenu, onEdit, onCommit } = props
   const { rect } = card
   const articleRef = useRef<HTMLElement>(null)
   const classes = [
@@ -112,7 +108,7 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
     'canvas-card--note',
     editing ? 'is-editing' : '',
     selected ? 'is-selected' : '',
-    dragging ? 'is-dragging' : '',
+    face === 'title' ? 'is-title' : '',
     pulsing ? 'is-pulsing' : '',
     dimmed ? 'is-dimmed' : '',
     continued ? 'is-continued' : ''
@@ -137,7 +133,7 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
         transform: `translate(${rect.x}px, ${rect.y}px)`,
         width: rect.w,
         height: rect.h,
-        zIndex: dragging ? undefined : stackLevel
+        zIndex: stackLevel
       }}
       onClick={(e) => onClick(e, card.id)}
       onContextMenu={(e) => onMenu(e, card.id)}
@@ -161,11 +157,15 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
               stopEditing()
             }}
           />
+        ) : face === 'title' ? (
+          <div className="canvas-note-body canvas-note-title" title={card.text}>
+            <span className="canvas-card-kind">Note</span> {flattenMarkdown(card.text)}
+          </div>
         ) : (
           <div
             className="canvas-note-body"
-            title="Drag to move, double-click to edit"
-            onPointerDown={(e) => onDragStart(e, card.id)}
+            title="Double-click to edit"
+            onDoubleClick={() => onEdit(card.id)}
           >
             {card.text.trim() === '' ? (
               <p className="canvas-note-empty">Double-click to write</p>
@@ -182,17 +182,6 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
               </div>
             )}
           </div>
-        )}
-        <div className="canvas-card-lod" onPointerDown={(e) => onDragStart(e, card.id)}>
-          {flattenMarkdown(card.text)}
-        </div>
-        {editing ? null : (
-          <span
-            className="canvas-card-resize"
-            data-corner={props.resizeCorner}
-            title="Drag to resize"
-            onPointerDown={(e) => onResizeStart(e, card.id)}
-          />
         )}
       </div>
     </article>

@@ -1,20 +1,24 @@
 /**
- * What the board's surface does on its own, outside any gesture: the wheel pans or zooms the
- * plane (a card with text left to scroll takes it first), and focus never scrolls the plane.
+ * What the board's surface does on its own: the wheel moves the view up and down (a card with
+ * text left to scroll takes it first), and focus never scrolls the plane.
  */
 import { useEffect } from 'react'
 import type { RefObject } from 'react'
 import type { CanvasCard, CanvasRect } from '@delta/core/canvas'
-import { zoomAt, wheelZoomFactor } from '@delta/core/canvas'
 import type { ViewportMotion } from '../lib/viewport-motion'
 import { WHEEL_LATCH_MS } from './board-model'
 import { canScrollBy, wheelPanDelta } from './board-helpers'
 
-/** Ctrl or a pinch zooms at the pointer; otherwise the wheel pans, and either lets go of following. */
+/**
+ * The wheel moves the view up and down only (T89: "We shouldn't be able to move left or right …
+ * or zoom in or out, unless we are in tree view"); a card with text left to scroll takes it
+ * first. Ctrl or a pinch outward goes out to the tree view (`onZoomOut`).
+ */
 export function useWheelOnPlane(
   surfaceRef: RefObject<HTMLDivElement | null>,
   followRef: RefObject<boolean>,
-  motionRef: RefObject<ViewportMotion | null>
+  motionRef: RefObject<ViewportMotion | null>,
+  onZoomOut: RefObject<() => void>
 ): void {
   useEffect(() => {
     const surface = surfaceRef.current
@@ -22,36 +26,33 @@ export function useWheelOnPlane(
     let latch: { target: Element | 'plane'; at: number } | null = null
     const handleWheel = (e: WheelEvent): void => {
       const held = latch && e.timeStamp - latch.at < WHEEL_LATCH_MS ? latch.target : null
-      const { deltaX, deltaY } = wheelPanDelta(e)
+      const { deltaY } = wheelPanDelta(e)
       if (e.ctrlKey || e.metaKey) {
         e.preventDefault()
-        followRef.current = false
         latch = { target: 'plane', at: e.timeStamp }
-        const box = surface.getBoundingClientRect()
-        const anchor = { x: e.clientX - box.left, y: e.clientY - box.top }
-        const factor = wheelZoomFactor(e.deltaY)
-        motionRef.current?.steer((view) => zoomAt(view, anchor, view.zoom * factor))
+        if (e.deltaY > 0) onZoomOut.current()
         return
       }
       if (held instanceof Element) {
         // A card scrolled to its end stops there rather than dragging the plane after it.
         latch = { target: held, at: e.timeStamp }
-        if (!canScrollBy(held, deltaX, deltaY)) e.preventDefault()
+        if (!canScrollBy(held, 0, deltaY)) e.preventDefault()
         return
       }
       const body = held ? null : (e.target as Element).closest('.canvas-card-body')
-      if (body && canScrollBy(body, deltaX, deltaY)) {
+      if (body && canScrollBy(body, 0, deltaY)) {
         latch = { target: body, at: e.timeStamp }
         return
       }
       e.preventDefault()
+      if (deltaY === 0) return
       followRef.current = false
       latch = { target: 'plane', at: e.timeStamp }
-      motionRef.current?.steer((view) => ({ ...view, x: view.x - deltaX, y: view.y - deltaY }))
+      motionRef.current?.steer((view) => ({ ...view, y: view.y - deltaY }))
     }
     surface.addEventListener('wheel', handleWheel, { passive: false })
     return () => surface.removeEventListener('wheel', handleWheel)
-  }, [followRef, motionRef, surfaceRef])
+  }, [followRef, motionRef, onZoomOut, surfaceRef])
 }
 
 export interface FocusOnPlane {

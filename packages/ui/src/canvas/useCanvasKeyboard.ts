@@ -1,81 +1,58 @@
 import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
-import type { CanvasFrame, CanvasLink, CanvasSide, CanvasViewport } from '@delta/core/canvas'
-import type { CanvasTool } from './CanvasToolRail'
+import type { CanvasLink } from '@delta/core/canvas'
 import { isTyping, ownsKeys } from './board-helpers'
 
-/** What the canvas does when a key is pressed. Listeners read the newest copy of this. */
+/**
+ * What the canvas does when a key is pressed. Listeners read the newest copy of this. The linear
+ * canvas has "at least one keyboard way of doing every operation" (T89): reading moves with ↑/↓
+ * and ←/→, and the only zoom is the tree view.
+ */
 export interface CanvasKeyboardActions {
   /** The Menu key or Shift+F10: the right-click menu of the selection, or of the canvas. */
   openMenu: () => void
   selectedRef: RefObject<ReadonlySet<string>>
   linksRef: RefObject<CanvasLink[]>
-  framesRef: RefObject<CanvasFrame[]>
-  viewportRef: RefObject<CanvasViewport>
   /* Esc works through these in order; null means there is nothing of that kind to cancel. */
-  clearGesture: (() => void) | null
   closeHelp: (() => void) | null
-  cancelPlacing: (() => void) | null
+  closeTree: (() => void) | null
+  cancelPicking: (() => void) | null
   cancelDraft: (() => void) | null
   clearSelection: () => void
-  resetTool: (() => void) | null
   /**
    * Esc on a focused card that is still answering stops that answer, as Esc does in chat. It
-   * comes after the cancels above, so a drag, the shortcut list or a placement is let go first.
-   * Returns false when the card was not answering.
+   * comes after the cancels above. Returns false when the card was not answering.
    */
   stopAnswer?: ((id: string) => boolean) | null
   /** Esc with nothing left to cancel, such as closing the extension's canvas overlay. */
   escapeIdle?: (() => void) | null
   toggleHelp: () => void
-  holdSpace: (held: boolean) => void
-  chooseTool: (tool: CanvasTool) => void
   toggleOutline: () => void
   openOutline: () => void
-  toggleMinimap: () => void
-  zoomToSelection: () => void
+  /** −: out to the tree view; + back to reading. */
+  openTree: () => void
   newSession: () => void
-  askAboutSelection: () => void
-  collapseSelection: () => void
-  zoomBy: (factor: number) => void
-  showEverything: () => void
+  /** T: a note after the main card. */
+  addNote: () => void
+  /** 0: the main card back in the middle of the view. */
+  recentre: () => void
   deleteSelection: () => void
   editLinkLabel: (id: string) => void
-  editFrameTitle: (id: string) => void
   compose: () => void
-  panBy: (dx: number, dy: number) => void
+  /** ↑/↓: the card before or after the main card on the thread; Home/End its ends. */
+  stepThread: (direction: -1 | 1, far: boolean) => void
+  /** ←/→: the older or newer branch at a fork. */
+  switchBranch: (direction: -1 | 1) => void
+  /** PgUp/PgDn: the view a screen up or down. */
+  page: (direction: -1 | 1) => void
   undo: () => void
   redo: () => void
-  selectEverything: () => void
-  nudgeSelection: (side: CanvasSide, far: boolean) => void
-  /** Grows (right, bottom) or shrinks (left, top) the selected cards by one step. */
-  resizeSelection: (side: CanvasSide) => void
-  duplicateSelection: () => void
-  frameSelection: () => void
+  /** Alt+Shift+←/→: the selected answer one width narrower or wider (T87). */
+  stepWidth: (direction: -1 | 1) => void
   copySelection: () => void
-  travelViewHistory: (direction: 'back' | 'forward') => void
+  /** Alt+←/→: back to the card read before, and forward again. */
+  travelHistory: (direction: 'back' | 'forward') => void
   pasteText: (text: string) => void
-}
-
-export const ZOOM_STEP = 1.25
-/** How far an arrow key pans, in screen pixels; Shift pans further. */
-const PAN_STEP = 80
-const PAN_STEP_LARGE = 320
-
-const ARROW_SIDES: Readonly<Record<string, CanvasSide>> = {
-  ArrowRight: 'right',
-  ArrowLeft: 'left',
-  ArrowDown: 'bottom',
-  ArrowUp: 'top'
-}
-
-const TOOL_KEYS: Readonly<Record<string, CanvasTool>> = {
-  v: 'select',
-  h: 'hand',
-  r: 'answer',
-  t: 'note',
-  c: 'connect',
-  f: 'frame'
 }
 
 /** Ctrl/Cmd keys. Returns whether the key was the canvas's to take. */
@@ -86,7 +63,6 @@ function handleModifierKey(e: KeyboardEvent, actions: CanvasKeyboardActions): bo
     return true
   }
   if (isTyping(e.target)) return false
-  const side = ARROW_SIDES[e.key]
   if (key === 'z') {
     if (e.shiftKey) actions.redo()
     else actions.undo()
@@ -96,28 +72,18 @@ function handleModifierKey(e: KeyboardEvent, actions: CanvasKeyboardActions): bo
     actions.redo()
     return true
   }
-  if (key === 'a') {
-    actions.selectEverything()
-    return true
-  }
-  if (side) {
-    actions.nudgeSelection(side, e.shiftKey)
-    return true
-  }
-  if (actions.selectedRef.current.size === 0) return false
-  if (key === 'd') actions.duplicateSelection()
-  else if (key === 'g') actions.frameSelection()
-  else if (key === 'c') {
+  if (key === 'c' && actions.selectedRef.current.size > 0) {
     // Text selected inside an answer copies as text, as anywhere else.
     if (!(window.getSelection()?.isCollapsed ?? true)) return false
     actions.copySelection()
-  } else return false
-  return true
+    return true
+  }
+  return false
 }
 
 function handleEscape(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
   const cancel =
-    actions.clearGesture ?? actions.closeHelp ?? actions.cancelPlacing ?? actions.cancelDraft
+    actions.closeHelp ?? actions.closeTree ?? actions.cancelPicking ?? actions.cancelDraft
   if (cancel) {
     cancel()
     return
@@ -128,66 +94,63 @@ function handleEscape(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
     e.preventDefault()
     return
   }
-  const idle =
-    actions.selectedRef.current.size > 0
-      ? actions.clearSelection
-      : (actions.resetTool ?? actions.escapeIdle)
+  const idle = actions.selectedRef.current.size > 0 ? actions.clearSelection : actions.escapeIdle
   idle?.()
 }
 
-/** Enter with nothing focused: a selected line or frame is edited, otherwise it is the composer. */
+/** Enter with nothing focused: a selected line is labelled, otherwise it is the composer. */
 function handleEnter(actions: CanvasKeyboardActions): void {
   const selected = actions.selectedRef.current
   const only = selected.size === 1 ? [...selected][0] : undefined
   if (only !== undefined && actions.linksRef.current.some((link) => link.id === only)) {
     actions.editLinkLabel(only)
-  } else if (only !== undefined && actions.framesRef.current.some((frame) => frame.id === only)) {
-    actions.editFrameTitle(only)
   } else {
     actions.compose()
   }
 }
 
+/** The keys that read along the thread, for the board and for a focused card alike. */
+export function handleReadingKey(
+  e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'preventDefault'>,
+  actions: Pick<CanvasKeyboardActions, 'stepThread' | 'switchBranch' | 'page'>
+): boolean {
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    actions.stepThread(e.key === 'ArrowUp' ? -1 : 1, false)
+  } else if (e.key === 'Home' || e.key === 'End') {
+    actions.stepThread(e.key === 'Home' ? -1 : 1, true)
+  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+    actions.switchBranch(e.key === 'ArrowLeft' ? -1 : 1)
+  } else if (e.key === 'PageUp' || e.key === 'PageDown') {
+    actions.page(e.key === 'PageUp' ? -1 : 1)
+  } else {
+    return false
+  }
+  e.preventDefault()
+  return true
+}
+
 function handlePlainKey(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
   const key = e.key.toLowerCase()
   const hasSelection = actions.selectedRef.current.size > 0
-  const tool = TOOL_KEYS[key]
-  const side = ARROW_SIDES[e.key]
-  if (e.key === ' ') {
-    // Space still presses whatever button has focus.
-    if ((e.target as Element).closest?.('button, [role="button"]')) return
-    e.preventDefault()
-    actions.holdSpace(true)
-  } else if (e.key === '?') {
+  if (e.key === '?') {
     e.preventDefault()
     actions.toggleHelp()
-  } else if (tool) {
-    e.preventDefault()
-    actions.chooseTool(tool)
   } else if (key === 'o') {
     // The outline focuses its search box before this key would finish typing.
     e.preventDefault()
     actions.toggleOutline()
-  } else if (key === 'm') {
-    actions.toggleMinimap()
-  } else if (key === 'z') {
-    actions.zoomToSelection()
   } else if (key === 'n') {
     e.preventDefault()
     actions.newSession()
-  } else if (key === 'a' && hasSelection) {
+  } else if (key === 't') {
     e.preventDefault()
-    actions.askAboutSelection()
-  } else if (e.key === '.' && hasSelection) {
-    actions.collapseSelection()
-  } else if (e.key === '+' || e.key === '=') {
-    actions.zoomBy(ZOOM_STEP)
+    actions.addNote()
   } else if (e.key === '-') {
-    actions.zoomBy(1 / ZOOM_STEP)
+    actions.openTree()
+  } else if (e.key === '+' || e.key === '=') {
+    actions.closeTree?.()
   } else if (e.key === '0') {
-    actions.showEverything()
-  } else if (e.key === '1') {
-    actions.zoomBy(1 / actions.viewportRef.current.zoom)
+    actions.recentre()
   } else if ((e.key === 'Delete' || e.key === 'Backspace') && hasSelection) {
     e.preventDefault()
     actions.deleteSelection()
@@ -196,12 +159,8 @@ function handlePlainKey(e: KeyboardEvent, actions: CanvasKeyboardActions): void 
   } else if (e.key === 'Enter') {
     e.preventDefault()
     handleEnter(actions)
-  } else if (side) {
-    e.preventDefault()
-    const step = e.shiftKey ? PAN_STEP_LARGE : PAN_STEP
-    const dx = side === 'left' ? step : side === 'right' ? -step : 0
-    const dy = side === 'top' ? step : side === 'bottom' ? -step : 0
-    actions.panBy(dx, dy)
+  } else {
+    handleReadingKey(e, actions)
   }
 }
 
@@ -213,17 +172,13 @@ export function handleKeyDown(e: KeyboardEvent, actions: CanvasKeyboardActions):
     return
   }
   if (e.altKey) {
-    const side = ARROW_SIDES[e.key]
+    if (isTyping(e.target) || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return
+    e.preventDefault()
+    const direction = e.key === 'ArrowLeft' ? -1 : 1
     if (e.shiftKey) {
-      if (side && !isTyping(e.target) && actions.selectedRef.current.size > 0) {
-        e.preventDefault()
-        actions.resizeSelection(side)
-      }
-      return
-    }
-    if (!isTyping(e.target) && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-      e.preventDefault()
-      actions.travelViewHistory(e.key === 'ArrowLeft' ? 'back' : 'forward')
+      if (actions.selectedRef.current.size > 0) actions.stepWidth(direction)
+    } else {
+      actions.travelHistory(direction < 0 ? 'back' : 'forward')
     }
     return
   }
@@ -250,12 +205,6 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => handleKeyDown(e, actionsRef.current)
-    const onKeyUp = (e: KeyboardEvent): void => {
-      if (e.key === ' ') actionsRef.current.holdSpace(false)
-    }
-    // A Space let go in another window never sends its keyup here, so the canvas would stay
-    // in pan mode, every click panning, until Space was pressed again.
-    const onBlur = (): void => actionsRef.current.holdSpace(false)
     const onPaste = (e: ClipboardEvent): void => {
       if (isTyping(e.target)) return
       const text = e.clipboardData?.getData('text/plain') ?? ''
@@ -264,14 +213,10 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
       actionsRef.current.pasteText(text)
     }
     window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
     window.addEventListener('paste', onPaste)
-    window.addEventListener('blur', onBlur)
     return () => {
       window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('paste', onPaste)
-      window.removeEventListener('blur', onBlur)
     }
   }, [])
 }

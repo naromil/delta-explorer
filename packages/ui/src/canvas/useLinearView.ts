@@ -1,0 +1,208 @@
+/**
+ * What the linear canvas shows (T89): the main card, the branch switched on at each fork, the
+ * levels the user unfolded or folded, and where each expanded term lies in its card, which the
+ * layout needs to stand an expansion's title beside its term. `linearLayout` turns these into
+ * rectangles; the cards the board draws carry those instead of their stored ones.
+ */
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { RefObject } from 'react'
+import type { CanvasCard } from '@delta/core/canvas'
+import type { LinearItem, LinearLayout } from '@delta/core/linear-canvas'
+import { LINEAR_DRAFT_ID, linearLayout } from '@delta/core/linear-canvas'
+import {
+  canvasChildren,
+  choicesThrough,
+  forkOf,
+  isSideCard,
+  mainThread
+} from '@delta/core/main-thread'
+
+export interface LinearView {
+  layout: LinearLayout
+  /** The card being read: the one the thread runs through. */
+  mainId: string | null
+  /** The cards on the plane, each at its place in the layout; cards not laid out are left out. */
+  viewCards: CanvasCard[]
+  itemOf: (id: string) => LinearItem | undefined
+  /** Makes a card the main card, switching on every fork above it. */
+  setMain: (id: string) => void
+  /** Shows or folds the next level of a card (Ctrl+click). */
+  toggleFold: (id: string) => void
+  /** The card before or after the main card on the thread, if any. */
+  threadStep: (direction: -1 | 1) => string | undefined
+  /** ←/→: the older or newer branch at the main card's fork, or the first fork below it. */
+  switchBranch: (direction: -1 | 1) => string | null
+}
+
+const SAME_PX = 1
+
+/** The newest card a session could be read from, when nothing was chosen yet. */
+function newestMain(cards: readonly CanvasCard[]): string | null {
+  const card =
+    cards.findLast((item) => item.kind === 'message' && !item.visual) ??
+    cards.findLast((item) => item.kind !== 'expansion')
+  return card?.id ?? null
+}
+
+export function useLinearView(
+  cards: CanvasCard[],
+  draft: { parentId?: string; w: number; h: number } | null,
+  surfaceRef: RefObject<HTMLDivElement | null>
+): LinearView {
+  const [chosenMain, setChosenMain] = useState<string | null>(null)
+  const [storedChoices, setChoices] = useState<Readonly<Record<string, string>>>({})
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
+  const [anchors, setAnchors] = useState<ReadonlyMap<string, { top: number; bottom: number }>>(
+    new Map()
+  )
+  const mainId =
+    chosenMain !== null && cards.some((card) => card.id === chosenMain)
+      ? chosenMain
+      : newestMain(cards)
+
+  // A card made the main card as it was asked is in the list a render later; every fork above it
+  // is switched to it from then on, so stepping back up the thread comes down through it again.
+  const choices = useMemo(
+    () =>
+      chosenMain !== null && cards.some((card) => card.id === chosenMain)
+        ? choicesThrough(cards, chosenMain, storedChoices)
+        : storedChoices,
+    [cards, chosenMain, storedChoices]
+  )
+
+  const layout = useMemo(
+    () => linearLayout({ cards, mainId, choices, opened, closed, anchors, draft }),
+    [anchors, cards, choices, closed, draft, mainId, opened]
+  )
+
+  const viewCards = useMemo(
+    () =>
+      cards.flatMap((card) => {
+        const item = layout.items.get(card.id)
+        return item ? [{ ...card, rect: item.rect }] : []
+      }),
+    [cards, layout]
+  )
+
+  const cardsRef = useRef(cards)
+  const layoutRef = useRef(layout)
+  const mainRef = useRef(mainId)
+  const choicesRef = useRef(choices)
+  useLayoutEffect(() => {
+    cardsRef.current = cards
+    layoutRef.current = layout
+    mainRef.current = mainId
+    choicesRef.current = choices
+  }, [cards, choices, layout, mainId])
+
+  /*
+   * Where each expansion's term lies in its card, measured once the cards are drawn: the layout
+   * stands the expansion's title at that height, and an expansion that is the main card under it.
+   */
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current
+    if (!surface) return
+    const next = new Map<string, { top: number; bottom: number }>()
+    for (const card of cards) {
+      if (card.kind !== 'expansion') continue
+      const host = layout.items.get(card.hostId)
+      if (!host || host.face !== 'full') continue
+      const hostEl = surface.querySelector<HTMLElement>(
+        `[data-canvas-card="${CSS.escape(card.hostId)}"] .canvas-card-surface`
+      )
+      const term = hostEl?.querySelector<HTMLElement>(`[data-canvas-terms~="${card.expansionId}"]`)
+      if (!hostEl || !term) continue
+      const box = hostEl.getBoundingClientRect()
+      const scale = box.width > 0 ? box.width / host.rect.w : 1
+      const line = term.getBoundingClientRect()
+      next.set(card.id, {
+        top: (line.top - box.top) / scale,
+        bottom: (line.bottom - box.top) / scale
+      })
+    }
+    setAnchors((prev) => {
+      const kept = new Map(prev)
+      let changed = false
+      for (const [id, anchor] of next) {
+        const old = prev.get(id)
+        if (
+          old &&
+          Math.abs(old.top - anchor.top) < SAME_PX &&
+          Math.abs(old.bottom - anchor.bottom) < SAME_PX
+        ) {
+          continue
+        }
+        kept.set(id, anchor)
+        changed = true
+      }
+      return changed ? kept : prev
+    })
+  }, [cards, layout, surfaceRef])
+
+  // The forks the thread passed through stay switched as they were read (the choices worked out
+  // for the card read until now are kept), and every fork above the new main card is switched to it.
+  const setMain = useCallback((id: string): void => {
+    setChosenMain(id)
+    setChoices(() => choicesThrough(cardsRef.current, id, choicesRef.current))
+  }, [])
+
+  const toggleFold = useCallback((id: string): void => {
+    const item = layoutRef.current.items.get(id)
+    const onThread = item !== undefined && item.face === 'full' && !item.over
+    const flip = (set: ReadonlySet<string>): Set<string> => {
+      const next = new Set(set)
+      if (!next.delete(id)) next.add(id)
+      return next
+    }
+    if (onThread && (item.role === 'main' || item.role === 'thread')) setClosed(flip)
+    else setOpened(flip)
+  }, [])
+
+  const threadStep = useCallback((direction: -1 | 1): string | undefined => {
+    const thread = layoutRef.current.thread.filter((id) => id !== LINEAR_DRAFT_ID)
+    const main = mainRef.current
+    const at = main === null ? -1 : thread.indexOf(main)
+    if (at < 0) return thread.at(direction > 0 ? 0 : -1)
+    return thread[at + direction]
+  }, [])
+
+  const switchBranch = useCallback(
+    (direction: -1 | 1): string | null => {
+      const all = cardsRef.current
+      const main = mainRef.current
+      if (main === null) return null
+      const children = canvasChildren(all)
+      const own = forkOf(children, all, main)
+      if (own.length > 1) {
+        const next = own[own.indexOf(main) + direction]
+        if (next === undefined) return null
+        setMain(next)
+        return next
+      }
+      // No fork at the main card: the first one below it on the thread switches instead.
+      const thread = mainThread(all, main, choicesRef.current, children)
+      for (const id of thread.slice(thread.indexOf(main) + 1)) {
+        const card = all.find((item) => item.id === id)
+        const fork = forkOf(children, all, id)
+        if (!card || isSideCard(card) || fork.length < 2) continue
+        const next = fork[fork.indexOf(id) + direction]
+        if (next === undefined) return null
+        setChoices((prev) => choicesThrough(all, next, prev))
+        return next
+      }
+      // The thread ends where only the model's explorations follow: → switches the first on.
+      const last = thread.at(-1)
+      const waiting = last === undefined ? [] : (children.successors.get(last) ?? [])
+      if (last === undefined || waiting.length === 0) return null
+      const next = direction > 0 ? waiting[0] : waiting[waiting.length - 1]
+      setChoices((prev) => ({ ...prev, [last]: next }))
+      return next
+    },
+    [setMain]
+  )
+
+  const itemOf = useCallback((id: string) => layout.items.get(id), [layout])
+
+  return { layout, mainId, viewCards, itemOf, setMain, toggleFold, threadStep, switchBranch }
+}

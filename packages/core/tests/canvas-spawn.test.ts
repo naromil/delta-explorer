@@ -6,16 +6,13 @@ import {
   SPAWN_SIZES,
   addedCardHistory,
   guidanceCardRect,
-  settleSpawns,
   soundSpawn,
   spawnDistances,
   spawnRect,
-  spawnRole,
-  untouchedSpawns
+  spawnRole
 } from '../src/canvas-spawn'
 import { withAddedCardHistory, withSpawnDistances } from '../src/canvas-request'
 import { buildCanvasAddedCardsNote, buildCanvasToolInstructions } from '../src/prompts'
-import type { TidyItems } from '../src/canvas-tidy'
 import type { Turn } from '../src/conversation'
 
 const answer: CanvasMessageCard = {
@@ -152,72 +149,6 @@ describe('spawned cards at load', () => {
     )
     expect(layout.cards).toHaveLength(2)
     for (const card of layout.cards) expect('suggestions' in card).toBe(false)
-  })
-})
-
-describe('settling an answer and its cards', () => {
-  const child = (id: string, parentId: string, x: number, y: number): CanvasMessageCard => ({
-    kind: 'message',
-    id,
-    rect: { x, y, w: 320, h: 200 },
-    userTurnId: 10,
-    turnId: 11,
-    parentId,
-    spawned: true
-  })
-  const items = (cards: CanvasCard[]): TidyItems => ({ cards, frames: [], links: [] })
-
-  it('finds only the cards the agent placed that nobody moved, and what hangs under them', () => {
-    const cards: CanvasCard[] = [
-      answer,
-      child('b', 'a', 600, 0),
-      child('c', 'a', 600, 400),
-      child('d', 'c', 1100, 400),
-      child('e', 'b', 1100, 0)
-    ]
-    // 'c' was moved by the user, which leaves 'd' under it alone as well.
-    expect(untouchedSpawns(cards, 'a', new Set(['b', 'd', 'e']))).toEqual(['b', 'e'])
-  })
-
-  it('tidies the cards around the answer and never moves the answer', () => {
-    // Two deeper cards strewn on the right, one far off; a visual below.
-    const cards: CanvasCard[] = [
-      answer,
-      child('b', 'a', 900, 37),
-      child('c', 'a', 1500, 900),
-      child('v', 'a', 13, 700)
-    ]
-    const result = settleSpawns(items(cards), 'a', new Set(['b', 'c', 'v']))
-    expect(result.ok).toBe(true)
-    if (!result.ok) return
-    expect(result.cards.find((update) => update.id === 'a')).toBeUndefined()
-    const moved = new Map(cards.map((card) => [card.id, card.rect]))
-    for (const update of result.cards) moved.set(update.id, update.rect)
-    const rects = [...moved.values()]
-    rects.forEach((rect, i) =>
-      rects.slice(i + 1).forEach((other) => expect(rectsOverlap(rect, other)).toBe(false))
-    )
-    // Each card keeps its side: the deeper ones right, the visual below.
-    expect(moved.get('b')!.x).toBeGreaterThan(400)
-    expect(moved.get('c')!.x).toBeGreaterThan(400)
-    expect(moved.get('v')!.y).toBeGreaterThan(300)
-    // And the far one comes back near its answer.
-    expect(moved.get('c')!.y).toBeLessThan(900)
-  })
-
-  it('leaves alone a card the user moved, and does nothing when there is nothing to tidy', () => {
-    const cards: CanvasCard[] = [answer, child('b', 'a', 1500, 900)]
-    expect(settleSpawns(items(cards), 'a', new Set())).toEqual({ ok: false })
-    expect(settleSpawns(items(cards), 'gone', new Set(['b']))).toEqual({ ok: false })
-  })
-
-  it('moves nothing when the tidied cards would land on something else', () => {
-    const cards: CanvasCard[] = [answer, child('b', 'a', 1500, 0)]
-    const tidied = settleSpawns(items(cards), 'a', new Set(['b']))
-    expect(tidied.ok).toBe(true)
-    if (!tidied.ok) return
-    const blocker: CanvasCard = { kind: 'note', id: 'n', rect: tidied.cards[0].rect, text: '' }
-    expect(settleSpawns(items([...cards, blocker]), 'a', new Set(['b']))).toEqual({ ok: false })
   })
 })
 
