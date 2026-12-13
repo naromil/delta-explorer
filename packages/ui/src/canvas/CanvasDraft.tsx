@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { CanvasAxes, CanvasLinkContext, CanvasRect, CanvasSide } from '@delta/core/canvas'
+import type { CanvasLinkContext, CanvasRect, CanvasSide } from '@delta/core/canvas'
 import { draftGrowth } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
 import { cornerName } from './board-helpers'
@@ -23,8 +23,6 @@ interface CanvasDraftProps {
   rect: CanvasRect
   /** The parent it is kept against, which decides the corner that resizes it. */
   side: CanvasSide | undefined
-  /** Dimensions the answer may still choose; none once the user has sized it. */
-  unfixed: CanvasAxes | undefined
   /** It, or the card it is kept against, is following the pointer, so it must not ease after it. */
   held: boolean
   /** Cards this rectangle could continue, newest first; empty means a new session. */
@@ -111,7 +109,6 @@ function ContextChip({
 function CanvasDraft({
   rect,
   side,
-  unfixed,
   held,
   sessions,
   parentId,
@@ -204,15 +201,6 @@ function CanvasDraft({
                 <option value={NEW_SESSION}>Nothing (new session)</option>
               </select>
             </label>
-          )}
-          {unfixed?.w ? (
-            <span title="The card grows to show the whole answer. Drag the corner or press Alt+arrows to choose its width yourself.">
-              Grows to fit
-            </span>
-          ) : (
-            <span title="You chose this width; the height still follows the answer.">
-              Fixed width
-            </span>
           )}
         </div>
         <textarea

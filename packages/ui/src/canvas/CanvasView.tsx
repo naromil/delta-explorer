@@ -2715,7 +2715,6 @@ function CanvasBoard({
                 key={draft.key}
                 rect={draftRect}
                 side={draftParent ? draft.side : undefined}
-                unfixed={draft.unfixed}
                 held={
                   gesture?.type === 'draftResize' ||
                   gesture?.type === 'drag' ||

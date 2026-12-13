@@ -23,7 +23,6 @@ import {
   withSizeFixed,
   fittedCardSize,
   unfixedAfterResize,
-  unfixedAxes,
   withUserMoves,
   fitViewport,
   fitsOnScreen,
@@ -1279,50 +1278,18 @@ describe('a card sized by its answer', () => {
     ])
   })
 
-  it('widens a long answer until it is no taller than wide, then fits the height', () => {
+  // T85: the width is never set automatically; a long answer makes a tall card.
+  it('keeps the width of a long answer and lets the card grow tall', () => {
     const card = open(message('a', 1, rect(0, 0, 400, 280)))
-    const size = fittedCardSize(card, { w: true, h: true }, flowing(560 * 500))
-    expect(size).toEqual({ w: 560, h: 500 })
-  })
-
-  it('stops widening at a readable line and lets the card grow tall', () => {
-    const card = open(message('a', 1, rect(0, 0, 400, 280)))
-    expect(fittedCardSize(card, { w: true, h: true }, flowing(2_000_000))).toEqual({
-      w: 720,
-      h: Math.ceil(2_000_000 / 720)
+    expect(fittedCardSize(card, flowing(2_000_000))).toEqual({
+      w: 400,
+      h: Math.ceil(2_000_000 / 400)
     })
   })
 
-  it('never narrows a card, however short its answer', () => {
+  it('fits a short answer down to the minimum height, never narrower', () => {
     const card = open(message('a', 1, rect(0, 0, 400, 280)))
-    expect(fittedCardSize(card, { w: true, h: true }, () => 60)).toEqual({ w: 400, h: 120 })
-  })
-
-  it('pins the width to a fixed card above or below of the same width', () => {
-    const cards = [
-      message('parent', 1, rect(0, 0, 400, 300)),
-      open(message('a', 3, rect(0, 300, 400, 280), 'parent'))
-    ]
-    expect(unfixedAxes(cards, 'a')).toEqual({ h: true })
-  })
-
-  it('always leaves the height to the answer, even beside a fixed card of the same height', () => {
-    const cards = [
-      message('parent', 1, rect(0, 0, 400, 280)),
-      open(message('a', 3, rect(400, 0, 400, 280), 'parent')),
-      message('fixed', 5, rect(0, 600, 400, 280))
-    ]
-    expect(unfixedAxes(cards, 'a')).toEqual({ w: true, h: true })
-    expect(unfixedAxes(cards, 'fixed')).toEqual({ h: true })
-  })
-
-  it('is not pinned by a neighbour of another size, or one still unfixed itself', () => {
-    const cards = [
-      message('wide', 1, rect(0, -300, 600, 300)),
-      open(message('loose', 5, rect(400, 0, 400, 280))),
-      open(message('a', 3, rect(0, 0, 400, 280), 'wide'))
-    ]
-    expect(unfixedAxes(cards, 'a')).toEqual({ w: true, h: true })
+    expect(fittedCardSize(card, () => 60)).toEqual({ w: 400, h: 120 })
   })
 
   it('keeps only the dimensions a resize did not change', () => {

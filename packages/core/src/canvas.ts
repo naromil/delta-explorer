@@ -55,7 +55,7 @@ export interface CanvasMessageCard {
   color?: CanvasColor
   /** Shown as its title alone; this is the height to return to. */
   collapsedFrom?: number
-  /** `w`: its answer may still choose its width (the height always follows); see `unfixedAxes`. */
+  /** Put down at a default size and not fitted yet: its first fit may keep `centred` (#151). */
   unfixed?: CanvasAxes
   /** Put down centred on a point: its first fit keeps that centre while nothing joins it. */
   centred?: true
@@ -1158,61 +1158,26 @@ export function setCardCollapsed(
 
 /* ---- Fitting a card to its answer ---- */
 
-/** Lines wider than this are hard to read, so a fitted card stops widening here. */
-const FIT_MAX_WIDTH = { message: 720, expansion: 520 }
-/** A card is widened while its answer would make it taller than this times its width. */
-const FIT_TALL_RATIO = 1
-const FIT_WIDTH_STEP = 40
-
 /**
- * The dimensions of a card its answer may still choose. The height always follows the answer
- * (the user: "height always adapts when the output is formed"); the width only while the card
- * was put down unfixed and nothing fixed it since: the user resizing it, its first answer, or a
- * fixed card of the same width joined above or below.
- */
-export function unfixedAxes(cards: CanvasCard[], id: string): CanvasAxes {
-  const card = cardById(cards, id)
-  if (!card || card.kind === 'note' || card.kind === 'page') return {}
-  if (card.unfixed?.w !== true) return { h: true }
-  const pinned = cards.some((other) => {
-    if (other.id === id) return false
-    const side = sharedSide(card.rect, other.rect)
-    if (side !== 'top' && side !== 'bottom') return false
-    const fixed = other.kind === 'note' || other.kind === 'page' || other.unfixed?.w !== true
-    return fixed && Math.abs(other.rect.w - card.rect.w) <= SIDE_EPSILON
-  })
-  return pinned ? { h: true } : { w: true, h: true }
-}
-
-/**
- * The size that shows a card's whole answer: `measure(width)` is the height the card needs at
- * that width, or null when it cannot tell. The height always fits the answer, shorter or taller.
- * With `axes.w`, a card also widens, up to a readable line, while its answer would leave it
- * taller than wide; it never narrows.
+ * The size that shows a card's whole answer: its width as it is, and the height `measure(width)`
+ * says the card needs at that width, shorter or taller (never under the card's minimum); null
+ * when it cannot tell. The width is never chosen for the user (T85, *Convenient Interaction of
+ * Canvas*: "The width are not automatic and only manually set"), so a long answer makes a tall
+ * card rather than a wider one.
  */
 export function fittedCardSize(
   card: CanvasCard,
-  axes: CanvasAxes,
   measure: (width: number) => number | null
 ): { w: number; h: number } | null {
   if (card.kind === 'note' || card.kind === 'page') return null
-  const minimum = minCardSize(card)
-  const maxWidth = Math.max(FIT_MAX_WIDTH[card.kind], card.rect.w)
-  let w = card.rect.w
-  let needed = measure(w)
+  const needed = measure(card.rect.w)
   if (needed === null) return null
-  while (axes.w && needed > w * FIT_TALL_RATIO && w < maxWidth) {
-    const wider = Math.min(w + FIT_WIDTH_STEP, maxWidth)
-    const next = measure(wider)
-    if (next === null) break
-    w = wider
-    needed = next
-  }
-  return { w, h: Math.max(Math.ceil(needed), minimum.h) }
+  return { w: card.rect.w, h: Math.max(Math.ceil(needed), minCardSize(card).h) }
 }
 
 /**
- * The moves that size a finished answer's card to show it whole (`fittedCardSize`), through
+ * The moves that size an answer's card to show it whole (`fittedCardSize`), while it streams and
+ * once it is finished, through
  * `resizeCardKeepingClear` from its free sides, so what is joined stays and nothing is hidden.
  * An empty result means its size stays, and the body scrolls.
  */
@@ -1224,7 +1189,7 @@ export function fitCardToAnswer(
   const card = cardById(cards, id)
   // A collapsed card has no body to fit; it fits once it is opened and answered again.
   if (!card || card.kind === 'note' || card.collapsedFrom !== undefined) return []
-  const size = fittedCardSize(card, unfixedAxes(cards, id), measure)
+  const size = fittedCardSize(card, measure)
   if (!size || (size.w === card.rect.w && size.h === card.rect.h)) return []
   const joined = cards.some(
     (other) => other.id !== id && sharedSide(card.rect, other.rect) !== undefined

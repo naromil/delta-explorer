@@ -172,15 +172,15 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   `guidanceCardRect` with the side and size the guidance pass chose, instead of asking for a rectangle.
   No tools means no cards: a tool-less model, an expand, or the extension's host (which ignores the
   flag) answer as before. Claude Code reaches the tools over MCP like the memory tools.
-- **The model chooses the answer's length; the card follows** (the essay "Word Limit and Model
-  Response"). No request says how long to write. The height always follows the answer: every finished
-  answer (first, regenerate, edit) fits it, taller or shorter, whatever size the card was drawn or
-  resized to (the user, 2026-12-09). Only the width can be fixed. A card put down at a default size (a
-  click, `+`, Enter, a spawned or guidance card) has `unfixed.w`, so its first answer may widen it; one
-  the user dragged out has a fixed width, a resize by handle or key that changes the width fixes it
-  (`withUserMoves`, `withDraftRect`), and the first fit fixes it too (`withSizeFixed`). A fixed card
-  joined above or below with the same width pins the width (`unfixedAxes`); `unfixed.h` is still
-  stored but no longer read. The draft says which ("Grows to fit" / "Fixed width").
+- **The model chooses the answer's length; the card's height follows it, the width never** (the
+  essays "Word Limit and Model Response" and _Convenient Interaction of Canvas_: "The width are not
+  automatic and only manually set … The height is only automatically adjusted and should be
+  continuously adjusted as the response stream goes", T85). No request says how long to write. The
+  height follows the answer while it streams (a fit per batch of chunks) and once it finishes (first,
+  regenerate, edit), taller or shorter, whatever size the card was drawn or resized to. The width is
+  the one the card was given: drawn, dragged, a default or `successorSize`; nothing widens it. `unfixed`
+  now only marks a card not fitted yet, so a card put down `centred` keeps its centre on its first fit
+  (`withSizeFixed` drops both).
 - **A drag moves what was chosen; touching cards are joined when resizing.** A plain drag
   or nudge moves only the selection. Shift+drag moves the card with all its descendants
   (`cascadeCardIds`: continuations and expansions, wherever they stand), but not a card that only
@@ -209,17 +209,15 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   selection or a move calls `raiseCards`, which does nothing unless something actually covers the card,
   so a plain click saves nothing. Hit tests use `cardAtPoint`, which reads the stack. Anything meant to
   sit above every card uses a z-index from 100000 (see `canvas.css`); a seam under a third card is left out.
-- **A finished answer then sizes its card's open dimensions, once.** `useCanvas` marks a card when
-  its answer completes normally (not stopped, not failed), and `CanvasBoard` measures it on screen
+- **An answer sizes its card's height as it streams and when it finishes.** `useCanvas` marks a card
+  on each chunk batch and when its answer completes normally (not stopped, not failed), and when a
+  title moves its question into the body (`refitScope`); `CanvasBoard` measures it on screen
   (`cardHeightAt(surface, id)(width)` sets the card to a trial width and reads the scroll height of a
   body squeezed to nothing, so margins and tall formulas that escape the text's box are counted, then
-  puts it back before paint). `fittedCardSize` never narrows a card: with both dimensions open it
-  widens by 40 px, up to a readable line (`FIT_MAX_WIDTH`), while the answer would leave it taller
-  than wide, then fits the height; with only the width open it widens until the answer fits the
-  height; with only the height open it fits the height. `fitCardToAnswer` resizes as `resizeCard`
-  does, through `resizeCardKeepingClear`, and the card is then fixed (`withSizeFixed`), so a
-  regenerated answer scrolls in the size the first one chose. An answer that finished in another view
-  fits on return; a stopped or failed one leaves the card unfixed for the next try.
+  puts it back before paint). `fittedCardSize` keeps the width and fits the height (never under the
+  minimum). `fitCardToAnswer` resizes as `resizeCard` does, through `resizeCardKeepingClear`, so
+  what is joined stays and nothing is covered, and the card's `unfixed`/`centred` go
+  (`withSizeFixed`). An answer that finished in another view fits on return.
 - **Regenerate and Retry are one action sized by the card's current rectangle** (`regenerateCard`).
   Like chat it drops what came after: every card in `cascadeCardIds`. Anything that takes other cards
   along, delete included, confirms once (`askConfirm` + `cascadeConfirmation`, shown by

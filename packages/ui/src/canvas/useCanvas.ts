@@ -1350,6 +1350,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         if (request?.kind !== 'send') return
         clearActivity(requestId)
         editTurn(request.turnId, (turn) => ({ ...turn, content: turn.content + delta }))
+        // The height follows the answer as it streams (T85), once per batch of chunks.
+        fitAnswered((card) => card.kind === 'message' && card.turnId === request.turnId)
       },
       response: ({ requestId, text, cancelled }) => {
         const request = requestsRef.current.get(requestId)
@@ -1402,6 +1404,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           })
         }))
         if (error !== undefined || done) settle(data.requestId)
+        if (delta !== undefined && !done && error === undefined) {
+          fitAnswered(
+            (card) => card.kind === 'expansion' && card.expansionId === request.expansionId
+          )
+        }
         if (done && error === undefined && !cancelled) {
           fitAnswered(
             (card) => card.kind === 'expansion' && card.expansionId === request.expansionId
