@@ -738,8 +738,12 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `chat-guidance` with the request as a follow-up would send it, ending with the answer.
   `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
   the auto-loaded notes (so it leaves out what the user knows or silenced) for at most
-  `guidanceMarkLimit(answer)` passages (one per `GUIDANCE_WORDS_PER_MARK` = 75 words, at least one; T64), each a _gray area_ (where the material stops) or
-  a _conflict_ (where it pushes against what the reader likely thinks; the UI calls them "Explore" and "Delta", review #88, while code, saved data and the model prompt keep the old names), quoted (a short phrase: `GUIDANCE_QUOTE_WORDS`, longer replies dropped), with the question an
+  `guidanceMarkLimit(answer)` passages (one per `GUIDANCE_WORDS_PER_MARK` = 75 words, at least one; T64), each a _gray area_ (more information on the topic: from the original
+  text, or the detail the answer did not cover) or a _conflict_ (information that strays from the
+  topic, to encourage free exploration; T88, _Convenient Interaction of Canvas_: "We want more
+  information"; a conflict that names a belief stays one, #168). The UI calls them "Explore" and
+  "Delta" (review #88), while code, saved data and the model prompt keep the old names. Every mark's
+  question asks for information, never one the reader could answer by thinking. Each is quoted (a short phrase: `GUIDANCE_QUOTE_WORDS`, longer replies dropped), with the question an
   expansion would ask. `placeGuidanceMarks` finds each quote and keeps it only on a range an expansion
   could take (`guidanceAnchor`: `anchoredRange`), clear of expansions and other marks, and only if the
   answer is still the same text; an answer is marked once (`marks` set, even empty, is never asked

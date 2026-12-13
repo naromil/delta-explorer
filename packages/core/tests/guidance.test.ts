@@ -321,6 +321,15 @@ describe('the answer title (T83)', () => {
     expect(parseGuidanceReply('{"summary": "Old form.", "marks": []}')).toEqual({ proposals: [] })
   })
 
+  // T88: marks bring information, on the topic (Explore) or astray from it (Delta).
+  it('asks for marks that bring information, not questions answered by thinking', () => {
+    const instruction = buildGuidanceInstruction(2, [])
+    expect(instruction).toContain('A "gray-area" stays on the topic')
+    expect(instruction).toContain('A "conflict" leads away from the topic')
+    expect(instruction).toContain('Never propose a question they could answer by thinking')
+    expect(instruction).toContain('Choose at most 2')
+  })
+
   it('is asked for in the reply, at most ten words, with and without beliefs', () => {
     for (const instruction of [
       buildGuidanceInstruction(2, []),
