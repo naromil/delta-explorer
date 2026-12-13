@@ -53,6 +53,11 @@ export interface CanvasMessageCard {
   spawned?: true
   /** How its parent's answer relates to it, written on the line from the parent. */
   relation?: string
+  /**
+   * A visual the model drew beside its answer (T89 step 6, #170): laid out as an expansion of
+   * its parent, shown whole beside it, rather than as a branch that continues it.
+   */
+  visual?: true
   color?: CanvasColor
   /** Shown as its title alone; this is the height to return to. */
   collapsedFrom?: number
@@ -71,6 +76,8 @@ export interface CanvasExpansionCard {
   expansionId: number
   /** The card whose text holds the expanded term. */
   hostId: string
+  /** The side of its host its title stands on in the linear canvas (T89); right when unset. */
+  side?: CanvasExpansionSide
   color?: CanvasColor
   collapsedFrom?: number
   unfixed?: CanvasAxes
@@ -82,6 +89,8 @@ export interface CanvasNoteCard {
   id: string
   rect: CanvasRect
   text: string
+  /** The card it was written after: a note stands in that card's thread (T89, #166). */
+  parentId?: string
   color?: CanvasColor
 }
 
@@ -100,6 +109,9 @@ export interface CanvasPageCard {
   color?: CanvasColor
   collapsedFrom?: number
 }
+
+/** Where an expansion's title stands beside its host. */
+export type CanvasExpansionSide = 'left' | 'right'
 
 export type CanvasCard = CanvasMessageCard | CanvasExpansionCard | CanvasNoteCard | CanvasPageCard
 
@@ -581,7 +593,7 @@ export function resizeDraftRect(
 
 /** The card a card came from: an expansion's host, or the card a message continues. */
 export function sourceCardId(card: CanvasCard): string | undefined {
-  if (card.kind === 'note' || card.kind === 'page') return undefined
+  if (card.kind === 'page') return undefined
   return card.kind === 'expansion' ? card.hostId : card.parentId
 }
 
@@ -672,6 +684,7 @@ export function cascadeCardIds(cards: CanvasCard[], id: string): Set<string> {
     cascade.add(cardId)
     for (const other of cards) {
       if (other.kind === 'message' && other.parentId === cardId) visit(other.id)
+      if (other.kind === 'note' && other.parentId === cardId) visit(other.id)
       if (other.kind === 'expansion' && other.hostId === cardId) visit(other.id)
     }
   }
@@ -1322,7 +1335,12 @@ export function sessionCardIds(cards: CanvasCard[], id: string | undefined): str
   let card = cardById(cards, id)
   while (card && !path.includes(card.id)) {
     path.push(card.id)
-    if (card.kind === 'note' || card.kind === 'page') break
+    if (card.kind === 'page') break
+    // A note in a thread holds no turns, but what follows it still follows its card (T89).
+    if (card.kind === 'note') {
+      card = cardById(cards, card.parentId)
+      continue
+    }
     card =
       card.kind === 'message' ? cardById(cards, card.parentId) : turnOwnerCard(cards, card.turnId)
   }
@@ -1737,7 +1755,15 @@ function dropOrphans(cards: CanvasCard[]): CanvasCard[] {
 function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
   let next = card
   if (card.color !== undefined && !isColor(card.color)) next = withoutField(next, 'color')
-  if (next.kind === 'note') return next
+  if (next.kind === 'note') {
+    const parentId: unknown = next.parentId
+    return parentId !== undefined && (typeof parentId !== 'string' || !ids.has(parentId))
+      ? withoutField(next, 'parentId')
+      : next
+  }
+  if (next.kind === 'expansion' && next.side !== undefined) {
+    if (next.side !== 'left' && next.side !== 'right') next = withoutField(next, 'side')
+  }
   const collapsedFrom = next.collapsedFrom
   if (collapsedFrom !== undefined && !(Number.isFinite(collapsedFrom) && collapsedFrom > 0)) {
     next = withoutField(next, 'collapsedFrom')
@@ -1759,6 +1785,9 @@ function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
   }
   if (next.kind !== 'message') return next
   if (next.spawned !== undefined && next.spawned !== true) next = withoutField(next, 'spawned')
+  if (next.visual !== undefined && (next.visual !== true || !next.spawned)) {
+    next = withoutField(next, 'visual')
+  }
   // Centring only matters to a first fit still to come.
   if (next.centred !== undefined && (next.centred !== true || next.unfixed === undefined)) {
     next = withoutField(next, 'centred')
