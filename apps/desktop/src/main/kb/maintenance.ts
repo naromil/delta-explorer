@@ -7,24 +7,29 @@ import { runKbAnalysis } from './run'
 import {
   AUTO_BACKLOG_INTERVAL_MS,
   AUTO_CONFIG_DELAY_MS,
-  AUTO_DEBOUNCE_MS,
-  autoFollowUpDelayMs,
-  selectAutoBatch,
-  startupDelayMs
+  AUTO_STARTUP_DELAY_MS,
+  autoRetryDelayMs,
+  DREAM_MAX_PASSES,
+  dreamCheckDelayMs,
+  nextDreamAt,
+  selectUnfed
 } from './schedule'
 import { loadKbState, saveKbState } from './store'
 
 /**
- * Automatic Knowledge Base maintenance.
+ * The dream: automatic Knowledge Base maintenance, about once a day (T91).
  *
- * The document base curates itself: every saved chat conversation is a signal, and
- * a quiet period after the last write starts a bounded pass. Chat and look-up read
- * the base per request, so a finished pass takes effect without any user action.
+ * Notes are taken after each answer; once a day, independently of the user's sessions, the
+ * curator files, abstracts and connects them, reading each conversation changed since the last
+ * dream once, and only what is new in it. Chat and look-up read the base per request, so a
+ * finished dream takes effect without any user action.
  *
  * Pacing rules:
+ * - a dream is due a day after the last one finished, checked at launch and every hour while
+ *   the app is open, and waits until no conversation was saved for `DREAM_QUIET_MS`;
  * - runs are serialized through one queue, shared with the manual Analyze buttons;
- * - a pass processes at most `AUTO_BATCH_SIZE` conversations, then the backlog
- *   continues on a short timer, so first-run history never becomes one huge call;
+ * - a run makes at most `DREAM_MAX_PASSES` passes, then the queue continues on a short
+ *   timer, so first-run history never becomes one huge call;
  * - failures back off exponentially and land in `state.json` for the UI;
  * - nothing runs without a `kb-maintenance` model assignment.
  */
@@ -37,6 +42,10 @@ let queue: Promise<unknown> = Promise.resolve()
 let unsubscribeConversations: (() => void) | null = null
 let unsubscribeConfig: (() => void) | null = null
 let activeRunController: AbortController | null = null
+/** The last conversation write this session; a dream waits until the user has left them alone. */
+let lastSaveAt: number | null = null
+/** A dream is draining its queue: the next run continues it without waiting for the day. */
+let continuing = false
 /** Invalidates startup probes and queue scans that straddle a stop. */
 let lifecycle = 0
 
@@ -59,8 +68,11 @@ function errorMessage(err: unknown): string {
 }
 
 async function countPending(): Promise<number> {
-  const unfed = await listUnfedConversations()
-  return selectAutoBatch(unfed, Number.MAX_SAFE_INTEGER).length
+  return selectUnfed(await listUnfedConversations()).length
+}
+
+function dueAt(): number {
+  return nextDreamAt({ lastDreamAt: loadKbState().lastDreamAt, lastSaveAt, now: Date.now() })
 }
 
 function buildStatus(): KbMaintenanceStatus {
@@ -73,7 +85,8 @@ function buildStatus(): KbMaintenanceStatus {
     lastLearnedAt: state.lastLearnedAt,
     lastAnalyzed: state.lastAnalyzed,
     lastError: state.lastError,
-    lastChanges: state.lastChanges
+    lastChanges: state.lastChanges,
+    nextDreamAt: pendingCount > 0 ? new Date(dueAt()).toISOString() : null
   }
 }
 
@@ -109,7 +122,7 @@ function schedule(delayMs: number): void {
   timer = setTimeout(
     () => {
       timer = undefined
-      void runAutoPass().catch((err) => console.warn('Automatic KB pass failed:', err))
+      void runDream().catch((err) => console.warn('The dream failed:', err))
     },
     Math.max(0, delayMs)
   )
@@ -117,20 +130,24 @@ function schedule(delayMs: number): void {
   timer.unref()
 }
 
+/** Looks again when the dream is due, or in an hour at most. */
+function planNextCheck(): void {
+  schedule(dreamCheckDelayMs(dueAt(), Date.now()))
+}
+
 /**
- * One bounded learning pass. Safe to call at any time: it re-reads the setting,
- * the model assignment and the queue, so a stale timer cannot do wrong work.
+ * One bounded run of the dream. Safe to call at any time: it re-reads the setting, the model
+ * assignment, the time of the last dream and the queue, so a stale timer cannot do wrong work.
  */
-async function runAutoPass(): Promise<void> {
-  if (running) {
-    // A write landed mid-pass; it is already counted by the pass's own recount,
-    // but re-checking shortly after keeps the pacing honest either way.
-    schedule(AUTO_DEBOUNCE_MS)
-    return
-  }
+async function runDream(): Promise<void> {
+  if (running) return
   if (!loadAppSettings().kbAutoMaintain) return
   if (!resolveRole('kb-maintenance')) {
     await refreshStatus()
+    return
+  }
+  if (!continuing && dueAt() > Date.now()) {
+    planNextCheck()
     return
   }
 
@@ -141,12 +158,15 @@ async function runAutoPass(): Promise<void> {
   let controller: AbortController | null = null
 
   try {
-    const unfed = await listUnfedConversations()
+    const unfed = selectUnfed(await listUnfedConversations())
     // A stop landed while the queue was being read.
     if (generation !== lifecycle) return
-    pendingCount = selectAutoBatch(unfed, Number.MAX_SAFE_INTEGER).length
-    const batch = selectAutoBatch(unfed)
-    if (batch.length === 0) return
+    pendingCount = unfed.length
+    if (unfed.length === 0) {
+      continuing = false
+      planNextCheck()
+      return
+    }
 
     const runController = new AbortController()
     controller = runController
@@ -154,7 +174,11 @@ async function runAutoPass(): Promise<void> {
     publishStatus()
 
     const result = await runExclusive(() =>
-      runKbAnalysis(batch, { markFed: true, signal: runController.signal })
+      runKbAnalysis(unfed, {
+        markFed: true,
+        signal: runController.signal,
+        maxPasses: DREAM_MAX_PASSES
+      })
     )
     if (runController.signal.aborted || generation !== lifecycle) return
 
@@ -170,9 +194,13 @@ async function runAutoPass(): Promise<void> {
       lastAnalyzed: result.conversationsAnalyzed,
       lastError: null,
       failedAttempts: 0,
-      lastChanges: result.conversationsAnalyzed > 0 ? result.changes : state.lastChanges
+      lastChanges: result.conversationsAnalyzed > 0 ? result.changes : state.lastChanges,
+      // The dream is over once its queue is; until then it continues shortly.
+      lastDreamAt: pendingCount > 0 ? state.lastDreamAt : now
     })
-    if (pendingCount > 0) schedule(AUTO_BACKLOG_INTERVAL_MS)
+    continuing = pendingCount > 0
+    if (continuing) schedule(AUTO_BACKLOG_INTERVAL_MS)
+    else planNextCheck()
   } catch (err) {
     if (controller?.signal.aborted || generation !== lifecycle) return
     // Read the state as it is *now*: another pass may have finished while this
@@ -186,7 +214,9 @@ async function runAutoPass(): Promise<void> {
       lastError: message,
       failedAttempts
     })
-    schedule(autoFollowUpDelayMs({ pending: true, failed: true, failedAttempts }))
+    // A failed dream is retried with backoff, still as the same dream.
+    continuing = true
+    schedule(autoRetryDelayMs(failedAttempts))
   } finally {
     if (activeRunController === controller) activeRunController = null
     running = false
@@ -195,14 +225,15 @@ async function runAutoPass(): Promise<void> {
 }
 
 /**
- * A conversation write is the only source of new learning material. Debounced
- * so a multi-turn chat is learned once it goes quiet, not after every answer.
+ * A conversation write is the only source of new learning material, and a sign the user is
+ * in a session: a dream that is due waits until they have left the conversations alone.
  */
 function handleConversationSaved(record: ConversationRecord): void {
-  if (record.kbFed) return
+  lastSaveAt = Date.now()
+  if (record.kbFed || running) return
   if (!loadAppSettings().kbAutoMaintain) return
   if (!resolveRole('kb-maintenance')) return
-  schedule(AUTO_DEBOUNCE_MS)
+  planNextCheck()
 }
 
 /**
@@ -233,10 +264,9 @@ export function startKbAutoMaintenance(): void {
       // A stop (or stop/start pair) may have landed while the probe ran.
       if (token !== lifecycle || !started) return
       if (!status.enabled || !status.configured || status.pending === 0) return
-      // A save during the probe already scheduled the debounced pass; startup
-      // pacing must not push it out by up to the cross-restart interval.
+      // A save during the probe already planned the next look.
       if (timer !== undefined) return
-      schedule(startupDelayMs(loadKbState().lastRunAt, Date.now()))
+      schedule(Math.max(AUTO_STARTUP_DELAY_MS, dreamCheckDelayMs(dueAt(), Date.now())))
     } catch (err) {
       console.warn('Failed to start automatic Knowledge Base maintenance:', err)
     }
@@ -265,6 +295,8 @@ export function resetKbMaintenanceForTests(): void {
   running = false
   pendingCount = 0
   activeRunController = null
+  lastSaveAt = null
+  continuing = false
 }
 
 /* ---- Manual runs (Analyze / Re-Analyze) ---- */
@@ -285,6 +317,7 @@ export async function recordManualKbRun({
   if (conversationsAnalyzed > 0) {
     const now = new Date().toISOString()
     saveKbState({
+      ...loadKbState(),
       lastRunAt: now,
       lastLearnedAt: now,
       lastAnalyzed: conversationsAnalyzed,

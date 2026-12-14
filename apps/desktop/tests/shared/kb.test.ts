@@ -28,7 +28,8 @@ describe('normalizeKbState', () => {
       lastAnalyzed: 3,
       lastError: 'API error 500',
       failedAttempts: 2,
-      lastChanges: []
+      lastChanges: [],
+      lastDreamAt: null
     })
   })
 
@@ -48,7 +49,8 @@ describe('normalizeKbState', () => {
       lastAnalyzed: 0,
       lastError: null,
       failedAttempts: 1,
-      lastChanges: []
+      lastChanges: [],
+      lastDreamAt: null
     })
   })
 })

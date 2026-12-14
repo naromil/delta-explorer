@@ -18,7 +18,7 @@ import {
 import { handleHotkeyPressed } from './lookup/lookup'
 import { cancelOCR } from './lookup/capture'
 import { callProviderStream } from './provider'
-import type { AgentTools, ProviderMessage } from './provider'
+import type { AgentTools, ProviderMessage, RequestKind } from './provider'
 import { IMAGES_UNSUPPORTED_ERROR, fitImagesToSupport, modelImageSupport } from './image-support'
 import type { RoleId } from '../shared/models'
 import {
@@ -135,17 +135,18 @@ if (!hasSingleInstanceLock) {
           withMaterials(
             request.canvas
               ? withCanvasTools(
-                  memoryAgentFor(ASSISTANT_ROLE),
+                  memoryAgentFor('answer'),
                   { ...request.canvas, preview: modelImageSupport(ASSISTANT_ROLE) !== 'no' },
                   (card) => safeSend(sender, 'chat-card', { requestId, card })
                 )
-              : memoryAgentFor(ASSISTANT_ROLE),
+              : memoryAgentFor('answer'),
             modelImageSupport(ASSISTANT_ROLE),
             request.materials
           ),
           modelImageSupport(ASSISTANT_ROLE),
           finalMessages
-        )
+        ),
+        'answer'
       )
     })
 
@@ -174,7 +175,7 @@ if (!hasSingleInstanceLock) {
       // A model that cannot use the tools still gets the auto-loaded notes.
       const agent = withWeb(
         withMaterials(
-          memoryAgentFor(ASSISTANT_ROLE),
+          memoryAgentFor('answer'),
           modelImageSupport(ASSISTANT_ROLE),
           request.materials
         ),
@@ -198,7 +199,8 @@ if (!hasSingleInstanceLock) {
           failed: (error) => safeSend(sender, 'chat-expand-chunk', { requestId, error }),
           activity: (label) => safeSend(sender, 'chat-activity', { requestId, label })
         },
-        agent
+        agent,
+        'expand'
       )
     })
 
@@ -438,7 +440,8 @@ async function streamToSender(
   messages: ProviderMessage[],
   role: RoleId,
   events: StreamEvents,
-  agent?: AgentTools
+  agent: AgentTools | undefined,
+  kind: RequestKind
 ): Promise<void> {
   const controller = new AbortController()
   // A closed popup must stop the request instead of throwing on every send.
@@ -454,7 +457,13 @@ async function streamToSender(
   })
   let fullResponse = ''
   try {
-    for await (const chunk of callProviderStream(messages, role, controller.signal, reported)) {
+    for await (const chunk of callProviderStream(
+      messages,
+      role,
+      controller.signal,
+      reported,
+      kind
+    )) {
       fullResponse += chunk
       batcher.push(chunk)
     }

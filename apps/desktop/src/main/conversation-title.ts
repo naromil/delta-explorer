@@ -15,7 +15,9 @@ export async function generateConversationTitle(firstMessage: string): Promise<s
     for await (const chunk of callProviderStream(
       buildTitleRequestMessages(firstMessage),
       'chat',
-      signal
+      signal,
+      undefined,
+      'conversation-title'
     )) {
       reply += chunk
     }

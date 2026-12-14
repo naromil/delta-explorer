@@ -10,7 +10,13 @@ vi.mock('electron', () => ({
   app: { getPath: (): string => paths.userData }
 }))
 
-import { loadKbState, migrateLegacyKbPrompt, saveKbState } from '../../src/main/kb/store'
+import {
+  loadKbState,
+  loadReviewedKeys,
+  migrateLegacyKbPrompt,
+  saveKbState,
+  saveReviewedKeys
+} from '../../src/main/kb/store'
 
 describe('KB store', () => {
   beforeEach(() => {
@@ -32,7 +38,8 @@ describe('KB store', () => {
       lastAnalyzed: 4,
       lastError: null,
       failedAttempts: 0,
-      lastChanges: [{ title: 'Recursion', summary: 'Noted that base cases are shaky.' }]
+      lastChanges: [{ title: 'Recursion', summary: 'Noted that base cases are shaky.' }],
+      lastDreamAt: '2026-10-24T12:00:00.000Z'
     })
     expect(loadKbState()).toEqual({
       lastRunAt: '2026-10-24T12:00:00.000Z',
@@ -40,8 +47,17 @@ describe('KB store', () => {
       lastAnalyzed: 4,
       lastError: null,
       failedAttempts: 0,
-      lastChanges: [{ title: 'Recursion', summary: 'Noted that base cases are shaky.' }]
+      lastChanges: [{ title: 'Recursion', summary: 'Noted that base cases are shaky.' }],
+      lastDreamAt: '2026-10-24T12:00:00.000Z'
     })
+  })
+
+  it('round-trips what the dream has read, and survives a corrupt file', () => {
+    expect(loadReviewedKeys()).toEqual({})
+    saveReviewedKeys({ c1: ['k1', 'k2'] })
+    expect(loadReviewedKeys()).toEqual({ c1: ['k1', 'k2'] })
+    writeFileSync(join(paths.userData, 'kb', 'reviewed.json'), '{ not json')
+    expect(loadReviewedKeys()).toEqual({})
   })
 
   it('survives a corrupt state file', () => {

@@ -34,6 +34,9 @@ import type { ProviderMessage } from '../../src/main/provider'
 
 /* ---- Fixtures ---- */
 
+/** Every stream asks for its token usage, for the request log (T91). */
+const STREAM_OPTIONS = { include_usage: true }
+
 const MESSAGES: ProviderMessage[] = [
   { role: 'system', content: 'sys' },
   { role: 'user', content: 'hi' },
@@ -163,7 +166,12 @@ describe('openai-wire transport parity', () => {
     expect(calls).toHaveLength(1)
     expect(calls[0].url).toBe('https://gw.test/v1/chat/completions')
     expect(calls[0].headers.authorization).toBe('Bearer test-token-a')
-    expect(calls[0].body).toEqual({ model: 'm1', messages: MESSAGES, stream: true })
+    expect(calls[0].body).toEqual({
+      model: 'm1',
+      messages: MESSAGES,
+      stream: true,
+      stream_options: STREAM_OPTIONS
+    })
     expect(calls[0].hasSignal).toBe(true)
   })
 
@@ -185,7 +193,12 @@ describe('openai-wire transport parity', () => {
     await collect(callProviderStream(MESSAGES, 'chat'))
     expect(calls[0].url).toBe('https://api.openai.com/v1/chat/completions')
     expect(calls[0].headers.authorization).toBe('Bearer test-token-b')
-    expect(calls[0].body).toEqual({ model: 'gpt-x', messages: MESSAGES, stream: true })
+    expect(calls[0].body).toEqual({
+      model: 'gpt-x',
+      messages: MESSAGES,
+      stream: true,
+      stream_options: STREAM_OPTIONS
+    })
   })
 
   it('openrouter defaults to openrouter.ai/api/v1', async () => {
@@ -194,7 +207,12 @@ describe('openai-wire transport parity', () => {
 
     await collect(callProviderStream(MESSAGES, 'chat'))
     expect(calls[0].url).toBe('https://openrouter.ai/api/v1/chat/completions')
-    expect(calls[0].body).toEqual({ model: 'vendor/model', messages: MESSAGES, stream: true })
+    expect(calls[0].body).toEqual({
+      model: 'vendor/model',
+      messages: MESSAGES,
+      stream: true,
+      stream_options: STREAM_OPTIONS
+    })
   })
 
   it('ollama targets {host}/v1 without auth', async () => {
@@ -204,7 +222,12 @@ describe('openai-wire transport parity', () => {
     await collect(callProviderStream(MESSAGES, 'chat'))
     expect(calls[0].url).toBe('http://localhost:11434/v1/chat/completions')
     expect(calls[0].headers.authorization).toBeUndefined()
-    expect(calls[0].body).toEqual({ model: 'qwen3:4b', messages: MESSAGES, stream: true })
+    expect(calls[0].body).toEqual({
+      model: 'qwen3:4b',
+      messages: MESSAGES,
+      stream: true,
+      stream_options: STREAM_OPTIONS
+    })
   })
 
   it('reassembles frames split across network chunks', async () => {
@@ -261,7 +284,7 @@ describe('uniform routing', () => {
 
     expect(shapes).toHaveLength(ROUTE_CASES.length)
     for (const shape of shapes) {
-      expect(shape.keys).toEqual(['messages', 'model', 'stream'])
+      expect(shape.keys).toEqual(['messages', 'model', 'stream', 'stream_options'])
     }
   })
 

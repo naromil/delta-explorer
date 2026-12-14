@@ -56,8 +56,10 @@ import {
 import {
   AUTO_BACKLOG_INTERVAL_MS,
   AUTO_CONFIG_DELAY_MS,
-  AUTO_DEBOUNCE_MS,
-  AUTO_RETRY_BASE_MS
+  AUTO_RETRY_BASE_MS,
+  AUTO_STARTUP_DELAY_MS,
+  DREAM_INTERVAL_MS,
+  DREAM_QUIET_MS
 } from '../../src/main/kb/schedule'
 
 const DEFAULT_SETTINGS = {
@@ -143,47 +145,95 @@ afterEach(() => {
   vi.useRealTimers()
 })
 
-describe('automatic KB pass scheduling', () => {
-  it('waits for a session to go quiet, but not after a config change', async () => {
-    let configListener: (() => void) | undefined
-    h.onAppConfigChanged.mockImplementation((listener: () => void) => {
-      configListener = listener
-      return () => undefined
+const HOUR = 60 * 60_000
+
+describe('the dream (T91)', () => {
+  it('dreams shortly after launch when it never has, then not again for a day', async () => {
+    unfed = [chat('chat_a')]
+    startKbAutoMaintenance()
+    await settle()
+
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS - 1)
+    expect(h.runKbAnalysis).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    expect(h.runKbAnalysis.mock.calls[0][0].map((meta) => meta.id)).toEqual(['chat_a'])
+    expect(h.runKbAnalysis.mock.calls[0][1]).toMatchObject({ markFed: true, maxPasses: 6 })
+    expect(state.lastDreamAt).toBe(new Date().toISOString())
+    expect(state.lastLearnedAt).toBe(new Date().toISOString())
+    expect(state.lastAnalyzed).toBe(1)
+
+    // A conversation the same day waits for tomorrow's dream.
+    unfed = [chat('chat_b')]
+    savedListener?.(record('chat_b'))
+    await vi.advanceTimersByTimeAsync(DREAM_INTERVAL_MS - 2 * HOUR)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
+  })
+
+  it('waits a day after the last dream, looking again every hour', async () => {
+    state = { ...emptyKbState(), lastDreamAt: new Date(Date.now() - 2 * HOUR).toISOString() }
+    unfed = [chat('chat_a')]
+    startKbAutoMaintenance()
+    await settle()
+
+    await vi.advanceTimersByTimeAsync(DREAM_INTERVAL_MS - 2 * HOUR - 1)
+    expect(h.runKbAnalysis).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+  })
+
+  it('never runs mid-session: it waits until the conversations were left alone', async () => {
+    unfed = [chat('chat_a')]
+    startKbAutoMaintenance()
+    await settle()
+
+    savedListener?.(record('chat_a'))
+    await vi.advanceTimersByTimeAsync(DREAM_QUIET_MS - 60_000)
+    savedListener?.(record('chat_a'))
+    await vi.advanceTimersByTimeAsync(DREAM_QUIET_MS - 1)
+    expect(h.runKbAnalysis).not.toHaveBeenCalled()
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+  })
+
+  it('drains a long queue on a short timer, and finishes the dream only once it is empty', async () => {
+    unfed = ['a', 'b', 'c'].map((id) => chat(id))
+    h.runKbAnalysis.mockImplementation(async (metas: Array<{ id: string }>) => {
+      const first = unfed.find((candidate) => candidate.id === metas[0].id)
+      if (first) first.kbFed = true
+      return { conversationsAnalyzed: 1, changes: [] }
     })
     startKbAutoMaintenance()
     await settle()
-    vi.clearAllTimers()
-
-    unfed = [chat('chat_a')]
-    savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(AUTO_CONFIG_DELAY_MS)
-    expect(h.runKbAnalysis).not.toHaveBeenCalled()
-    vi.clearAllTimers()
-
-    configListener?.()
-    await settle()
-    await vi.advanceTimersByTimeAsync(AUTO_CONFIG_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS)
     expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    expect(state.lastDreamAt).toBeNull()
+
+    await vi.advanceTimersByTimeAsync(AUTO_BACKLOG_INTERVAL_MS)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
+    expect(h.runKbAnalysis.mock.calls[1][0].map((meta) => meta.id)).toEqual(['b', 'c'])
+    await vi.advanceTimersByTimeAsync(AUTO_BACKLOG_INTERVAL_MS)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(3)
+    expect(state.lastDreamAt).toBe(new Date().toISOString())
   })
 
   it('does not start a pass twice when two timers fire mid-scan', async () => {
     startKbAutoMaintenance()
     await settle()
-    expect(savedListener).not.toBeNull()
-
     unfed = [chat('chat_a')]
     const scan = Promise.withResolvers<ConversationMeta[]>()
     h.listUnfedConversations.mockImplementationOnce(() => scan.promise)
 
     savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
+    await vi.advanceTimersByTimeAsync(DREAM_QUIET_MS)
     expect(h.runKbAnalysis).not.toHaveBeenCalled()
 
-    // A second save lands while the first pass is still scanning the queue.
-    savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
-    expect(h.runKbAnalysis).not.toHaveBeenCalled()
-
+    // A config change fires its timer while the first run is still scanning the queue.
+    vi.clearAllTimers()
+    await vi.advanceTimersByTimeAsync(AUTO_CONFIG_DELAY_MS)
     scan.resolve(unfed)
     await settle()
 
@@ -191,24 +241,21 @@ describe('automatic KB pass scheduling', () => {
   })
 
   it('keeps a learning event recorded while a failing pass was queued', async () => {
-    startKbAutoMaintenance()
-    await settle()
     unfed = [chat('chat_a')]
-
     h.runKbAnalysis.mockImplementationOnce(async () => {
       // A manual pass finished between selection and this provider failure.
       state = {
+        ...emptyKbState(),
         lastRunAt: '2026-10-23T00:00:00.000Z',
         lastLearnedAt: '2026-10-22T00:00:00.000Z',
         lastAnalyzed: 7,
-        lastError: null,
         failedAttempts: 2
       }
       throw new Error('API error 503')
     })
-
-    savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
+    startKbAutoMaintenance()
+    await settle()
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS)
 
     expect(state.lastError).toBe('API error 503')
     expect(state.failedAttempts).toBe(3)
@@ -216,27 +263,28 @@ describe('automatic KB pass scheduling', () => {
     expect(state.lastAnalyzed).toBe(7)
   })
 
-  it('keeps the latest learning timestamp when a pass analyzes nothing', async () => {
+  it('records a failure and retries with exponential backoff, still as the same dream', async () => {
+    state = {
+      ...emptyKbState(),
+      lastLearnedAt: '2026-10-20T00:00:00.000Z',
+      lastDreamAt: new Date(Date.now() - 2 * DREAM_INTERVAL_MS).toISOString()
+    }
+    unfed = [chat('chat_a')]
+    h.runKbAnalysis.mockRejectedValueOnce(new Error('API error 500'))
     startKbAutoMaintenance()
     await settle()
-    unfed = [chat('chat_a')]
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS)
 
-    h.runKbAnalysis.mockImplementationOnce(async () => {
-      state = {
-        lastRunAt: '2026-10-23T00:00:00.000Z',
-        lastLearnedAt: '2026-10-22T00:00:00.000Z',
-        lastAnalyzed: 7,
-        lastError: null,
-        failedAttempts: 0
-      }
-      return { conversationsAnalyzed: 0 }
-    })
+    expect(state.lastError).toBe('API error 500')
+    expect(state.failedAttempts).toBe(1)
+    expect(state.lastLearnedAt).toBe('2026-10-20T00:00:00.000Z')
 
-    savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
-
-    expect(state.lastLearnedAt).toBe('2026-10-22T00:00:00.000Z')
+    await vi.advanceTimersByTimeAsync(AUTO_RETRY_BASE_MS - 1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
     expect(state.lastError).toBeNull()
+    expect(state.failedAttempts).toBe(0)
   })
 
   it('does not schedule work when the startup probe finishes after shutdown', async () => {
@@ -250,7 +298,7 @@ describe('automatic KB pass scheduling', () => {
     await settle()
 
     expect(vi.getTimerCount()).toBe(0)
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(HOUR)
     expect(h.runKbAnalysis).not.toHaveBeenCalled()
   })
 
@@ -271,86 +319,6 @@ describe('automatic KB pass scheduling', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('runs exactly one debounced pass and records the learning event', async () => {
-    startKbAutoMaintenance()
-    await settle()
-    expect(savedListener).not.toBeNull()
-    expect(vi.getTimerCount()).toBe(0)
-
-    unfed = [chat('chat_a')]
-    savedListener?.(record('chat_a'))
-    expect(vi.getTimerCount()).toBe(1)
-
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS - 1)
-    expect(h.runKbAnalysis).not.toHaveBeenCalled()
-
-    await vi.advanceTimersByTimeAsync(1)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
-    expect(h.runKbAnalysis.mock.calls[0][0].map((meta) => meta.id)).toEqual(['chat_a'])
-    expect(state.lastLearnedAt).toBe(new Date().toISOString())
-    expect(state.lastAnalyzed).toBe(1)
-    expect(state.lastError).toBeNull()
-    expect(state.failedAttempts).toBe(0)
-  })
-
-  it('coalesces a second save inside the debounce window', async () => {
-    startKbAutoMaintenance()
-    await settle()
-    unfed = [chat('chat_a')]
-
-    savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(10_000)
-    savedListener?.(record('chat_a'))
-    expect(vi.getTimerCount()).toBe(1)
-
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS - 1)
-    expect(h.runKbAnalysis).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(1)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
-  })
-
-  it('drains a backlog on the 45s follow-up timer', async () => {
-    startKbAutoMaintenance()
-    await settle()
-    unfed = ['a', 'b', 'c', 'd', 'e', 'f'].map((id) => chat(id))
-
-    savedListener?.(record('a'))
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
-    expect(h.runKbAnalysis.mock.calls[0][0].map((meta) => meta.id)).toEqual(['a', 'b', 'c', 'd'])
-    expect(vi.getTimerCount()).toBe(1)
-
-    await vi.advanceTimersByTimeAsync(AUTO_BACKLOG_INTERVAL_MS - 1)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
-    expect(h.runKbAnalysis.mock.calls[1][0].map((meta) => meta.id)).toEqual(['e', 'f'])
-    expect(vi.getTimerCount()).toBe(0)
-  })
-
-  it('records a failure and retries with exponential backoff', async () => {
-    startKbAutoMaintenance()
-    await settle()
-    unfed = [chat('chat_a')]
-    state = { ...emptyKbState(), lastLearnedAt: '2026-10-20T00:00:00.000Z' }
-
-    h.runKbAnalysis.mockRejectedValueOnce(new Error('API error 500'))
-    savedListener?.(record('chat_a'))
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
-
-    expect(state.lastError).toBe('API error 500')
-    expect(state.failedAttempts).toBe(1)
-    expect(state.lastLearnedAt).toBe('2026-10-20T00:00:00.000Z')
-    expect(vi.getTimerCount()).toBe(1)
-
-    await vi.advanceTimersByTimeAsync(AUTO_RETRY_BASE_MS - 1)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
-    await vi.advanceTimersByTimeAsync(1)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
-    expect(state.lastError).toBeNull()
-    expect(state.failedAttempts).toBe(0)
-  })
-
   it('does nothing when automatic learning is disabled', async () => {
     h.loadAppSettings.mockReturnValue({ ...DEFAULT_SETTINGS, kbAutoMaintain: false })
     unfed = [chat('chat_a')]
@@ -361,7 +329,7 @@ describe('automatic KB pass scheduling', () => {
 
     savedListener?.(record('chat_a'))
     expect(vi.getTimerCount()).toBe(0)
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(HOUR)
     expect(h.runKbAnalysis).not.toHaveBeenCalled()
   })
 
@@ -375,20 +343,36 @@ describe('automatic KB pass scheduling', () => {
 
     savedListener?.(record('chat_a'))
     expect(vi.getTimerCount()).toBe(0)
-    await vi.advanceTimersByTimeAsync(60_000)
+    await vi.advanceTimersByTimeAsync(HOUR)
     expect(h.runKbAnalysis).not.toHaveBeenCalled()
   })
 
   it('re-checks the setting when an already-scheduled timer fires', async () => {
+    unfed = [chat('chat_a')]
     startKbAutoMaintenance()
     await settle()
-    unfed = [chat('chat_a')]
 
-    savedListener?.(record('chat_a'))
     h.loadAppSettings.mockReturnValue({ ...DEFAULT_SETTINGS, kbAutoMaintain: false })
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS)
 
     expect(h.runKbAnalysis).not.toHaveBeenCalled()
+  })
+
+  it('runs a due dream soon after the model is assigned', async () => {
+    let configListener: (() => void) | undefined
+    h.onAppConfigChanged.mockImplementation((listener: () => void) => {
+      configListener = listener
+      return () => undefined
+    })
+    startKbAutoMaintenance()
+    await settle()
+    vi.clearAllTimers()
+
+    unfed = [chat('chat_a')]
+    configListener?.()
+    await settle()
+    await vi.advanceTimersByTimeAsync(AUTO_CONFIG_DELAY_MS)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the shared queue alive after a rejected task', async () => {
@@ -412,29 +396,11 @@ describe('automatic KB pass scheduling', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 
-  it('schedules a pass when a look-up is saved', async () => {
+  it('looks again when a look-up is saved', async () => {
     startKbAutoMaintenance()
     await settle()
 
     savedListener?.(record('lookup_a', { source: 'lookup' }))
     expect(vi.getTimerCount()).toBe(1)
-  })
-
-  it('does not let startup pacing defer a pass scheduled by a save', async () => {
-    // The previous run was a minute ago, so the startup probe would wait ~9 minutes.
-    state = { ...emptyKbState(), lastRunAt: '2026-10-24T11:59:00.000Z' }
-    const scan = Promise.withResolvers<ConversationMeta[]>()
-    h.listUnfedConversations.mockImplementationOnce(() => scan.promise)
-
-    startKbAutoMaintenance()
-    unfed = [chat('chat_a')]
-    savedListener?.(record('chat_a'))
-    expect(vi.getTimerCount()).toBe(1)
-
-    scan.resolve(unfed)
-    await settle()
-
-    await vi.advanceTimersByTimeAsync(AUTO_DEBOUNCE_MS)
-    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
   })
 })

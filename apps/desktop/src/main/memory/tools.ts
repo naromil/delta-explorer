@@ -30,8 +30,24 @@ import {
 } from './store'
 
 const ASSISTANT_MAX_STEPS = 10
+/** The notes pass edits a line or two (T91); a few steps are plenty. */
+const NOTES_MAX_STEPS = 6
 /** The curator reads, rewrites several files and refreshes meta-files in one pass. */
 const CURATOR_MAX_STEPS = 25
+
+/**
+ * Which request the tools are for (T91): the answer only reads, so the user never waits on a
+ * note; the notes pass after it and the daily dream write.
+ */
+export type MemoryMode = 'answer' | 'notes' | 'curator'
+
+const READ_TOOL_NAMES = ['memory_ls', 'memory_cat', 'memory_grep']
+
+function readOnly(tools: ToolSet): ToolSet {
+  return Object.fromEntries(
+    Object.entries(tools).filter(([name]) => READ_TOOL_NAMES.includes(name))
+  )
+}
 
 const pathInput = z.string().describe(MEMORY_PATH_HINT)
 
@@ -150,7 +166,7 @@ export function createMemoryTools(
   }
 }
 
-function catalogSaysNoTools(role: RoleId): boolean {
+export function catalogSaysNoTools(role: RoleId): boolean {
   const resolved = resolveRole(role)
   if (!resolved) return false
   const model = getCachedModel(resolved.connection.providerType, resolved.model)
@@ -171,24 +187,29 @@ export function broadcastMemoryUpdated(): void {
 
 /**
  * The memory tools for one request. Never throws: memory problems must not be why a
- * message fails. A curator pass treats `undefined` as a failure, since it can do nothing else.
+ * message fails. The notes pass and the dream treat `undefined` as nothing to do.
  */
-export function memoryAgentFor(role: RoleId): AgentTools | undefined {
+export function memoryAgentFor(mode: MemoryMode): AgentTools | undefined {
   try {
-    if (catalogSaysNoTools(role)) return undefined
+    const curating = mode === 'curator'
+    if (catalogSaysNoTools(curating ? 'kb-maintenance' : 'chat')) return undefined
     const root = memoriesDir()
-    const curating = role === 'kb-maintenance'
     // Belief notes are the curator's to write and the guidance pass's to read, never the chat's.
     const hideBeliefs = !(curating && loadAppSettings().beliefNotes)
+    const tools = createMemoryTools(root, broadcastMemoryUpdated, { hideBeliefs })
     return {
-      tools: createMemoryTools(root, broadcastMemoryUpdated, { hideBeliefs }),
+      tools: mode === 'answer' ? readOnly(tools) : tools,
       instructions: buildMemoryPrompt(
         memoryLayout(root, hideBeliefs),
         readAutoLoadedMemories(root),
-        curating ? 'curator' : 'assistant'
+        mode === 'answer' ? 'assistant' : mode
       ),
-      maxSteps: curating ? CURATOR_MAX_STEPS : ASSISTANT_MAX_STEPS,
-      toolsRequired: curating
+      maxSteps: curating
+        ? CURATOR_MAX_STEPS
+        : mode === 'notes'
+          ? NOTES_MAX_STEPS
+          : ASSISTANT_MAX_STEPS,
+      toolsRequired: mode !== 'answer'
     }
   } catch (err) {
     console.warn('Memory tools are unavailable for this request:', err)

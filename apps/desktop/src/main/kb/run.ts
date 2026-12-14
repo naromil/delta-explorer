@@ -5,16 +5,35 @@ import { callProvider } from '../provider'
 import { loadConversation, markConversationKbFed } from '../conversations'
 import { memoryAgentFor } from '../memory/tools'
 import { loadAppSettings } from '../config'
-import { buildKbMemoryMessages, buildSingleMaterial } from './analysis'
+import {
+  buildConversationMaterial,
+  buildKbMemoryMessages,
+  MATERIAL_SEPARATOR,
+  type ConversationMaterial
+} from './analysis'
+import { packDreamBatches } from './schedule'
+import { loadReviewedKeys, saveReviewedKeys } from './store'
 
 export const CURATOR_UNAVAILABLE_ERROR =
   'The Knowledge Base Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.'
 
 export interface KbAnalysisOptions {
-  /** Mark each processed conversation so it is not curated again. */
+  /**
+   * Mark each processed conversation so it is not curated again, and read only what is new
+   * since the last dream. Without it (a manual re-analysis), every conversation is read whole.
+   */
   markFed: boolean
-  /** Aborts between conversations and mid-request, so a shutdown wins over a running pass. */
+  /** Aborts between passes and mid-request, so a shutdown wins over a running pass. */
   signal?: AbortSignal
+  /** Curator passes at most; the rest stays unfed for the next run. */
+  maxPasses?: number
+}
+
+/** A conversation ready for a pass, and what its material weighs. */
+interface Prepared {
+  record: ConversationRecord
+  material: ConversationMaterial
+  chars: number
 }
 
 /**
@@ -29,37 +48,36 @@ function hasLearningMaterial(record: ConversationRecord): boolean {
 /**
  * What matters is what the model's tools wrote; its reply is one line saying so, kept
  * for the Knowledge view. Without tools nothing can be saved, so this throws and the
- * conversation stays unfed.
+ * conversations stay unfed.
  */
 async function updateMemories(
   material: string,
   beliefs: boolean,
   signal?: AbortSignal
 ): Promise<string> {
-  const agent = memoryAgentFor('kb-maintenance')
+  const agent = memoryAgentFor('curator')
   if (!agent) throw new Error(CURATOR_UNAVAILABLE_ERROR)
   return await callProvider(
     buildKbMemoryMessages(material, beliefs),
     'kb-maintenance',
     signal,
-    agent
+    agent,
+    'dream'
   )
 }
 
 /**
- * Curates conversations into the document base one at a time, marking each fed
- * as it finishes so an interrupted run keeps its progress.
- *
- * Empty records carry no learning signal, so they are marked fed and skipped
- * rather than being retried forever.
+ * Loads each conversation and builds its material. Empty records and records with nothing new
+ * carry no learning signal, so they are marked fed (keeping what was read) and skipped rather
+ * than being retried forever.
  */
-export async function runKbAnalysis(
+async function prepare(
   metas: Array<Pick<ConversationMeta, 'id'>>,
-  options: KbAnalysisOptions
-): Promise<KbRunResult> {
-  let analyzed = 0
-  const changes: KbChange[] = []
-
+  options: KbAnalysisOptions,
+  beliefs: boolean,
+  reviewed: Record<string, string[]>
+): Promise<Prepared[]> {
+  const prepared: Prepared[] = []
   for (const meta of metas) {
     if (options.signal?.aborted) break
     const record = await loadConversation(meta.id)
@@ -67,22 +85,57 @@ export async function runKbAnalysis(
     // The caller's list may predate the queue wait: a manual or automatic pass
     // that won the queue already curated this conversation.
     if (options.markFed && record.kbFed) continue
-
     if (!hasLearningMaterial(record)) {
       if (options.markFed) await markConversationKbFed(meta.id)
       continue
     }
+    const material = buildConversationMaterial(record, {
+      beliefs,
+      ...(options.markFed ? { reviewed: new Set(reviewed[record.id] ?? []) } : {})
+    })
+    if (!material.fresh) {
+      if (options.markFed) await markConversationKbFed(meta.id, record.updatedAt)
+      continue
+    }
+    prepared.push({ record, material, chars: material.text.length })
+  }
+  return prepared
+}
 
-    // Belief notes (#129): the fifth step, and the conversation id its quotes cite.
-    const beliefs = loadAppSettings().beliefNotes
+/**
+ * Curates conversations into the document base: their material is packed into a few passes
+ * (T91, several conversations share one), and each conversation of a finished pass is marked
+ * fed, with the keys of what was read, so an interrupted run keeps its progress and the next
+ * dream reads only what came after.
+ */
+export async function runKbAnalysis(
+  metas: Array<Pick<ConversationMeta, 'id'>>,
+  options: KbAnalysisOptions
+): Promise<KbRunResult> {
+  let analyzed = 0
+  const changes: KbChange[] = []
+  // Belief notes (#129): the fifth step, and the conversation id its quotes cite.
+  const beliefs = loadAppSettings().beliefNotes
+  const reviewed = options.markFed ? loadReviewedKeys() : {}
+  const prepared = await prepare(metas, options, beliefs, reviewed)
+  const batches = packDreamBatches(prepared).slice(0, options.maxPasses ?? Infinity)
+
+  for (const batch of batches) {
+    if (options.signal?.aborted) break
     const summary = await updateMemories(
-      buildSingleMaterial(record, { beliefs }),
+      batch.map((item) => item.material.text).join(MATERIAL_SEPARATOR),
       beliefs,
       options.signal
     )
-    changes.push({ title: record.title, summary })
-    if (options.markFed) await markConversationKbFed(meta.id, record.updatedAt)
-    analyzed++
+    changes.push({ title: batch.map((item) => item.record.title).join(', '), summary })
+    if (options.markFed) {
+      for (const { record, material } of batch) {
+        reviewed[record.id] = material.keys
+        await markConversationKbFed(record.id, record.updatedAt)
+      }
+      saveReviewedKeys(reviewed)
+    }
+    analyzed += batch.length
   }
 
   if (options.signal?.aborted) return { conversationsAnalyzed: 0, changes: [] }

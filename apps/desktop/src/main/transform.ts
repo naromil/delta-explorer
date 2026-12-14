@@ -58,7 +58,9 @@ export async function generateTransform(raw: unknown): Promise<TransformReply> {
     for await (const chunk of callProviderStream(
       applyContextBudget(request, TRANSFORM_ROLE),
       TRANSFORM_ROLE,
-      signal
+      signal,
+      undefined,
+      'transform'
     )) {
       reply += chunk
     }

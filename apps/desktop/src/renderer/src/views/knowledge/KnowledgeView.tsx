@@ -16,6 +16,15 @@ function formatElapsed(iso: string): string {
   return `${days} day${days === 1 ? '' : 's'} ago`
 }
 
+/** When the daily review is next due, as the end of a sentence; '' when unknown or due now. */
+function formatDue(iso: string | null): string {
+  const due = iso ? Date.parse(iso) : NaN
+  if (!Number.isFinite(due) || due <= Date.now()) return ''
+  const time = new Date(due).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  const today = new Date().toDateString() === new Date(due).toDateString()
+  return `, ${today ? 'today' : 'tomorrow'} after ${time}`
+}
+
 /** One sentence explaining what the background loop is doing, and why. */
 function describeStatus(status: KbMaintenanceStatus | null): string {
   if (!status) return 'Automatic learning status unavailable.'
@@ -28,10 +37,10 @@ function describeStatus(status: KbMaintenanceStatus | null): string {
   if (status.state === 'running') return 'Learning from your conversations…'
   if (status.pending > 0) {
     const pending = `${status.pending} conversation${status.pending === 1 ? '' : 's'}`
-    return `${pending} queued for automatic learning`
+    return `${pending} waiting for the daily review${formatDue(status.nextDreamAt)}`
   }
   if (status.lastLearnedAt) return `Memories updated ${formatElapsed(status.lastLearnedAt)}`
-  return 'Automatic learning is on — memories build as you chat.'
+  return 'Automatic learning is on — notes are taken as you chat and reviewed once a day.'
 }
 
 function KnowledgeView(): React.JSX.Element {

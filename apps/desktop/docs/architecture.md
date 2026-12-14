@@ -195,17 +195,19 @@ record, and resets `expansionIdCounter` past the max imported id.
   assistant placeholders are dropped, and conversations with no persistable turns are not
   written. Error turns stay on disk but are omitted by `serializeForChat`, which also drops
   blank assistant placeholders.
-- The memories document base maintains itself. `onConversationSaved` in `conversations.ts` notifies
-  `kb/maintenance.ts` after every successful write; a 3-minute debounce after the last chat activity, so the review runs once a session ends,
-  starts a bounded pass (`AUTO_BATCH_SIZE`, newest first, chat and lookup alike). The pass curates each
-  conversation into `{userData}/memories/` through the `kb-maintenance` role and marks it fed **per
-  conversation**, so an interrupted run keeps its progress. Empty conversations
-  are marked fed and skipped rather than retried forever. A model that cannot use tools
-  fails the pass, leaving the conversation unfed.
-- Pacing lives in `kb/schedule.ts`: 45s between passes while a backlog remains, 10-minute
-  interval across restarts, exponential backoff (2m → 30m) after a failure. Every run is
-  serialized through one queue shared with the manual buttons, so two passes never interleave
-  writes. `kb/state.json` persists `lastRunAt`/`lastLearnedAt`/`lastError`/`failedAttempts`.
+- The memories document base maintains itself in two stages (T91). After an answer, the pass that
+  marks it (`generateGuidance`) says whether the exchange is worth a note, and only then the notes
+  pass (`memory/notes.ts`) writes quick notes in the background; the answer itself only reads.
+  About once a day, the dream (`kb/maintenance.ts`) curates every conversation changed since the
+  last one, reading only what is new in each (`kb/reviewed.json`), several conversations per
+  `kb-maintenance` pass, and marks each fed once its pass finished, so an interrupted run keeps its
+  progress. Empty conversations and those with nothing new are marked fed without a call. A model
+  that cannot use tools fails the pass, leaving the conversations unfed.
+- Pacing lives in `kb/schedule.ts`: due 20h after the last dream (checked at launch and hourly),
+  10 quiet minutes after the last conversation write, 45s between passes while a backlog remains,
+  exponential backoff (2m → 30m) after a failure. Every run is serialized through one queue shared
+  with the manual buttons, so two passes never interleave writes. `kb/state.json` persists
+  `lastRunAt`/`lastLearnedAt`/`lastDreamAt`/`lastError`/`failedAttempts`.
 - Nothing runs without a `kb-maintenance` model assignment, and `settings.json` →
   `kbAutoMaintain` (default `true`, toggle in Settings → General) can stop it entirely.
   Saving settings or the model config re-checks the queue, so enabling the feature or assigning

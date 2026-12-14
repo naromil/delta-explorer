@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { callProviderStream, settings, beliefsForGuidance } = vi.hoisted(() => ({
+const { callProviderStream, settings, beliefsForGuidance, notes } = vi.hoisted(() => ({
   callProviderStream: vi.fn(),
   settings: { guidanceMarks: true, beliefNotes: false },
-  beliefsForGuidance: vi.fn()
+  beliefsForGuidance: vi.fn(),
+  notes: { possible: false, takeNotes: vi.fn() }
 }))
 
 vi.mock('../../src/main/provider', () => ({ callProviderStream }))
@@ -16,6 +17,10 @@ vi.mock('../../src/main/context-budget', () => ({
   applyContextBudget: (messages: unknown) => messages
 }))
 vi.mock('../../src/main/beliefs', () => ({ beliefsForGuidance }))
+vi.mock('../../src/main/memory/notes', () => ({
+  canTakeNotes: () => notes.possible,
+  takeNotes: notes.takeNotes
+}))
 vi.mock('../../src/main/memory/store', () => ({
   memoriesDir: () => '/memories',
   readAutoLoadedMemories: () => [{ path: 'index-learning.md', content: 'Knows enzymes well.' }]
@@ -39,6 +44,8 @@ describe('generateGuidance', () => {
     beliefsForGuidance.mockReset()
     settings.guidanceMarks = true
     settings.beliefNotes = false
+    notes.possible = false
+    notes.takeNotes.mockReset()
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
@@ -63,6 +70,49 @@ describe('generateGuidance', () => {
     expect(messages.slice(0, 3)).toEqual(conversation)
     expect(messages[3].role).toBe('user')
     expect(messages[3].content).toContain('Knows enzymes well.')
+  })
+
+  it('asks whether the exchange is worth a note, and takes notes after answering only when it is (T91)', async () => {
+    notes.possible = true
+    callProviderStream.mockReturnValueOnce(
+      streamOf('{"title": "Enzymes fit their substrate", "marks": [], "notes": true}')
+    )
+    await expect(generateGuidance(conversation)).resolves.toEqual({
+      title: 'Enzymes fit their substrate',
+      proposals: []
+    })
+    const [messages, , , agent, kind] = callProviderStream.mock.calls[0]
+    expect(agent).toBeUndefined()
+    expect(kind).toBe('guidance')
+    expect(messages[3].content).toContain('"notes": true or false')
+    expect(notes.takeNotes).toHaveBeenCalledTimes(1)
+    const [request, reply] = notes.takeNotes.mock.calls[0]
+    expect(request).toEqual(messages)
+    expect(reply).toContain('"notes": true')
+
+    callProviderStream.mockReturnValueOnce(
+      streamOf('{"title": "Enzymes", "marks": [], "notes": false}')
+    )
+    await generateGuidance(conversation)
+    expect(notes.takeNotes).toHaveBeenCalledTimes(1)
+  })
+
+  it('still names the answer and asks about notes with marks off, without marks (T91)', async () => {
+    settings.guidanceMarks = false
+    notes.possible = true
+    callProviderStream.mockReturnValue(
+      streamOf(
+        '{"title": "Enzymes fit", "notes": true, "marks": [{"quote": "a lock and its key", "kind": "conflict", "question": "Rigid?"}]}'
+      )
+    )
+    await expect(generateGuidance(conversation)).resolves.toEqual({
+      title: 'Enzymes fit',
+      proposals: []
+    })
+    const content = callProviderStream.mock.calls[0][0][3].content as string
+    expect(content).not.toContain('gray-area')
+    expect(content).toContain('"notes": true or false')
+    expect(notes.takeNotes).toHaveBeenCalledTimes(1)
   })
 
   it('asks nothing when the setting is off or the request does not end with an answer', async () => {

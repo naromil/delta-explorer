@@ -19,6 +19,8 @@ export interface KbMaintenanceStatus {
   lastError: string | null
   /** What the curator said it changed in the last pass that learned something. */
   lastChanges: KbChange[]
+  /** When the daily review (the dream, T91) is next due; null while nothing waits for it. */
+  nextDreamAt: string | null
 }
 
 /** The curator's one-line reply for one conversation. */
@@ -67,6 +69,8 @@ export interface KbPersistedState {
   lastError: string | null
   failedAttempts: number
   lastChanges: KbChange[]
+  /** When the last dream finished its whole queue (T91); the next is due about a day later. */
+  lastDreamAt: string | null
 }
 
 export function emptyKbState(): KbPersistedState {
@@ -76,7 +80,8 @@ export function emptyKbState(): KbPersistedState {
     lastAnalyzed: 0,
     lastError: null,
     failedAttempts: 0,
-    lastChanges: []
+    lastChanges: [],
+    lastDreamAt: null
   }
 }
 
@@ -94,6 +99,7 @@ export function normalizeKbState(raw: unknown): KbPersistedState {
     lastAnalyzed: count(record.lastAnalyzed),
     lastError: isoOrNull(record.lastError),
     failedAttempts: count(record.failedAttempts),
-    lastChanges: normalizeKbChanges(record.lastChanges)
+    lastChanges: normalizeKbChanges(record.lastChanges),
+    lastDreamAt: isoOrNull(record.lastDreamAt)
   }
 }

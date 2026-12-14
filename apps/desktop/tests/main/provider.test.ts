@@ -139,7 +139,13 @@ describe('callProviderStream', () => {
     expect(calls[0].url).toBe(
       'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
     )
-    expect(calls[0].body).toEqual({ model: 'gemini-2.5-flash', messages: MESSAGES, stream: true })
+    // Usage is asked for on every stream, for the request log (T91).
+    expect(calls[0].body).toEqual({
+      model: 'gemini-2.5-flash',
+      messages: MESSAGES,
+      stream: true,
+      stream_options: { include_usage: true }
+    })
   })
 
   it('raises NoApiKeyError when the connection has no key', async () => {

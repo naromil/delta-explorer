@@ -117,6 +117,25 @@ describe('the guidance reply', () => {
     expect(instruction).toContain(`at most ${GUIDANCE_QUOTE_WORDS} words`)
     expect(instruction).toContain('never a whole sentence')
   })
+  it('asks whether the exchange is worth a note only when notes can be taken (T91)', () => {
+    expect(buildGuidanceInstruction(2, [])).not.toContain('"notes"')
+    const asked = buildGuidanceInstruction(2, [], '', { notes: true })
+    expect(asked).toContain('"notes": true or false')
+    expect(asked).toContain('gray-area')
+    const titleOnly = buildGuidanceInstruction(2, [], '', { marks: false, notes: true })
+    expect(titleOnly).not.toContain('gray-area')
+    expect(titleOnly).toContain('"notes": true or false')
+    expect(titleOnly).toContain('{"title": "the title"')
+  })
+
+  it('reads the notes flag, only when it is exactly true', () => {
+    expect(parseGuidanceReply('{"title": "T", "marks": [], "notes": true}').notes).toBe(true)
+    expect(parseGuidanceReply('{"title": "T", "marks": [], "notes": "yes"}').notes).toBeUndefined()
+    expect(parseGuidanceReply('{"title": "T", "notes": false}')).toEqual({
+      title: 'T',
+      proposals: []
+    })
+  })
 })
 
 describe('placing marks', () => {

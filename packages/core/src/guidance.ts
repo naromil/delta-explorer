@@ -53,6 +53,14 @@ export interface GuidanceResult {
   proposals: GuidanceProposal[]
 }
 
+/**
+ * The reply as main reads it (T91): also whether the exchange is worth a note, which starts the
+ * notes pass. Main keeps the flag; the UI is given a `GuidanceResult`.
+ */
+export interface GuidanceReply extends GuidanceResult {
+  notes?: boolean
+}
+
 /** Where the marks live: a turn's content, or the answer of one expansion inside it. */
 export interface GuidanceScope {
   turnId: number
@@ -128,7 +136,7 @@ export function parseTitleReply(reply: string): string {
  * marks as the pass replied before titles (T80's `summary` is no longer read, T83). Anything
  * unreadable is nothing.
  */
-export function parseGuidanceReply(reply: string): GuidanceResult {
+export function parseGuidanceReply(reply: string): GuidanceReply {
   const array = reply.indexOf('[')
   const object = reply.indexOf('{')
   if (object >= 0 && (array < 0 || object < array)) {
@@ -136,7 +144,11 @@ export function parseGuidanceReply(reply: string): GuidanceResult {
     if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
       const value = raw as Record<string, unknown>
       const title = soundTitle(value.title)
-      return { ...(title ? { title } : {}), proposals: parseProposals(value.marks) }
+      return {
+        ...(title ? { title } : {}),
+        proposals: parseProposals(value.marks),
+        ...(value.notes === true ? { notes: true } : {})
+      }
     }
   }
   return { proposals: parseProposals(jsonBetween(reply, '[', ']')) }

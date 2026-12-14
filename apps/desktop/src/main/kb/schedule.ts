@@ -1,25 +1,32 @@
 /**
- * Timing and selection policy for automatic Knowledge Base maintenance.
+ * Timing and selection policy for the dream, the daily Knowledge Base review (T91).
  *
  * Pure functions only: the scheduler in `maintenance.ts` owns timers, disk and
  * IPC, so the decisions that matter (when to run, what to run on, how long to
  * back off) can be tested without Electron.
  */
 
-/** Quiet period after the last conversation write: the review runs once a session ends, not between turns. */
-export const AUTO_DEBOUNCE_MS = 3 * 60_000
+/** About once a day: the next dream is due this long after the last one finished. */
+export const DREAM_INTERVAL_MS = 20 * 60 * 60_000
+/** How often an open app looks again, so a sleeping laptop or a changed clock is caught up. */
+export const DREAM_CHECK_INTERVAL_MS = 60 * 60_000
+/** A dream waits for this long after the last conversation write, so it never runs mid-session. */
+export const DREAM_QUIET_MS = 10 * 60_000
 /** Enabling learning or assigning its model has no session to wait for. */
 export const AUTO_CONFIG_DELAY_MS = 20_000
-/** Earliest an automatic pass may follow the previous one across a restart. */
-export const AUTO_MIN_INTERVAL_MS = 10 * 60_000
-/** Gap between passes while a backlog remains, so history drains in bounded batches. */
+/** Gap between passes while a dream's queue remains, so history drains in bounded runs. */
 export const AUTO_BACKLOG_INTERVAL_MS = 45_000
-/** Conversations curated per pass; keeps one run's cost bounded. */
-export const AUTO_BATCH_SIZE = 4
+/** Minimum delay after launch, so window creation and the first paint win the CPU. */
+export const AUTO_STARTUP_DELAY_MS = 60_000
 export const AUTO_RETRY_BASE_MS = 2 * 60_000
 export const AUTO_RETRY_MAX_MS = 30 * 60_000
-/** Minimum delay after launch, so window creation and the first paint win the CPU. */
-export const AUTO_STARTUP_DELAY_MS = 15_000
+
+/** Conversation material one curator pass reads, so several small conversations share a pass. */
+export const DREAM_BATCH_CHARS = 60_000
+/** Conversations one curator pass reads at most. */
+export const DREAM_BATCH_SIZE = 8
+/** Curator passes one run makes at most; a longer queue continues after `AUTO_BACKLOG_INTERVAL_MS`. */
+export const DREAM_MAX_PASSES = 6
 
 /** Exponential retry with a ceiling: a broken provider must never be hammered. */
 export function autoRetryDelayMs(failedAttempts: number): number {
@@ -27,32 +34,58 @@ export function autoRetryDelayMs(failedAttempts: number): number {
   return Math.min(AUTO_RETRY_MAX_MS, AUTO_RETRY_BASE_MS * 2 ** (attempts - 1))
 }
 
+/** The conversations still to curate, newest first; the caller's list is already sorted. */
+export function selectUnfed<T extends { kbFed: boolean }>(metas: T[]): T[] {
+  return metas.filter((meta) => !meta.kbFed)
+}
+
+function parsed(iso: string | null): number {
+  const time = iso ? Date.parse(iso) : NaN
+  return Number.isFinite(time) ? time : NaN
+}
+
 /**
- * Delay after a finished pass: retry with backoff on failure, keep draining a
- * backlog shortly after a success, otherwise stay idle until the next write.
+ * When the next dream may start: a day after the last one, and only once the user has left the
+ * conversations alone for `DREAM_QUIET_MS`. Never dreamed before means due now.
  */
-export function autoFollowUpDelayMs(input: {
-  pending: boolean
-  failed: boolean
-  failedAttempts: number
+export function nextDreamAt(input: {
+  lastDreamAt: string | null
+  lastSaveAt: number | null
+  now: number
 }): number {
-  if (input.failed) return autoRetryDelayMs(input.failedAttempts)
-  return input.pending ? AUTO_BACKLOG_INTERVAL_MS : 0
+  const last = parsed(input.lastDreamAt)
+  // A clock set back must not postpone the dream by the difference.
+  const due = Number.isFinite(last) && last <= input.now ? last + DREAM_INTERVAL_MS : input.now
+  const quiet = input.lastSaveAt === null ? input.now : input.lastSaveAt + DREAM_QUIET_MS
+  return Math.max(due, quiet)
 }
 
-/** The conversations to curate next, newest first; the caller's list is already sorted. */
-export function selectAutoBatch<T extends { kbFed: boolean }>(
-  metas: T[],
-  limit: number = AUTO_BATCH_SIZE
-): T[] {
-  const size = Number.isFinite(limit) ? Math.max(0, Math.trunc(limit)) : AUTO_BATCH_SIZE
-  return metas.filter((meta) => !meta.kbFed).slice(0, size)
+/** How long to wait before looking again: until the dream is due, but at most an hour. */
+export function dreamCheckDelayMs(dueAt: number, now: number): number {
+  return Math.min(DREAM_CHECK_INTERVAL_MS, Math.max(0, dueAt - now))
 }
 
-/** Startup pacing: honour the steady-state interval, never launch sooner than the floor. */
-export function startupDelayMs(lastRunAt: string | null, now: number): number {
-  const last = lastRunAt ? Date.parse(lastRunAt) : NaN
-  const elapsed = Number.isFinite(last) ? now - last : AUTO_MIN_INTERVAL_MS
-  const remaining = Math.min(AUTO_MIN_INTERVAL_MS, AUTO_MIN_INTERVAL_MS - elapsed)
-  return Math.max(AUTO_STARTUP_DELAY_MS, remaining)
+/**
+ * Packs conversations into curator passes in their order: a pass takes up to `size` of them and
+ * `budget` characters of material, and a conversation larger than the budget gets a pass alone.
+ */
+export function packDreamBatches<T extends { chars: number }>(
+  items: T[],
+  budget: number = DREAM_BATCH_CHARS,
+  size: number = DREAM_BATCH_SIZE
+): T[][] {
+  const batches: T[][] = []
+  let current: T[] = []
+  let chars = 0
+  for (const item of items) {
+    if (current.length > 0 && (current.length >= size || chars + item.chars > budget)) {
+      batches.push(current)
+      current = []
+      chars = 0
+    }
+    current.push(item)
+    chars += item.chars
+  }
+  if (current.length > 0) batches.push(current)
+  return batches
 }

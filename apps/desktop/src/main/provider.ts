@@ -8,7 +8,10 @@ import type { ImageInput } from '@delta/core/messages'
 import { withInstructions } from './streaming'
 import { buildMcpToolNamesNote, TOOL_IMAGES_NOTE } from '@delta/core/prompts'
 import { claudeCodeToolName, streamClaudeCode } from './services/claude-code'
+import { cachedTokensOf, logRequest } from './request-log'
+import type { RequestKind } from './request-log'
 export type { ProviderMessage }
+export type { RequestKind }
 export { RoleUnassignedError }
 
 const FETCH_TIMEOUT_MS = 40_000
@@ -113,6 +116,13 @@ interface ResponseWatch {
   onResponse?: () => void
 }
 
+/** What the request log records of a request besides each step's usage (T91). */
+interface RequestLabel {
+  kind: RequestKind
+  provider: string
+  model: string
+}
+
 function watchedFetch(watch: ResponseWatch): typeof fetch {
   return async (input, init) => {
     const response = await fetch(input, init)
@@ -206,6 +216,7 @@ function translateError(error: unknown): Error {
 async function* streamModel(
   model: LanguageModel,
   messages: ProviderMessage[],
+  label: RequestLabel,
   externalSignal?: AbortSignal,
   agent?: AgentTools,
   watch?: ResponseWatch
@@ -263,6 +274,7 @@ async function* streamModel(
     // Text from separate tool steps must not run together in one answer.
     let hasText = false
     let stepEnded = false
+    let step = 0
     for await (const part of result.fullStream) {
       if (part.type !== 'start') armTimeout(FETCH_TIMEOUT_MS)
       if (part.type === 'text-delta') {
@@ -272,6 +284,14 @@ async function* streamModel(
         yield part.text
       } else if (part.type === 'finish-step') {
         stepEnded = true
+        logRequest({
+          at: new Date().toISOString(),
+          ...label,
+          step: step++,
+          input: part.usage.inputTokens,
+          cached: cachedTokensOf(part.usage),
+          output: part.usage.outputTokens
+        })
       } else if (part.type === 'error') {
         if (!JSONParseError.isInstance(part.error) && !TypeValidationError.isInstance(part.error)) {
           throw part.error
@@ -299,6 +319,7 @@ async function* streamModel(
 async function* streamModelWithTools(
   model: LanguageModel,
   messages: ProviderMessage[],
+  label: RequestLabel,
   agent: AgentTools,
   signal?: AbortSignal,
   watch?: ResponseWatch
@@ -306,14 +327,14 @@ async function* streamModelWithTools(
   let emitted = false
   try {
     const instructed = withInstructions(messages, agent.instructions)
-    for await (const chunk of streamModel(model, instructed, signal, agent, watch)) {
+    for await (const chunk of streamModel(model, instructed, label, signal, agent, watch)) {
       emitted = true
       yield chunk
     }
   } catch (error) {
     if (emitted || agent.toolsRequired || !(error instanceof RequestRejectedError)) throw error
     console.warn('Retrying without tools after the endpoint rejected the request:', error.message)
-    yield* streamModel(model, messages, signal, undefined, watch)
+    yield* streamModel(model, messages, label, signal, undefined, watch)
   }
 }
 
@@ -323,7 +344,8 @@ export async function* callProviderStream(
   messages: ProviderMessage[],
   roleId: RoleId,
   signal?: AbortSignal,
-  agent?: AgentTools
+  agent?: AgentTools,
+  kind: RequestKind = 'other'
 ): AsyncGenerator<string> {
   const resolved = resolveRole(roleId)
   if (!resolved) {
@@ -339,6 +361,14 @@ export async function* callProviderStream(
         )
       : messages
     const tools = agent && { tools: agent.tools, maxSteps: agent.maxSteps }
+    // The CLI reports no usage per step here: the log counts the request only.
+    logRequest({
+      at: new Date().toISOString(),
+      kind,
+      provider: connection.providerType,
+      model,
+      step: 0
+    })
     yield* streamClaudeCode(connection.command, model, instructed, signal, tools || undefined)
     return
   }
@@ -357,13 +387,16 @@ export async function* callProviderStream(
     name: route.name,
     baseURL: baseUrlFor(connection, route),
     apiKey: connection.apiKey || undefined,
-    fetch: watchedFetch(watch)
+    fetch: watchedFetch(watch),
+    // Streams report token usage only when asked; the request log needs it (T91).
+    includeUsage: true
   })
+  const label: RequestLabel = { kind, provider: connection.providerType, model }
 
   if (agent) {
-    yield* streamModelWithTools(provider(model), messages, agent, signal, watch)
+    yield* streamModelWithTools(provider(model), messages, label, agent, signal, watch)
   } else {
-    yield* streamModel(provider(model), messages, signal, undefined, watch)
+    yield* streamModel(provider(model), messages, label, signal, undefined, watch)
   }
 }
 
@@ -373,10 +406,11 @@ export async function callProvider(
   messages: ProviderMessage[],
   roleId: RoleId,
   signal?: AbortSignal,
-  agent?: AgentTools
+  agent?: AgentTools,
+  kind: RequestKind = 'other'
 ): Promise<string> {
   let response = ''
-  for await (const chunk of callProviderStream(messages, roleId, signal, agent)) {
+  for await (const chunk of callProviderStream(messages, roleId, signal, agent, kind)) {
     response += chunk
   }
   return response || '(No response received)'

@@ -120,14 +120,14 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-card`                               | Main → Renderer | A card the model added through a canvas tool during a canvas `chat-send` (`{requestId, card}`)     |
 | `chat-activity`                           | Main → Renderer | A tool call began during a `chat-send`/`chat-expand` (`{requestId, label}`); shown until text      |
 | `conversation-generate-title`             | Renderer → Main | A model-written title from the first message (`string` or `null`, never throws)                    |
-| `chat-guidance`                           | Renderer → Main | Guidance pass on the answer ending `messages`: `{ title?, proposals }` (none when off or failed)   |
+| `chat-guidance`                           | Renderer → Main | Pass after the answer ending `messages`: `{ title?, proposals }`; may start the notes pass (T91)   |
 | `chat-answer-title`                       | Renderer → Main | A ~10-word title of one answer on its own (#156, #157); `''` on failure                            |
 | `chat-transform`                          | Renderer → Main | Transform (T90): a passage of the answer ending `messages` rewritten (`{ok,text}`, `''` = removed) |
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }` (path from the preload's `webUtils.getPathForFile`, no copy; T77) |
 | `materials-render` / `-render-ready` / `-render-result` | Main ↔ render window | A PDF or image to draw, the hidden window's ready handshake, and its pages (JPEG + text) |
-| `kb-analyze` / `kb-reanalyze` | Renderer → Main | Manual curator passes over unfed conversations / the last N |
+| `kb-analyze` / `kb-reanalyze` | Renderer → Main | Manual curator passes: the dream now over unfed conversations / the last N read whole |
 | `kb-get-status` / `kb-status` | Renderer ↔ Main | Automatic learning status: invoke a snapshot; main pushes every change |
 | `memory-list` / `-read` / `-write` / `-remove` / `-open-folder` | Renderer → Main | The Knowledge view's browser over the document base (`{ok, …}` or `{ok:false,error}`) |
 | `memory-updated` | Main → Renderer | The document base changed (any writer); every window shows a transient indicator |
@@ -199,7 +199,9 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Transform           | `transform.ts`                | `generateTransform`: the assistant's model, without tools and with the auto-loaded notes, rewrites a passage by the user's instruction; `{ ok: false, error }` on any failure                                                                                      |
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                                                   |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                                              |
-| Memory tools        | `memory/tools.ts`             | `memory_*` AI SDK tools + `memoryAgentFor(role)` (assistant vs curator prompt, catalog gate, fail-open) + `memory-updated` broadcast                                                                                                                               |
+| Memory tools        | `memory/tools.ts`             | `memory_*` AI SDK tools + `memoryAgentFor(mode)` (`answer` reads only, `notes`, `curator`; catalog gate, fail-open) + `memory-updated` broadcast                                                                                                                   |
+| Notes pass          | `memory/notes.ts`             | `takeNotes(request, reply)`: after the pass that marked an answer said it is worth a note, the memory tools write quick notes in the background, one pass at a time (T91)                                                                                          |
+| Request log         | `request-log.ts`              | `logRequest`: one JSON line per model call (kind, provider, model, step, input/cached/output tokens) in `{userData}/logs/requests.jsonl` (T91)                                                                                                                     |
 | Memory browser IPC  | `memory/handlers.ts`          | `memory-*` handlers for the Knowledge view: list, read, write, remove and open the folder, through the store's path rules                                                                                                                                          |
 | Window state        | `window-state.ts`             | `loadWindowState` / `trackWindowState`: the main window's size, position and maximized flag in `config/window-state.json`; `fitWindowState` distrusts it                                                                                                           |
 | Materials store     | `materials/store.ts`          | Read-only ops confined to the dropped files and folders, each a top-level entry (`listMaterials`, `findMaterials`, `readMaterial` paged by line, `countMaterial`, `grepMaterials` with a scan budget, `readViewableMaterial`); hidden entries and symlinks are out |
@@ -226,9 +228,9 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Config schema       | `models/config-schema.ts`     | Zod schema, v1→v3 migrations, repair of dangling roles/unknown providers                                                                                                                                                                                           |
 | Model catalog       | `services/model-catalog.ts`   | models.dev fetch + 24h disk cache (`{userData}/cache/models-dev.json`) + `load-model-catalog` IPC                                                                                                                                                                  |
 | KB handlers         | `kb/handlers.ts`              | `kb-*` handlers: status and manual curator passes                                                                                                                                                                                                                  |
-| KB scheduler        | `kb/maintenance.ts`           | Automatic learning: debounce, batching, backoff, single-flight queue, `kb-status` push                                                                                                                                                                             |
-| KB run pipeline     | `kb/run.ts`                   | `runKbAnalysis(metas, { markFed, signal })` — curates conversations into the document base                                                                                                                                                                         |
-| KB pacing policy    | `kb/schedule.ts`              | Pure timing/batch decisions (debounce, backlog, retry backoff, startup delay)                                                                                                                                                                                      |
+| KB scheduler        | `kb/maintenance.ts`           | The dream: about daily, quiet-wait, backlog, backoff, single-flight queue, `kb-status` push                                                                                                                                                                        |
+| KB run pipeline     | `kb/run.ts`                   | `runKbAnalysis(metas, { markFed, signal, maxPasses })` — curates what is new, several per pass                                                                                                                                                                     |
+| KB pacing policy    | `kb/schedule.ts`              | Pure timing/batch decisions (`nextDreamAt`, check delay, `packDreamBatches`, retry backoff)                                                                                                                                                                        |
 | KB store            | `kb/store.ts`                 | `state.json` I/O (atomic): pacing and last error                                                                                                                                                                                                                   |
 | Lookup orchestrator | `lookup/lookup.ts`            | Hotkey entry point (capture + OCR + create popup)                                                                                                                                                                                                                  |
 | Lookup popup window | `lookup/window.ts`            | BrowserWindow + grow animation + `lookup-ocr-image` handler (registered once); owns `lookupSessions`                                                                                                                                                               |
@@ -474,17 +476,25 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   rm). These are not a real shell and must not become one: the model can receive untrusted screen
   text, so `memory/store.ts` implements each command in JS, confines every path to the root, refuses
   `..`, absolute paths and symlinks, and only touches `.md` files.
-  - **Writers, in two stages.** In session, chat and lookup take notes proactively
-    (`MEMORY_ASSISTANT_WRITE_RULES`): quick, dated lines in the file that covers the subject, or in the
-    root `inbox.md` (`MEMORY_INBOX_FILE`) when none fits, never reorganizing. Once the conversation goes
-    quiet, the curator reviews it ("dreaming"): `runKbAnalysis` runs one tool pass per conversation
-    through the `kb-maintenance` role, whose `KB_MEMORY_SYSTEM_PROMPT` checks the in-session notes
-    against the conversation and empties the inbox, captures what they missed (deliberately aggressive),
-    writes abstractions at a higher level of detail, and links related notes both ways. A failed pass
-    leaves the conversation unfed. Both stages hold the same tools. Expand holds them too, as a follow-up does;
-    `withAutoLoadedMemories` gives it the auto-loaded files as text only when the model has no tools.
-    The curator also learns from expansions, via the selected passage and typed question in
-    `buildSingleMaterial`.
+  - **The answer only reads; two stages write (T91: about two requests per answer).** Chat, canvas,
+    look-up and expand answers get `memoryAgentFor('answer')`: `memory_ls`/`cat`/`grep` and the read
+    rules, never a write tool, so the user never waits on a note and no note step resends the
+    conversation. Stage one is the notes pass: the pass after an answer (`generateGuidance`) also
+    replies `"notes": true` when the exchange shows something that should change future answers, or
+    the user asked to remember, correct or forget something; only then `takeNotes` (`memory/notes.ts`)
+    runs in the background, after the marks and title have gone to the window: the guidance request
+    unchanged, its reply, then `buildNotesInstruction` with the memory rules (`MEMORY_NOTES_WRITE_RULES`)
+    in that last user message, so the prefix stays cacheable, with the full tools (`memoryAgentFor('notes')`,
+    6 steps). Notes are quick, dated lines in the file that covers the subject, or in the root
+    `inbox.md` (`MEMORY_INBOX_FILE`), never reorganizing, and never part of the conversation. With
+    guidance marks off the pass still runs for the title and the flag, unless the model holds no tools
+    either; the look-up popup has no pass, so its conversations reach memory through the dream.
+    Stage two is the dream (below): `runKbAnalysis` through the `kb-maintenance` role, whose
+    `KB_MEMORY_SYSTEM_PROMPT` checks the notes against the conversations and empties the inbox,
+    captures what they missed (deliberately aggressive), writes abstractions at a higher level of
+    detail, and links related notes both ways. `withAutoLoadedMemories` gives an expansion the
+    auto-loaded files as text only when the model has no tools. The curator also learns from
+    expansions, via the selected passage and typed question in `buildConversationMaterial`.
   - **Inferences, as the global memory makes them.** The curator infers from what recurs across the
     whole base (dated occurrences with a count; one case stays an observation) and keeps the dated
     originals under their inference in a `## Log`, marked superseded rather than deleted. Learning
@@ -497,17 +507,18 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     to the agent (`AUTO_LOADED_MEMORY_PREFIX`), and still recommend subdirectory indexes and collection files.
   - **Transport.** Tools and instructions reach `callProviderStream` as one `AgentTools` value on the
     same OpenAI-compatible route for every provider, so they are not provider tools. The loop stops
-    at `maxSteps` (10, curator 25), and the last step must answer in text. A model the catalog marks
+    at `maxSteps` (answer 10, notes 6, curator 25), and the last step must answer in text. A model the catalog marks
     as tool-less gets no tools; for an unknown model, a 400/404/422 before any output retries once
-    without tools or their instructions. The curator sets `toolsRequired` instead: either case fails
-    the pass and surfaces in `kb-status`, so a conversation is never marked fed with nothing written.
+    without tools or their instructions. The notes pass and the curator set `toolsRequired` instead:
+    either case fails the pass (a curator failure surfaces in `kb-status`), so a conversation is never
+    marked fed with nothing written.
   - **The user can read and correct it.** The Knowledge view's `MemoryBrowser` lists every file
     (`memoryFiles`, marking the auto-loaded ones "always read"), renders the open one and can edit or
     delete it. `memory/handlers.ts` goes through the same store functions as the tools, so a renderer
     payload meets the same path rules, and a write or delete broadcasts `memory-updated`. The browser
     follows that event; an open editor keeps its text and warns when the file changed under it. A file
     over the per-file limit reads cut, so it cannot be edited there (Open folder instead).
-  - **A review says what it changed.** The curator's one-line reply per conversation is kept:
+  - **A review says what it changed.** The curator's one-line reply per pass is kept, titled with its conversations:
     `KbRunResult.changes` → `kb/state.json` `lastChanges` (`normalizeKbChanges`: one line each, cut, at
     most `KB_CHANGES_LIMIT`) → `KbMaintenanceStatus.lastChanges`, shown under the status bar. A pass
     that learned nothing keeps the previous list.
@@ -739,7 +750,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   Exploration" (vault) asks for guidance that comes out of the answer rather than "next steps" after
   it. After a chat answer, an expansion answer or a canvas card's answer finishes whole (not in the
   look-up popup, not in the extension, whose host has no `guidance`), the renderer sends
-  `chat-guidance` with the request as a follow-up would send it, ending with the answer.
+  `chat-guidance` with the request as a follow-up would send it, ending with the answer (the same
+  pass decides whether notes are taken, T91; see the document base below).
   `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
   the auto-loaded notes (so it leaves out what the user knows or silenced) for at most
   `guidanceMarkLimit(answer)` passages (one per `GUIDANCE_WORDS_PER_MARK` = 75 words, at least one; T64), each a _gray area_ (more information on the topic: from the original
@@ -769,7 +781,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   there, clear of other cards (right and medium by default); the size is only where the card starts,
   as it grows to fit its answer. Silence marks it `silenced`; both
   save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
-  answered" for the curator. Settings → General → Guidance marks turns the pass off.
+  answered" for the curator. Settings → General → Guidance marks turns the marks off; the pass
+  then asks only for the title and the notes flag.
   The same pass gives the answer a title of at most ten words (T83, _Convenient Interaction of
   Canvas_; `GUIDANCE_TITLE_WORDS`): the reply is `{"title", "marks"}` (`parseGuidanceReply` still
   reads a bare array of marks), and the title is kept as `Turn.title` / `ExpansionNode.title`
@@ -933,14 +946,30 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   idle → `Exporting…` → `Saved` (2s) or an inline error; the `'Canceled.'` error is a no-op.
   Copy puts the same markdown on the clipboard through `conversation-copy` (main writes it, as the
   record is read from disk there).
-- **KB maintenance is automatic.** `kb/maintenance.ts` subscribes to `onConversationSaved`
-  (`conversations.ts`) and `onAppConfigChanged` (`config.ts`). A save starts a 3-minute-debounced
-  pass (so the review follows a session rather than each answer; a config change waits 20s) that curates at most 4 newest unfed conversations into the document base through the
-  `kb-maintenance` role; a backlog continues every 45s, failures back off 2m → 30m, and
-  `kb/state.json` persists pacing/error state. All runs (manual or automatic) share one queue,
-  so writes never interleave. Nothing runs without a `kb-maintenance` model, and
-  `settings.json → kbAutoMaintain` (default true, Settings → General) stops it. Status is pushed
-  as `kb-status`; the Knowledge view renders it.
+- **KB maintenance is the dream, about once a day (T91), independent of sessions.** There is no
+  per-conversation curator any more. `kb/maintenance.ts` looks at launch (after 60s) and every hour
+  while the app is open: a dream is due `DREAM_INTERVAL_MS` (20h) after the last one finished
+  (`kb/state.json` `lastDreamAt`; never dreamed means due now), and waits until no conversation was
+  saved for `DREAM_QUIET_MS` (10 min), so it never runs mid-session (`nextDreamAt`). A config change
+  looks again after 20s. A run reads every unfed conversation, newest first, but only what is new
+  since the last dream: `buildConversationMaterial` keys each exchange, expanded term, highlight,
+  answered mark and transform by content, `kb/reviewed.json` keeps the keys a dream read per
+  conversation, and items read before are left out (a thread's earlier exchanges are counted). A
+  conversation with nothing new is marked fed without a call. `packDreamBatches` puts several
+  conversations in one curator pass (60k characters, 8 at most), at most `DREAM_MAX_PASSES` (6) a
+  run; a longer queue continues every 45s, and the dream is finished, `lastDreamAt` set, once it is
+  empty. Failures back off 2m → 30m as the same dream. `kbFed` and `markConversationKbFed` keep
+  their meaning. All runs (manual or automatic) share one queue, so writes never interleave.
+  Nothing runs without a `kb-maintenance` model, and `settings.json → kbAutoMaintain` (default true,
+  Settings → General) stops it. Status is pushed as `kb-status` (`nextDreamAt` while conversations
+  wait); the Knowledge view renders it. Manual Analyze runs the dream now; Re-analyze reads the last
+  N whole and marks nothing.
+- **Every model call is logged (T91).** `callProviderStream` takes a `RequestKind` (answer, expand,
+  guidance, notes, title, conversation-title, transform, dream) and `logRequest` appends one line per
+  step to `{userData}/logs/requests.jsonl` (rolled over at 2 MB to `requests.1.jsonl`) with the input,
+  cached and output tokens: streams ask for usage (`includeUsage`, `stream_options`), and DeepSeek's
+  `prompt_cache_hit_tokens` is read from the raw usage. Claude Code logs the request without tokens.
+  The target is about two requests per answer (the answer, the pass after it) plus a few note steps.
 - **Markdown is rendered, never flattened for display.** `Markdown.tsx` runs
   `remark-parse` + `remark-gfm` → `mdast-util-to-hast` → `hast-util-to-jsx-runtime`. Every
   mdast text node becomes `<span data-src={absoluteOffset}>text</span>`: that span _is_ the

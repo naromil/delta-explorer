@@ -96,8 +96,9 @@ function toolNames(body: RequestBody): string[] {
   return (body.tools ?? []).map((entry) => entry.function.name)
 }
 
+/** The writers by the role whose model they use: the notes pass (chat) and the dream (T91). */
 function agentFor(role: RoleId): NonNullable<ReturnType<typeof memoryAgentFor>> {
-  const agent = memoryAgentFor(role)
+  const agent = memoryAgentFor(role === 'kb-maintenance' ? 'curator' : 'notes')
   if (!agent) throw new Error('expected memory tools')
   return agent
 }
@@ -119,12 +120,23 @@ afterEach(() => {
 })
 
 describe('memoryAgentFor', () => {
-  it('gives chat the full tool set and describes the current layout', async () => {
+  it('gives the notes pass the full tool set and describes the current layout', async () => {
     const agent = agentFor('chat')
     const bodies = stubFetch([() => textReply('ok')])
     await callProvider(MESSAGES, 'chat', undefined, agent)
     expect(toolNames(bodies[0])).toEqual(expect.arrayContaining(WRITE_TOOLS))
     expect(JSON.stringify(bodies[0].messages[0])).toContain('(empty)')
+  })
+
+  it('lets the answer only read, with no rules for taking notes (T91)', async () => {
+    const agent = memoryAgentFor('answer')
+    expect(agent).toBeDefined()
+    expect(Object.keys(agent!.tools).sort()).toEqual(['memory_cat', 'memory_grep', 'memory_ls'])
+    expect(agent!.toolsRequired).toBe(false)
+    expect(agent!.instructions).toMatch(/help this user improve/)
+    expect(agent!.instructions).toMatch(/notes about the user are taken separately/)
+    expect(agent!.instructions).not.toContain(MEMORY_INBOX_FILE)
+    expect(agent!.instructions).not.toMatch(/memory_edit|memory_write/)
   })
 
   it('adds the auto-loaded memories to an expand prompt, and nothing else', () => {
@@ -152,7 +164,6 @@ describe('memoryAgentFor', () => {
       expect(Object.keys(agentFor(role).tools)).toEqual(expect.arrayContaining(WRITE_TOOLS))
     }
     expect(agentFor('chat').instructions).toMatch(/background curator/)
-    expect(agentFor('chat').instructions).toMatch(/background curator/)
     expect(agentFor('kb-maintenance').instructions).not.toMatch(/background curator/)
     expect(agentFor('kb-maintenance').maxSteps).toBeGreaterThan(agentFor('chat').maxSteps)
   })
@@ -165,13 +176,13 @@ describe('memoryAgentFor', () => {
     expect(KB_MEMORY_SYSTEM_PROMPT).toContain('index-learning.md')
   })
 
-  it('has the assistant take notes in session and the curator review them later', () => {
-    for (const role of ['chat'] as const) {
-      const instructions = agentFor(role).instructions
-      expect(instructions).toMatch(/without being asked/)
-      expect(instructions).toContain(MEMORY_INBOX_FILE)
-    }
-    expect(agentFor('kb-maintenance').instructions).not.toMatch(/without being asked/)
+  it('has the notes pass take notes and the dream review them later', () => {
+    const instructions = agentFor('chat').instructions
+    expect(instructions).toMatch(/Take notes on the exchange/)
+    expect(instructions).toContain(MEMORY_INBOX_FILE)
+    expect(instructions).not.toMatch(/before answering/)
+    expect(agentFor('kb-maintenance').instructions).not.toMatch(/Take notes on the exchange/)
+    expect(KB_MEMORY_SYSTEM_PROMPT).toMatch(/once a day/)
     expect(KB_MEMORY_SYSTEM_PROMPT).toContain(MEMORY_INBOX_FILE)
     expect(KB_MEMORY_SYSTEM_PROMPT).toMatch(/Review\..*Capture\..*Abstract\..*Connect\./)
   })
@@ -196,16 +207,17 @@ describe('memoryAgentFor', () => {
 
   it('withholds tools from a model the catalog says cannot call them', () => {
     getCachedModel.mockReturnValue({ toolCall: false })
-    expect(memoryAgentFor('chat')).toBeUndefined()
+    expect(memoryAgentFor('answer')).toBeUndefined()
+    expect(memoryAgentFor('notes')).toBeUndefined()
     getCachedModel.mockReturnValue({ toolCall: true })
-    expect(memoryAgentFor('chat')).toBeDefined()
+    expect(memoryAgentFor('answer')).toBeDefined()
   })
 
   it('never throws when the catalog or config does', () => {
     resolveRole.mockImplementation(() => {
       throw new Error('boom')
     })
-    expect(memoryAgentFor('chat')).toBeUndefined()
+    expect(memoryAgentFor('answer')).toBeUndefined()
   })
 })
 
@@ -358,7 +370,7 @@ describe('agent loop', () => {
   })
 
   it('forces a text answer on the last step so a looping model still replies', async () => {
-    const agent = agentFor('chat')
+    const agent = memoryAgentFor('answer')!
     let calls = 0
     const bodies = stubFetch([
       () => {
@@ -385,7 +397,7 @@ describe('tool rejection', () => {
   })
 
   it('retries a rejected request once without tools or their instructions', async () => {
-    const agent = agentFor('chat')
+    const agent = memoryAgentFor('answer')!
     const bodies = stubFetch([
       () => new Response('model does not support tools', { status: 400 }),
       () => textReply('plain answer')
@@ -397,7 +409,7 @@ describe('tool rejection', () => {
   })
 
   it('reports the error when the plain retry also fails, without looping', async () => {
-    const agent = agentFor('chat')
+    const agent = memoryAgentFor('answer')!
     const bodies = stubFetch([() => new Response('bad request', { status: 400 })])
     await expect(callProvider(MESSAGES, 'chat', undefined, agent)).rejects.toThrow(
       'API error 400: bad request'

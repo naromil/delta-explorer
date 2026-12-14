@@ -1,19 +1,26 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ConversationRecord } from '@delta/core/conversation'
 
-const { callProvider, loadConversation, markConversationKbFed, memoryAgentFor, settings } =
+const { callProvider, loadConversation, markConversationKbFed, memoryAgentFor, settings, kb } =
   vi.hoisted(() => ({
     settings: { beliefNotes: false },
     memoryAgentFor: vi.fn(),
     callProvider: vi.fn(),
     loadConversation: vi.fn(),
-    markConversationKbFed: vi.fn()
+    markConversationKbFed: vi.fn(),
+    kb: { reviewed: {} as Record<string, string[]> }
   }))
 
 vi.mock('../../src/main/provider', () => ({ callProvider }))
 vi.mock('../../src/main/memory/tools', () => ({ memoryAgentFor }))
 vi.mock('../../src/main/conversations', () => ({ loadConversation, markConversationKbFed }))
 vi.mock('../../src/main/config', () => ({ loadAppSettings: () => settings }))
+vi.mock('../../src/main/kb/store', () => ({
+  loadReviewedKeys: () => structuredClone(kb.reviewed),
+  saveReviewedKeys: (keys: Record<string, string[]>) => {
+    kb.reviewed = structuredClone(keys)
+  }
+}))
 
 import { CURATOR_UNAVAILABLE_ERROR, runKbAnalysis } from '../../src/main/kb/run'
 
@@ -48,26 +55,28 @@ describe('runKbAnalysis', () => {
     memoryAgentFor.mockReset().mockReturnValue(agent)
     loadConversation.mockReset()
     markConversationKbFed.mockReset()
+    kb.reviewed = {}
   })
 
-  it('curates each conversation with the memory tools and marks it fed', async () => {
+  it('curates conversations together in one pass with the memory tools and marks them fed', async () => {
     loadConversation.mockImplementation(async (id: string) => record(id))
 
     const result = await runKbAnalysis([{ id: 'chat_a' }, { id: 'chat_b' }], { markFed: true })
 
     expect(result).toEqual({
       conversationsAnalyzed: 2,
-      changes: [
-        { title: 'Conversation chat_a', summary: 'wrote profile.md' },
-        { title: 'Conversation chat_b', summary: 'wrote profile.md' }
-      ]
+      changes: [{ title: 'Conversation chat_a, Conversation chat_b', summary: 'wrote profile.md' }]
     })
-    expect(memoryAgentFor).toHaveBeenCalledWith('kb-maintenance')
-    expect(callProvider).toHaveBeenCalledTimes(2)
-    const [messages, role, , usedAgent] = callProvider.mock.calls[0]
+    expect(memoryAgentFor).toHaveBeenCalledWith('curator')
+    expect(callProvider).toHaveBeenCalledTimes(1)
+    const [messages, role, , usedAgent, kind] = callProvider.mock.calls[0]
     expect(role).toBe('kb-maintenance')
     expect(usedAgent).toBe(agent)
+    expect(kind).toBe('dream')
     expect(messages[0].content).toMatch(/reflective review/)
+    expect(messages[1].content).toContain('Title: Conversation chat_a')
+    expect(messages[1].content).toContain('=====')
+    expect(messages[1].content).toContain('Title: Conversation chat_b')
     expect(JSON.stringify(messages)).toContain('What is a finite state machine?')
     expect(markConversationKbFed.mock.calls).toEqual([
       ['chat_a', '2026-01-02T00:00:00.000Z'],
@@ -158,9 +167,56 @@ describe('runKbAnalysis', () => {
     expect(markConversationKbFed).not.toHaveBeenCalled()
   })
 
-  it('stops between conversations when the pass is aborted, keeping earlier progress', async () => {
-    const controller = new AbortController()
+  it('reads only what is new since the last dream, and skips a conversation with nothing new', async () => {
     loadConversation.mockImplementation(async (id: string) => record(id))
+    await runKbAnalysis([{ id: 'chat_a' }], { markFed: true })
+    expect(kb.reviewed.chat_a?.length).toBeGreaterThan(0)
+
+    callProvider.mockClear()
+    markConversationKbFed.mockClear()
+    await runKbAnalysis([{ id: 'chat_a' }], { markFed: true })
+    expect(callProvider).not.toHaveBeenCalled()
+    expect(markConversationKbFed).toHaveBeenCalledWith('chat_a', '2026-01-02T00:00:00.000Z')
+
+    const grown = record('chat_a')
+    grown.state.turns.push(
+      { id: 3, role: 'user', content: 'And a pushdown automaton?', expansions: [] },
+      { id: 4, role: 'assistant', content: 'A state machine with a stack.', expansions: [] }
+    )
+    loadConversation.mockResolvedValueOnce(grown)
+    await runKbAnalysis([{ id: 'chat_a' }], { markFed: true })
+    const material = callProvider.mock.calls[0][0][1].content as string
+    expect(material).toContain('And a pushdown automaton?')
+    expect(material).not.toContain('What is a finite state machine?')
+    expect(material).toContain('(1 earlier exchange reviewed before)')
+  })
+
+  it('stops after the passes it may make, leaving the rest unfed', async () => {
+    const long = 'x'.repeat(40_000)
+    loadConversation.mockImplementation(async (id: string) =>
+      record(id, {
+        state: { turns: [{ id: 1, role: 'user', content: long, expansions: [] }] }
+      })
+    )
+
+    const result = await runKbAnalysis([{ id: 'a' }, { id: 'b' }, { id: 'c' }], {
+      markFed: true,
+      maxPasses: 2
+    })
+
+    expect(callProvider).toHaveBeenCalledTimes(2)
+    expect(result.conversationsAnalyzed).toBe(2)
+    expect(markConversationKbFed.mock.calls.map(([id]) => id)).toEqual(['a', 'b'])
+  })
+
+  it('stops between passes when the run is aborted, keeping earlier progress', async () => {
+    const controller = new AbortController()
+    const long = 'x'.repeat(40_000)
+    loadConversation.mockImplementation(async (id: string) =>
+      record(id, {
+        state: { turns: [{ id: 1, role: 'user', content: long, expansions: [] }] }
+      })
+    )
     callProvider.mockImplementation(async () => {
       controller.abort()
       return 'wrote profile.md'

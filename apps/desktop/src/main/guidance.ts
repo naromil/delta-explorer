@@ -12,6 +12,7 @@ import { beliefsForGuidance } from './beliefs'
 import { loadAppSettings } from './config'
 import { applyContextBudget } from './context-budget'
 import { fitImagesToSupport, modelImageSupport } from './image-support'
+import { canTakeNotes, takeNotes } from './memory/notes'
 import { memoriesDir, readAutoLoadedMemories } from './memory/store'
 import { callProviderStream } from './provider'
 import { parseProviderMessages } from './streaming'
@@ -32,15 +33,19 @@ export function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
 const NONE: GuidanceResult = { proposals: [] }
 
 /**
- * The guidance pass after an answer: `raw` is the conversation ending with that answer, as a
- * follow-up would send it. The assistant's model, without tools, names a few passages worth
- * exploring and gives the answer a title (T83); the user's auto-loaded notes let it skip what they
- * know. Never throws: guidance is optional, so a failure, a timeout or the setting being off is
- * simply no marks and no title.
+ * The pass after an answer: `raw` is the conversation ending with that answer, as a follow-up
+ * would send it. The assistant's model, without tools, names a few passages worth exploring and
+ * gives the answer a title (T83); the user's auto-loaded notes let it skip what they know. It
+ * also says whether the exchange is worth a note (T91), and if so the notes pass follows in the
+ * background, after this has answered. With guidance marks off it still runs for the title and
+ * the notes, unless notes cannot be taken either. Never throws: a failure, a timeout or both
+ * being off is simply no marks and no title.
  */
 export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
   const settings = loadAppSettings()
-  if (!settings.guidanceMarks) return NONE
+  const marksOn = settings.guidanceMarks
+  const notesOn = canTakeNotes()
+  if (!marksOn && !notesOn) return NONE
   const messages = parseProviderMessages(raw)
   if (!messages || messages.at(-1)?.role !== 'assistant') return NONE
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
@@ -48,27 +53,40 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
   const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '')
   // Belief notes (#129): what this user said on the answer's subjects, so a Delta mark can
   // push against it. Switched off, or with none on these subjects, the request is as before.
-  const beliefs = settings.beliefNotes
-    ? await beliefsForGuidance(fitted)
-    : { text: '', offered: [] }
-  const request: ProviderMessage[] = [
-    ...fitted,
-    { role: 'user', content: buildGuidanceInstruction(limit, autoLoadedNotes(), beliefs.text) }
-  ]
+  const beliefs =
+    marksOn && settings.beliefNotes ? await beliefsForGuidance(fitted) : { text: '', offered: [] }
+  const request: ProviderMessage[] = applyContextBudget(
+    [
+      ...fitted,
+      {
+        role: 'user',
+        content: buildGuidanceInstruction(limit, autoLoadedNotes(), beliefs.text, {
+          marks: marksOn,
+          notes: notesOn
+        })
+      }
+    ],
+    GUIDANCE_ROLE
+  )
   try {
     let reply = ''
     const signal = AbortSignal.timeout(GUIDANCE_TIMEOUT_MS)
     for await (const chunk of callProviderStream(
-      applyContextBudget(request, GUIDANCE_ROLE),
+      request,
       GUIDANCE_ROLE,
-      signal
+      signal,
+      undefined,
+      'guidance'
     )) {
       reply += chunk
     }
-    const { title, proposals } = parseGuidanceReply(reply)
+    const { title, proposals, notes } = parseGuidanceReply(reply)
+    if (notesOn && notes) void takeNotes(request, reply)
     return {
       ...(title ? { title } : {}),
-      proposals: resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
+      proposals: marksOn
+        ? resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
+        : []
     }
   } catch (err) {
     console.warn('Could not mark guidance:', err)
@@ -95,7 +113,9 @@ export async function generateAnswerTitle(answer: unknown): Promise<string> {
     for await (const chunk of callProviderStream(
       applyContextBudget(request, GUIDANCE_ROLE),
       GUIDANCE_ROLE,
-      signal
+      signal,
+      undefined,
+      'title'
     )) {
       reply += chunk
     }

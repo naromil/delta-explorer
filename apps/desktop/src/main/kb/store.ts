@@ -30,6 +30,32 @@ export function saveKbState(state: KbPersistedState): void {
   writeFileAtomicSync(join(kbDir(), 'state.json'), JSON.stringify(normalizeKbState(state), null, 2))
 }
 
+/* ---- What the dream has read ---- */
+
+/** Conversation id → keys of the items a dream has read (T91, `buildConversationMaterial`). */
+export type ReviewedKeys = Record<string, string[]>
+
+export function loadReviewedKeys(): ReviewedKeys {
+  try {
+    const path = join(kbDir(), 'reviewed.json')
+    if (!existsSync(path)) return {}
+    const raw: unknown = JSON.parse(readFileSync(path, 'utf-8'))
+    if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) return {}
+    const keys: ReviewedKeys = {}
+    for (const [id, list] of Object.entries(raw)) {
+      if (Array.isArray(list)) keys[id] = list.filter((key) => typeof key === 'string')
+    }
+    return keys
+  } catch (err) {
+    console.warn('Failed to read what the dream has reviewed:', err)
+    return {}
+  }
+}
+
+export function saveReviewedKeys(keys: ReviewedKeys): void {
+  writeFileAtomicSync(join(kbDir(), 'reviewed.json'), JSON.stringify(keys))
+}
+
 /* ---- Legacy prompt ---- */
 
 /**

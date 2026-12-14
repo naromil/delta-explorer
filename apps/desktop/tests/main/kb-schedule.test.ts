@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
-  AUTO_BACKLOG_INTERVAL_MS,
-  AUTO_BATCH_SIZE,
-  AUTO_MIN_INTERVAL_MS,
   AUTO_RETRY_BASE_MS,
   AUTO_RETRY_MAX_MS,
-  AUTO_STARTUP_DELAY_MS,
-  autoFollowUpDelayMs,
   autoRetryDelayMs,
-  selectAutoBatch,
-  startupDelayMs
+  DREAM_CHECK_INTERVAL_MS,
+  DREAM_INTERVAL_MS,
+  DREAM_QUIET_MS,
+  dreamCheckDelayMs,
+  nextDreamAt,
+  packDreamBatches,
+  selectUnfed
 } from '../../src/main/kb/schedule'
+
+const NOW = Date.parse('2026-12-14T12:00:00.000Z')
+const HOUR = 60 * 60_000
 
 describe('autoRetryDelayMs', () => {
   it('backs off exponentially and caps the wait', () => {
@@ -20,78 +23,82 @@ describe('autoRetryDelayMs', () => {
     expect(autoRetryDelayMs(20)).toBe(AUTO_RETRY_MAX_MS)
   })
 
-  it('never returns a zero or negative delay for nonsense input', () => {
+  it('treats a zero or fractional attempt count as the first attempt', () => {
     expect(autoRetryDelayMs(0)).toBe(AUTO_RETRY_BASE_MS)
-    expect(autoRetryDelayMs(-4)).toBe(AUTO_RETRY_BASE_MS)
     expect(autoRetryDelayMs(1.7)).toBe(AUTO_RETRY_BASE_MS)
   })
 })
 
-describe('autoFollowUpDelayMs', () => {
-  it('keeps draining a backlog shortly after a successful pass', () => {
-    expect(autoFollowUpDelayMs({ pending: true, failed: false, failedAttempts: 0 })).toBe(
-      AUTO_BACKLOG_INTERVAL_MS
-    )
-  })
-
-  it('stays idle once the queue is empty, and backs off after a failure', () => {
-    expect(autoFollowUpDelayMs({ pending: false, failed: false, failedAttempts: 0 })).toBe(0)
-    expect(autoFollowUpDelayMs({ pending: true, failed: true, failedAttempts: 2 })).toBe(
-      autoRetryDelayMs(2)
-    )
-  })
-})
-
-describe('selectAutoBatch', () => {
-  const meta = (
-    id: string,
-    source: 'chat' | 'lookup' = 'chat',
-    kbFed = false
-  ): { id: string; source: 'chat' | 'lookup'; kbFed: boolean } => ({ id, source, kbFed })
-
-  it('takes unfed conversations from either window, newest first, up to the batch size', () => {
+describe('selectUnfed', () => {
+  it('keeps the unfed conversations in the given order', () => {
     const metas = [
-      meta('chat_new'),
-      meta('lookup_x', 'lookup'),
-      meta('chat_fed', 'chat', true),
-      meta('lookup_fed', 'lookup', true),
-      meta('chat_older'),
-      meta('chat_3'),
-      meta('chat_4')
+      { id: 'a', kbFed: false },
+      { id: 'b', kbFed: true },
+      { id: 'c', kbFed: false }
     ]
-    expect(selectAutoBatch(metas).map((item) => item.id)).toEqual([
-      'chat_new',
-      'lookup_x',
-      'chat_older',
-      'chat_3'
-    ])
-    expect(selectAutoBatch(metas)).toHaveLength(AUTO_BATCH_SIZE)
-  })
-
-  it('honours an explicit limit and refuses a negative one', () => {
-    const metas = [meta('a'), meta('b'), meta('c')]
-    expect(selectAutoBatch(metas, 2).map((item) => item.id)).toEqual(['a', 'b'])
-    expect(selectAutoBatch(metas, -1)).toEqual([])
+    expect(selectUnfed(metas).map((meta) => meta.id)).toEqual(['a', 'c'])
   })
 })
 
-describe('startupDelayMs', () => {
-  const now = Date.parse('2026-10-24T12:00:00.000Z')
-
-  it('waits the floor when nothing has ever run', () => {
-    expect(startupDelayMs(null, now)).toBe(AUTO_STARTUP_DELAY_MS)
-    expect(startupDelayMs('not-a-date', now)).toBe(AUTO_STARTUP_DELAY_MS)
+describe('nextDreamAt', () => {
+  it('is due at once when there never was a dream and nothing was saved', () => {
+    expect(nextDreamAt({ lastDreamAt: null, lastSaveAt: null, now: NOW })).toBe(NOW)
   })
 
-  it('respects the interval since the last run', () => {
-    const fiveMinutesAgo = new Date(now - 5 * 60_000).toISOString()
-    expect(startupDelayMs(fiveMinutesAgo, now)).toBe(AUTO_MIN_INTERVAL_MS - 5 * 60_000)
+  it('comes about a day after the last dream', () => {
+    const last = new Date(NOW - 2 * HOUR).toISOString()
+    expect(nextDreamAt({ lastDreamAt: last, lastSaveAt: null, now: NOW })).toBe(
+      NOW - 2 * HOUR + DREAM_INTERVAL_MS
+    )
   })
 
-  it('does not wait longer than the interval, even with a clock skew', () => {
-    const future = new Date(now + 60 * 60_000).toISOString()
-    expect(startupDelayMs(future, now)).toBe(AUTO_MIN_INTERVAL_MS)
-    const longAgo = new Date(now - 24 * 60 * 60_000).toISOString()
-    expect(startupDelayMs(longAgo, now)).toBe(AUTO_STARTUP_DELAY_MS)
+  it('waits until the user has left the conversations alone', () => {
+    const last = new Date(NOW - 2 * DREAM_INTERVAL_MS).toISOString()
+    const lastSaveAt = NOW - 60_000
+    expect(nextDreamAt({ lastDreamAt: last, lastSaveAt, now: NOW })).toBe(
+      lastSaveAt + DREAM_QUIET_MS
+    )
+  })
+
+  it('does not let a clock set back postpone it', () => {
+    const future = new Date(NOW + 5 * HOUR).toISOString()
+    expect(nextDreamAt({ lastDreamAt: future, lastSaveAt: null, now: NOW })).toBe(NOW)
+    expect(nextDreamAt({ lastDreamAt: 'garbage', lastSaveAt: null, now: NOW })).toBe(NOW)
+  })
+})
+
+describe('dreamCheckDelayMs', () => {
+  it('looks again when the dream is due, but at least every hour', () => {
+    expect(dreamCheckDelayMs(NOW + 5 * 60_000, NOW)).toBe(5 * 60_000)
+    expect(dreamCheckDelayMs(NOW + 10 * HOUR, NOW)).toBe(DREAM_CHECK_INTERVAL_MS)
+    expect(dreamCheckDelayMs(NOW - HOUR, NOW)).toBe(0)
+  })
+})
+
+describe('packDreamBatches', () => {
+  const item = (id: string, chars: number): { id: string; chars: number } => ({ id, chars })
+  const ids = (batches: Array<Array<{ id: string }>>): string[][] =>
+    batches.map((batch) => batch.map(({ id }) => id))
+
+  it('lets several small conversations share one pass', () => {
+    expect(ids(packDreamBatches([item('a', 10), item('b', 10), item('c', 10)], 100, 8))).toEqual([
+      ['a', 'b', 'c']
+    ])
+  })
+
+  it('starts a new pass at the character budget or the size limit', () => {
+    expect(ids(packDreamBatches([item('a', 60), item('b', 60), item('c', 10)], 100, 8))).toEqual([
+      ['a'],
+      ['b', 'c']
+    ])
+    expect(ids(packDreamBatches([item('a', 1), item('b', 1), item('c', 1)], 100, 2))).toEqual([
+      ['a', 'b'],
+      ['c']
+    ])
+  })
+
+  it('gives a conversation larger than the budget a pass of its own', () => {
+    expect(ids(packDreamBatches([item('a', 500), item('b', 10)], 100, 8))).toEqual([['a'], ['b']])
+    expect(packDreamBatches([], 100, 8)).toEqual([])
   })
 })

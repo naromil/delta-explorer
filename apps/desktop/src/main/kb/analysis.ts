@@ -1,3 +1,4 @@
+import { createHash } from 'crypto'
 import { buildKbMemorySystemPrompt } from '@delta/core/prompts'
 import { normalizeCanvasLayout } from '@delta/core/canvas'
 import type { CanvasRecord, ConversationRecord, Turn } from '@delta/core/conversation'
@@ -9,6 +10,18 @@ import { transformNotesIn } from '@delta/core/transform'
 import type { ProviderMessage } from '../provider'
 
 const ANSWER_LIMIT = 300
+
+/**
+ * What the dream has read of a conversation (T91): one key per exchange, expanded term,
+ * highlight, answered mark and transform, from its content, so an item the user changed counts
+ * as new again and the stored keys never depend on ids or order.
+ */
+function keyOf(...parts: Array<string | undefined>): string {
+  return createHash('sha1')
+    .update(parts.map((part) => part ?? '').join('\u0000'))
+    .digest('hex')
+    .slice(0, 16)
+}
 
 /** One question and its answer. `parentId` is the exchange whose history it continues. */
 interface Exchange {
@@ -176,6 +189,10 @@ function splitIntoThreads(exchanges: Exchange[]): Thread[] {
   return threads
 }
 
+function exchangeKey({ question, answer }: Exchange): string {
+  return keyOf('exchange', question?.content, answer && !answer.error ? answer.content : '')
+}
+
 function exchangeLines({ question, answer }: Exchange): string[] {
   const asked = question?.content.trim()
   // A failed turn stores error text for the UI; it is not something the assistant said.
@@ -191,16 +208,47 @@ function threadHeader(thread: Thread): string {
   return `Thread ${thread.number}${continues}:`
 }
 
-export function buildSingleMaterial(
+/** One conversation as the curator reads it, and the keys of everything in it (T91). */
+export interface ConversationMaterial {
+  text: string
+  /** Every item's key, read now or before: what to store once the pass has read it. */
+  keys: string[]
+  /** Whether anything in it was not reviewed before; without, there is nothing to read. */
+  fresh: boolean
+}
+
+export interface MaterialOptions {
+  beliefs?: boolean
+  /** Keys reviewed by an earlier dream: those items are left out. Absent means read it all. */
+  reviewed?: ReadonlySet<string>
+}
+
+/**
+ * Builds the curator's material for one conversation. With `reviewed`, only what is new since
+ * the last dream goes in (T91: each conversation is read once, only what is new since its last
+ * pass); a thread's earlier, reviewed exchanges are counted rather than repeated.
+ */
+export function buildConversationMaterial(
   record: ConversationRecord,
-  options: { beliefs?: boolean } = {}
-): string {
+  options: MaterialOptions = {}
+): ConversationMaterial {
+  const keys: string[] = []
+  let fresh = false
+  /** Records the item's key; true when it is to be listed. */
+  const take = (key: string): boolean => {
+    keys.push(key)
+    if (options.reviewed?.has(key)) return false
+    fresh = true
+    return true
+  }
+  const partial = (options.reviewed?.size ?? 0) > 0
   const parts: string[] = [
     `Title: ${record.title}`,
     `Date: ${record.updatedAt}`,
     `Source: ${record.source}`,
     // Belief notes cite the conversation each quote comes from.
     ...(options.beliefs ? [`Conversation id: ${record.id}`] : []),
+    ...(partial ? ['Reviewed before: only what is new since then is listed.'] : []),
     '---'
   ]
 
@@ -217,9 +265,18 @@ export function buildSingleMaterial(
   const transforms: TransformNote[] = []
 
   for (const thread of threads) {
-    if (threads.length > 1) questionLines.push(threadHeader(thread))
+    const lines: string[] = []
+    let skipped = 0
     for (const exchange of thread.exchanges) {
-      questionLines.push(...exchangeLines(exchange))
+      if (take(exchangeKey(exchange))) {
+        if (skipped > 0) {
+          lines.push(`- (${skipped} earlier exchange${skipped === 1 ? '' : 's'} reviewed before)`)
+          skipped = 0
+        }
+        lines.push(...exchangeLines(exchange))
+      } else {
+        skipped++
+      }
       for (const turn of [exchange.question, exchange.answer]) {
         if (turn) collectExpansionContexts(turn.content, turn.expansions, expansionSummaries)
       }
@@ -231,34 +288,50 @@ export function buildSingleMaterial(
         if (turn) transforms.push(...transformNotesIn(turn))
       }
     }
+    if (lines.length === 0) continue
+    if (threads.length > 1) questionLines.push(threadHeader(thread))
+    questionLines.push(...lines)
   }
+
+  const newHighlights = highlights.filter((item) =>
+    take(keyOf('highlight', item.passage, item.question))
+  )
+  const newTransforms = transforms.filter((item) =>
+    take(keyOf('transform', item.passage, item.instruction))
+  )
+  const newGuidance = guidance.filter((item) =>
+    take(keyOf('mark', item.status, item.kind, item.passage, item.belief))
+  )
+  const newExpansions = expansionSummaries.filter((item) =>
+    take(keyOf('expansion', item.term, item.prompt, item.context, item.answer))
+  )
 
   if (questionLines.length > 0) {
     parts.push('Questions:', ...questionLines, '')
   }
 
-  if (highlights.length > 0) {
+  if (newHighlights.length > 0) {
     parts.push('Highlighted by the user (what they marked as important or useful):')
-    for (const item of highlights) {
+    for (const item of newHighlights) {
       parts.push('- "' + item.passage + '"')
       if (item.question) parts.push('  In the answer to: ' + clipAnswer(item.question))
     }
     parts.push('')
   }
 
-  if (transforms.length > 0) {
+  if (newTransforms.length > 0) {
     // T90: what the user had rewritten, and how, says how they like things explained.
     parts.push('Passages the user had rewritten with Transform (how they like things explained):')
-    for (const item of transforms) {
+    for (const item of newTransforms) {
       const how = item.instruction ? `"${item.instruction}"` : 'simplify (the default)'
       parts.push(`- "${item.passage}" → ${how}`)
     }
     parts.push('')
   }
 
-  if (guidance.length > 0) {
+  if (newGuidance.length > 0) {
     parts.push('Guidance marks the user answered:')
-    for (const item of guidance) {
+    for (const item of newGuidance) {
       const kind = item.kind === 'gray-area' ? 'gray area' : 'conflict'
       const belief = item.belief ? `, pushing against belief ${item.belief}` : ''
       parts.push(
@@ -268,9 +341,9 @@ export function buildSingleMaterial(
     parts.push('')
   }
 
-  if (expansionSummaries.length > 0) {
+  if (newExpansions.length > 0) {
     parts.push('Expanded terms:')
-    for (const es of expansionSummaries) {
+    for (const es of newExpansions) {
       parts.push('- Context: ' + es.context)
       parts.push('  Term: "' + es.term + '"')
       if (es.answer) {
@@ -283,15 +356,26 @@ export function buildSingleMaterial(
     parts.push('')
   }
 
-  return parts.join('\n')
+  return { text: parts.join('\n'), keys, fresh }
 }
+
+/** All of one conversation, as a manual re-analysis reads it. */
+export function buildSingleMaterial(
+  record: ConversationRecord,
+  options: { beliefs?: boolean } = {}
+): string {
+  return buildConversationMaterial(record, options).text
+}
+
+/** Conversations in one curator pass are set apart by this line. */
+export const MATERIAL_SEPARATOR = '\n\n=====\n\n'
 
 export function buildKbMemoryMessages(materialsText: string, beliefs = false): ProviderMessage[] {
   return [
     { role: 'system', content: buildKbMemorySystemPrompt(beliefs) },
     {
       role: 'user',
-      content: `Update the document base from this conversation:\n\n${materialsText}`
+      content: `Update the document base from these conversations, each set apart by a line of =====:\n\n${materialsText}`
     }
   ]
 }
