@@ -99,45 +99,60 @@ export function useLinearView(
   /*
    * Where each expansion's term lies in its card, measured once the cards are drawn: the layout
    * stands the expansion's title at that height, and an expansion that is the main card under it.
+   * A card stepping into the thread eases from its title's width to its own, and its text wraps
+   * differently all the way, so a card is measured only at its full width, and again whenever its
+   * size changes.
    */
   useLayoutEffect(() => {
     const surface = surfaceRef.current
     if (!surface) return
-    const next = new Map<string, { top: number; bottom: number }>()
+    const hosts = new Map<string, HTMLElement>()
     for (const card of cards) {
-      if (card.kind !== 'expansion') continue
-      const host = layout.items.get(card.hostId)
-      if (!host || host.face !== 'full') continue
+      if (card.kind !== 'expansion' || layout.items.get(card.hostId)?.face !== 'full') continue
       const hostEl = surface.querySelector<HTMLElement>(
         `[data-canvas-card="${CSS.escape(card.hostId)}"] .canvas-card-surface`
       )
-      const term = hostEl?.querySelector<HTMLElement>(`[data-canvas-terms~="${card.expansionId}"]`)
-      if (!hostEl || !term) continue
-      const box = hostEl.getBoundingClientRect()
-      const scale = box.width > 0 ? box.width / host.rect.w : 1
-      const line = term.getBoundingClientRect()
-      next.set(card.id, {
-        top: (line.top - box.top) / scale,
-        bottom: (line.bottom - box.top) / scale
+      if (hostEl) hosts.set(card.hostId, hostEl)
+    }
+    const measure = (): void => {
+      const next = new Map<string, { top: number; bottom: number }>()
+      for (const card of cards) {
+        if (card.kind !== 'expansion') continue
+        const host = layout.items.get(card.hostId)
+        const hostEl = hosts.get(card.hostId)
+        if (!host || !hostEl || Math.abs(hostEl.offsetWidth - host.rect.w) > SAME_PX) continue
+        const term = hostEl.querySelector<HTMLElement>(`[data-canvas-terms~="${card.expansionId}"]`)
+        if (!term) continue
+        const box = hostEl.getBoundingClientRect()
+        const scale = box.width > 0 ? box.width / host.rect.w : 1
+        const line = term.getBoundingClientRect()
+        next.set(card.id, {
+          top: (line.top - box.top) / scale,
+          bottom: (line.bottom - box.top) / scale
+        })
+      }
+      setAnchors((prev) => {
+        const kept = new Map(prev)
+        let changed = false
+        for (const [id, anchor] of next) {
+          const old = prev.get(id)
+          if (
+            old &&
+            Math.abs(old.top - anchor.top) < SAME_PX &&
+            Math.abs(old.bottom - anchor.bottom) < SAME_PX
+          ) {
+            continue
+          }
+          kept.set(id, anchor)
+          changed = true
+        }
+        return changed ? kept : prev
       })
     }
-    setAnchors((prev) => {
-      const kept = new Map(prev)
-      let changed = false
-      for (const [id, anchor] of next) {
-        const old = prev.get(id)
-        if (
-          old &&
-          Math.abs(old.top - anchor.top) < SAME_PX &&
-          Math.abs(old.bottom - anchor.bottom) < SAME_PX
-        ) {
-          continue
-        }
-        kept.set(id, anchor)
-        changed = true
-      }
-      return changed ? kept : prev
-    })
+    measure()
+    const observer = new ResizeObserver(measure)
+    for (const hostEl of hosts.values()) observer.observe(hostEl)
+    return () => observer.disconnect()
   }, [cards, layout, surfaceRef])
 
   // The forks the thread passed through stay switched as they were read (the choices worked out
