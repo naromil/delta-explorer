@@ -1,7 +1,7 @@
 {
   "name": "delta-explorer",
   "desktopName": "com.deltaexplorer.desktop",
-  "version": "0.10.1",
+  "version": "1.0.0",
   "description": "A revolutionary AI helper for learning anything.",
   "main": "./out/main/index.js",
   "author": "naromil <nroamli@gmail.com>",
