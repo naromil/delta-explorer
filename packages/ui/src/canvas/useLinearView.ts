@@ -1,6 +1,6 @@
 /**
  * What the linear canvas shows (T89): the main card, the branch switched on at each fork, the
- * levels the user unfolded or folded, and where each expanded term lies in its card, which the
+ * cards the user opened in place or folded, and where each expanded term lies in its card, which the
  * layout needs to stand an expansion's title beside its term. `linearLayout` turns these into
  * rectangles; the cards the board draws carry those instead of their stored ones.
  */
@@ -26,7 +26,10 @@ export interface LinearView {
   itemOf: (id: string) => LinearItem | undefined
   /** Makes a card the main card, switching on every fork above it. */
   setMain: (id: string) => void
-  /** Shows or folds the next level of a card (Ctrl+click). */
+  /**
+   * Ctrl+click: opens a title beside the thread in place, or closes it again; on a card of the
+   * thread, shows or folds the titles beside it. A card on a layer behind is left alone.
+   */
   toggleFold: (id: string) => void
   /** The card before or after the main card on the thread, if any. */
   threadStep: (direction: -1 | 1) => string | undefined
@@ -164,14 +167,23 @@ export function useLinearView(
 
   const toggleFold = useCallback((id: string): void => {
     const item = layoutRef.current.items.get(id)
-    const onThread = item !== undefined && item.face === 'full' && !item.over
-    const flip = (set: ReadonlySet<string>): Set<string> => {
-      const next = new Set(set)
-      if (!next.delete(id)) next.add(id)
-      return next
+    if (!item || item.behind) return
+    const having =
+      (has: boolean) =>
+      (set: ReadonlySet<string>): Set<string> => {
+        const next = new Set(set)
+        if (has) next.add(id)
+        else next.delete(id)
+        return next
+      }
+    if (item.role === 'main' || item.role === 'thread') {
+      setClosed((set) => having(!set.has(id))(set))
+      return
     }
-    if (onThread && (item.role === 'main' || item.role === 'thread')) setClosed(flip)
-    else setOpened(flip)
+    const open = item.face === 'title'
+    setOpened(having(open))
+    // A visual stands whole beside the card being read unless it was folded by hand.
+    if (item.role === 'visual') setClosed(having(!open))
   }, [])
 
   const threadStep = useCallback((direction: -1 | 1): string | undefined => {

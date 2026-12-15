@@ -338,15 +338,20 @@ function CanvasBoard({
     })
   }, [])
 
-  // How far the layout reaches either side of the column's middle.
-  const extent = useMemo(() => {
-    const rects = [...layout.items.values()].map((item) => item.rect)
-    if (layout.draft) rects.push(layout.draft)
-    if (rects.length === 0) return null
-    return {
-      left: Math.min(...rects.map((rect) => rect.x)),
-      right: Math.max(...rects.map((rect) => rect.x + rect.w))
+  // How far the layout reaches either side of the column's middle: all of it, and what is shown
+  // whole on the layer being read, which comes first when the view has no room for both.
+  const extents = useMemo(() => {
+    const items = [...layout.items.values()]
+    const reach = (rects: CanvasRect[]): { left: number; right: number } | null => {
+      const all = layout.draft ? [...rects, layout.draft] : rects
+      if (all.length === 0) return null
+      return {
+        left: Math.min(...all.map((rect) => rect.x)),
+        right: Math.max(...all.map((rect) => rect.x + rect.w))
+      }
     }
+    const whole = items.filter((item) => item.face === 'full' && !item.behind)
+    return [reach(items.map((item) => item.rect)), reach(whole.map((item) => item.rect))]
   }, [layout])
 
   /**
@@ -357,11 +362,14 @@ function CanvasBoard({
     const { width } = surfaceSize()
     const left = outlineOpenRef.current ? OUTLINE_WIDTH : 0
     const centre = left + (width - left) / 2
-    if (!extent || extent.right - extent.left > width - left - SIDE_EDGE * 2) return centre
+    const extent = extents.find(
+      (item) => item !== null && item.right - item.left <= width - left - SIDE_EDGE * 2
+    )
+    if (!extent) return centre
     const lowest = left + SIDE_EDGE - extent.left
     const highest = width - SIDE_EDGE - extent.right
     return Math.min(Math.max(centre, lowest), highest)
-  }, [extent, surfaceSize])
+  }, [extents, surfaceSize])
 
   /**
    * "The main card is always centered by default": across, the column's middle; down, the card's
@@ -1120,10 +1128,23 @@ function CanvasBoard({
 
   const handleCardKeyDown = useCallback(
     (e: React.KeyboardEvent, id: string): void => {
-      if (e.key === 'Enter') {
+      const item = layoutRef.current.items.get(id)
+      if (item?.behind) {
+        // A card on a layer behind is only a way back to it.
+        if (e.key === 'Enter') {
+          e.preventDefault()
+          focusCard(id)
+        } else if (e.key === 'Delete' || e.key === 'Backspace') e.preventDefault()
+        else handleReadingKey(e, readingKeys)
+        return
+      }
+      if (e.key === ' ' && item && item.role !== 'main' && item.role !== 'thread') {
+        e.preventDefault()
+        if (!e.repeat) toggleFold(id)
+      } else if (e.key === 'Enter') {
         e.preventDefault()
         // A title is read first; a card being read is continued.
-        if (layoutRef.current.items.get(id)?.face === 'title') focusCard(id)
+        if (item?.face === 'title') focusCard(id)
         else continueCard(id)
       } else if (e.key === 'b' || e.key === 'B') {
         e.preventDefault()
@@ -1138,7 +1159,7 @@ function CanvasBoard({
         handleReadingKey(e, readingKeys)
       }
     },
-    [continueCard, focusCard, goToSource, handleDelete, readingKeys, startNote]
+    [continueCard, focusCard, goToSource, handleDelete, readingKeys, startNote, toggleFold]
   )
 
   useCanvasKeyboard({
@@ -1243,16 +1264,23 @@ function CanvasBoard({
           : undefined
       const side = card.kind === 'expansion' ? expansionSide(card, host) : null
       const only = new Set([id])
+      const onThread = item?.role === 'main' || item?.role === 'thread'
+      const foldLabel = !onThread
+        ? item?.face === 'title'
+          ? 'Open it here'
+          : 'Close it to its title'
+        : cardsRef.current.some((other) => upstreamOf(other) === id)
+          ? item.hidden === 0
+            ? 'Fold the titles beside it'
+            : 'Show the titles beside it'
+          : null
       openListMenu(e, 'Card', [
         ...cardMenuItems(card, {
           read: mainRef.current === id ? null : () => focusCard(id),
           ask: () => continueCard(id),
           note: () => startNote(id),
           copy: () => handleCopy(only),
-          fold:
-            item && cardsRef.current.some((other) => upstreamOf(other) === id)
-              ? { open: item.hidden === 0, toggle: () => toggleFold(id) }
-              : null,
+          fold: foldLabel ? { label: foldLabel, toggle: () => toggleFold(id) } : null,
           side: side
             ? { side, toggle: () => setExpansionSide(id, side === 'left' ? 'right' : 'left') }
             : null,
@@ -1371,7 +1399,8 @@ function CanvasBoard({
 
   /**
    * A click that reached a card: it is read (a title steps into the thread), unless it was the
-   * end of selecting text. Ctrl+click shows or folds what hangs from it (#166).
+   * end of selecting text. Ctrl+click opens a title where it stands, or folds the titles beside a
+   * card of the thread (T94). On a layer behind, any click goes back to the card.
    */
   const handleCardClick = useCallback(
     (e: React.MouseEvent, id: string): void => {
@@ -1381,7 +1410,8 @@ function CanvasBoard({
       const controls = 'button, a, input, select, textarea, [role="button"]:not([data-guidance])'
       if (target.closest(controls)) return
       if (!(window.getSelection()?.isCollapsed ?? true)) return
-      if (e.ctrlKey || e.metaKey) {
+      const behind = Boolean(layoutRef.current.items.get(id)?.behind)
+      if (!behind && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
         toggleFold(id)
         return
@@ -1619,17 +1649,17 @@ function CanvasBoard({
           return from ? [{ id: draftLinkKey(link), from: from.rect, to: draftRect }] : []
         })
 
-  // A card lying over its host sits above it; the card read above the titles beside it.
-  const stackRanks = useMemo(
-    () =>
-      new Map(
-        viewCards.map((card) => {
-          const item = layout.items.get(card.id)
-          return [card.id, item?.over ? 3 : item?.role === 'main' ? 2 : 1]
-        })
-      ),
-    [layout, viewCards]
-  )
+  // A layer lies over the ones behind it; within one, the card read above the titles beside it.
+  const stackRanks = useMemo(() => {
+    const deepest = Math.max(0, ...[...layout.items.values()].map((item) => item.behind ?? 0))
+    return new Map(
+      viewCards.map((card) => {
+        const item = layout.items.get(card.id)
+        const raised = item?.over || item?.role === 'main'
+        return [card.id, (deepest - (item?.behind ?? 0)) * 2 + (raised ? 2 : 1)]
+      })
+    )
+  }, [layout, viewCards])
 
   const actions: CanvasCardActions = useMemo(
     () => ({
@@ -1682,9 +1712,16 @@ function CanvasBoard({
     () =>
       new Set(
         [...layout.items]
-          .filter(([, item]) => item.face === 'title' && item.role !== 'expansion')
+          .filter(
+            ([, item]) =>
+              item.role === 'branch' || (item.face === 'title' && item.role !== 'expansion')
+          )
           .map(([id]) => id)
       ),
+    [layout]
+  )
+  const behindIds = useMemo(
+    () => new Set([...layout.items].filter(([, item]) => item.behind).map(([id]) => id)),
     [layout]
   )
 
@@ -1722,6 +1759,8 @@ function CanvasBoard({
                     selected={selectedIds.has(card.id)}
                     stackLevel={stackLevel}
                     face={item.face}
+                    behind={item.behind ?? 0}
+                    onThread={item.role === 'main' || item.role === 'thread'}
                     pulsing={pulseId === card.id}
                     dimmed={dimmed}
                     continued={pickedIds.has(card.id) || draftParent?.id === card.id}
@@ -1744,7 +1783,7 @@ function CanvasBoard({
                   role={item.role}
                   hidden={item.hidden}
                   over={item.over === true}
-                  under={item.under}
+                  behind={item.behind ?? 0}
                   continuable={item.role === 'main' && !draft}
                   stackLevel={stackLevel}
                   pulsing={pulseId === card.id}
@@ -1774,6 +1813,7 @@ function CanvasBoard({
               onEditLink={setEditingLinkId}
               onLabelLink={labelLink}
               quietIds={quietIds}
+              behindIds={behindIds}
             />
             {draft && draftRect && draft.note ? (
               <CanvasNoteDraft

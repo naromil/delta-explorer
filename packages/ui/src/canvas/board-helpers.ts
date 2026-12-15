@@ -129,3 +129,15 @@ export function cascadeConfirmation(
 export function deletedNotice(count: number): string {
   return count === 1 ? 'Deleted.' : `Deleted ${count} items.`
 }
+
+/** How much of the board's ground covers a card, by how many layers down it is. */
+const LAYER_VEILS = [0, 0.58, 0.76, 0.86]
+
+/**
+ * "The layers below are dimmed level by level" (T94): a veil over the card rather than a fade of
+ * it, since layers overlap and a see-through card would show the text of the one under it.
+ */
+export function layerStyle(behind: number): Record<string, number> {
+  if (behind <= 0) return {}
+  return { '--layer-veil': LAYER_VEILS[Math.min(behind, LAYER_VEILS.length - 1)] }
+}

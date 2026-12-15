@@ -49,6 +49,8 @@ interface CanvasLinksProps {
    * so no session line runs to it and its relation is written on its title instead.
    */
   quietIds?: ReadonlySet<string>
+  /** Cards on a layer behind the one being read: their lines are faint and out of reach. */
+  behindIds?: ReadonlySet<string>
 }
 
 type TermOffsets = Readonly<Record<string, CanvasPoint>>
@@ -202,7 +204,8 @@ function CanvasLinks({
   onLinkMenu,
   onEditLink,
   onLabelLink,
-  quietIds
+  quietIds,
+  behindIds
 }: CanvasLinksProps): React.JSX.Element {
   const [offsets, setOffsets] = useState<TermOffsets>({})
 
@@ -242,6 +245,8 @@ function CanvasLinks({
     const middle = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
     return !cards.some((other) => rankOf(other.id) > level && containsPoint(other.rect, middle))
   })
+  const isBehind = (from: string, to: string): boolean =>
+    behindIds !== undefined && (behindIds.has(from) || behindIds.has(to))
   /*
    * The faint copy over the cards leads the eye to an end of the line, so it is left out
    * when a card lying on top hides that end. When the card hiding it is the line's own
@@ -259,10 +264,11 @@ function CanvasLinks({
     }
     const hidden =
       isCoveredAt(cards, stackRanks, from, start) || isCoveredAt(cards, stackRanks, to, end)
-    return hidden ? 'under' : 'all'
+    // A line of a layer behind never runs over the layer being read.
+    return hidden || isBehind(from, to) ? 'under' : 'all'
   }
   const dimClass = (from: string, to: string): string =>
-    dimmedIds.has(from) || dimmedIds.has(to) ? ' is-dimmed' : ''
+    `${dimmedIds.has(from) || dimmedIds.has(to) ? ' is-dimmed' : ''}${isBehind(from, to) ? ' is-behind' : ''}`
   const sessionLinks = continuations.flatMap((item) => {
     const card = cardOf.get(item.id)
     const parent = card && sourceCardId(card)

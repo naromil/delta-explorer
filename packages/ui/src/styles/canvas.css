@@ -2510,42 +2510,69 @@
   box-shadow: inset 3px 0 0 var(--border-strong);
 }
 
-.canvas-card.is-title.is-child .canvas-card-surface {
-  border-radius: var(--radius-sm);
-  opacity: 0.85;
-}
-
-/* The titles stacked above the card an expansion came from: the way back, kept quiet. */
-.canvas-card.is-title.is-thread .canvas-card-surface {
-  border-radius: var(--radius-sm);
-  opacity: 0.7;
-}
-
-.canvas-card.is-title.is-thread:hover .canvas-card-surface {
-  opacity: 1;
-}
-
 /* The card being read. */
 .canvas-card.is-main .canvas-card-surface {
   box-shadow: var(--shadow-2);
 }
 
-/* An expansion being read lies over the card it came from, from under its term; the rest of
-   that card is dimmed beneath it. */
+/* An expansion being read lies over the card it came from, from under its term. */
 .canvas-card.is-over .canvas-card-surface {
   border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
   box-shadow: var(--shadow-3);
 }
 
-.canvas-card.is-under .canvas-card-surface {
-  mask-image: linear-gradient(
-    to bottom,
-    #000 var(--under),
-    rgb(0 0 0 / 35%) calc(var(--under) + 24px)
-  );
+/* The layers behind the one being read (T94): gray under a veil of the board's own ground, more
+   of it the further down. A card of the thread is the way back, so it lightens under the pointer;
+   what stands beside it is inert. */
+.canvas-surface.is-linear .canvas-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 6px;
+  background: var(--bg);
+  opacity: var(--layer-veil, 0);
+  pointer-events: none;
+  transition: opacity var(--canvas-settle) var(--canvas-ease);
 }
 
-/* What hangs from a card but is folded away: Ctrl+click shows it. */
+.canvas-surface.is-linear .canvas-card.is-title::after {
+  border-radius: var(--radius-sm);
+}
+
+.canvas-surface.is-linear .canvas-card.is-title.is-expansion::after,
+.canvas-surface.is-linear .canvas-card.is-title.is-visual::after {
+  border-radius: var(--radius-pill);
+}
+
+.canvas-card.is-behind {
+  cursor: pointer;
+}
+
+.canvas-card.is-behind .canvas-card-surface {
+  box-shadow: none;
+  filter: grayscale(1);
+}
+
+.canvas-surface.is-linear .canvas-card.is-behind:hover::after {
+  opacity: calc(var(--layer-veil) - 0.14);
+}
+
+.canvas-links .is-behind,
+.canvas-connector-label.is-behind {
+  opacity: 0.3;
+}
+
+.canvas-links .is-behind .canvas-link-hit,
+.canvas-connector-label.is-behind {
+  pointer-events: none;
+}
+
+/* A title with cards hanging from it that are not shown: the edges of a pile under it. */
+.canvas-card.is-title.has-folded {
+  filter: drop-shadow(3px 3px 0 var(--surface-2)) drop-shadow(0.5px 0.5px 0 var(--border-strong));
+}
+
+/* How many cards hang from it that are not shown. */
 .canvas-card-folded {
   flex: none;
   align-self: center;

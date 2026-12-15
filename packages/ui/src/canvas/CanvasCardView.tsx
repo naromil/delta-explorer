@@ -16,6 +16,7 @@ import ToolActivityLine from '../conversation/ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
 import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
+import { layerStyle } from './board-helpers'
 import { cardKeyAction } from './card-keys'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
@@ -63,14 +64,14 @@ interface CanvasCardViewProps extends CanvasCardActions {
   failure?: string
   /** The whole card, or its title bar alone (T89: cards off the main thread). */
   face: 'full' | 'title'
-  /** How it takes part in the linear canvas: the thread, a title beside it, an unfolded level. */
+  /** How it takes part in the linear canvas: on a thread, or beside one. */
   role: LinearRole
-  /** How many cards hang from it that are folded away. */
+  /** How many cards hang from it that are not shown. */
   hidden: number
   /** An expansion that lies over the card it expands (#167 A). */
   over: boolean
-  /** An expansion lies over this card from this far below its top; the rest is dimmed. */
-  under?: number
+  /** How many layers down it is from the main card's: dimmed, and only a way back (T94). */
+  behind: number
   /** The last card of the thread shows its `+`, for continuing it with the pointer. */
   continuable: boolean
   /** Its height in the pile where cards overlap. */
@@ -191,7 +192,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     role,
     hidden,
     over,
-    under,
+    behind,
     continuable,
     stackLevel,
     pulsing,
@@ -298,7 +299,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     collapsed ? 'is-collapsed is-title' : '',
     `is-${role}`,
     over ? 'is-over' : '',
-    under !== undefined ? 'is-under' : '',
+    behind > 0 ? 'is-behind' : '',
     hidden > 0 ? 'has-folded' : '',
     selected ? 'is-selected' : '',
     onPath ? 'is-on-path' : '',
@@ -329,12 +330,15 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const label = question ? `${caption}: ${question}` : caption
   // A titled answer names itself in the title bar; the question is then the body's first line.
   const heading = title || label
+  // Behind, a card of the thread is the way back to it and everything beside it is out of reach.
+  const onThread = role === 'thread' || role === 'main'
   // A branch the model added says how it relates to the card it continues (`relation`).
-  const roleLabel = !collapsed
-    ? undefined
-    : role === 'branch' && card.kind === 'message' && card.relation
-      ? card.relation
-      : ROLE_LABEL[role]
+  const roleLabel =
+    !collapsed && role !== 'branch'
+      ? undefined
+      : role === 'branch' && card.kind === 'message' && card.relation
+        ? card.relation
+        : ROLE_LABEL[role]
 
   return (
     <article
@@ -343,6 +347,8 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       data-canvas-card={card.id}
       data-color={card.color}
       tabIndex={0}
+      inert={behind > 0 && !onThread}
+      title={behind > 0 ? 'Click to go back to this card' : undefined}
       aria-label={`${CARD_KIND_LABEL[card.kind]}: ${heading.slice(0, 120)}`}
       aria-busy={status === 'streaming'}
       style={
@@ -351,12 +357,16 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           width: rect.w,
           height: rect.h,
           zIndex: stackLevel,
-          ...(under !== undefined ? { '--under': `${under}px` } : {})
+          ...layerStyle(behind)
         } as React.CSSProperties
       }
       onClick={(e) => onCardClick(e, card.id)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return
+        if (behind > 0) {
+          onCardKeyDown(e, card.id)
+          return
+        }
         const action = cardKeyAction(e, { answered, status, collapsed, editing })
         if (action !== null) {
           e.preventDefault()
@@ -375,10 +385,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
         onCardKeyDown(e, card.id)
       }}
     >
-      <div className="canvas-card-surface">
+      <div className="canvas-card-surface" inert={behind > 0}>
         <header
           className="canvas-card-header"
-          title={collapsed ? 'Click to read, Ctrl+click to show what hangs from it' : undefined}
+          title={collapsed ? 'Click to read, Ctrl+click to open it here' : undefined}
           onContextMenu={(e) => onCardMenu(e, card.id)}
         >
           <div className="canvas-card-caption">
@@ -390,7 +400,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           {hidden > 0 ? (
             <span
               className="canvas-card-folded"
-              title={`${hidden} more folded here. Ctrl+click to show them.`}
+              title={`${hidden} more ${hidden === 1 ? 'card hangs' : 'cards hang'} from this one. ${onThread ? 'Ctrl+click to show them.' : 'Read it to see them.'}`}
             >
               +{hidden}
             </span>

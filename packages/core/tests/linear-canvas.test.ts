@@ -127,14 +127,66 @@ describe('the linear layout', () => {
     const { items } = linearLayout(input({ mainId: 'bx', anchors }))
     const b = items.get('b')!
     const bx = items.get('bx')!
-    expect(b).toMatchObject({ under: 126, face: 'full' })
+    expect(b).toMatchObject({ behind: 1, face: 'full' })
+    expect(bx.behind).toBeUndefined()
     expect(bx).toMatchObject({ over: true, face: 'full', role: 'main' })
     expect(bx.rect.y).toBe(b.rect.y + 126)
     expect(bx.rect.x + bx.rect.w / 2).toBe(b.rect.x + b.rect.w / 2)
-    // The card behind the host shrinks to a stacked title (#167 A, focus).
-    expect(items.get('a')).toMatchObject({ face: 'title', stacked: true })
-    // The host's other expansion still stands beside it.
-    expect(items.get('by')?.face).toBe('title')
+  })
+
+  it('leaves the layer behind where it stood, one layer down', () => {
+    const anchors = new Map([
+      ['bx', { top: 100, bottom: 120 }],
+      ['by', { top: 30, bottom: 50 }]
+    ])
+    const before = linearLayout(input({ anchors })).items
+    const after = linearLayout(input({ mainId: 'bx', anchors })).items
+    for (const id of ['a', 'b', 'c', 'd', 'by']) {
+      expect(after.get(id)?.rect).toEqual(before.get(id)?.rect)
+      expect(after.get(id)?.face).toBe(before.get(id)?.face)
+      expect(after.get(id)?.behind).toBe(1)
+    }
+    // Coming back, the thread runs on as it did.
+    expect(linearLayout(input({ mainId: 'bx', anchors })).thread).toEqual(['a', 'b', 'bx'])
+  })
+
+  it("keeps the place an expansion being read left among its siblings' titles", () => {
+    const near = [...cards, expansion('bz', 'b')]
+    const anchors = new Map([
+      ['bx', { top: 100, bottom: 120 }],
+      ['bz', { top: 104, bottom: 124 }]
+    ])
+    const before = linearLayout(input({ cards: near, anchors })).items.get('bz')
+    const after = linearLayout(input({ cards: near, mainId: 'bx', anchors })).items.get('bz')
+    expect(after?.rect).toEqual(before?.rect)
+  })
+
+  it('stacks several layers in order, each with its own columns', () => {
+    const deep = [
+      ...cards,
+      expansion('bxx', 'bx'),
+      expansion('bxy', 'bx'),
+      message('bxxn', { parentId: 'bxx' })
+    ]
+    const anchors = new Map([
+      ['bx', { top: 100, bottom: 120 }],
+      ['bxx', { top: 40, bottom: 60 }],
+      ['bxy', { top: 40, bottom: 60 }]
+    ])
+    const { items, thread } = linearLayout(input({ cards: deep, mainId: 'bxx', anchors }))
+    expect(thread).toEqual(['a', 'b', 'bx', 'bxx', 'bxxn'])
+    expect(['a', 'd', 'bx', 'bxy', 'bxx', 'bxxn'].map((id) => items.get(id)?.behind)).toEqual([
+      2,
+      2,
+      1,
+      1,
+      undefined,
+      undefined
+    ])
+    expect(items.get('bxx')!.rect.y).toBe(items.get('bx')!.rect.y + 66)
+    // The titles of one layer are not pushed by those of another.
+    const alone = linearLayout(input({ cards: deep, mainId: 'bx', anchors })).items
+    expect(items.get('bxy')!.rect).toEqual(alone.get('bxy')!.rect)
   })
 
   it('shows a visual whole beside the main card, and as a title beside any other', () => {
@@ -148,13 +200,26 @@ describe('the linear layout', () => {
     )
   })
 
-  it("shows a title's next level once it is unfolded, and folds a thread card's titles", () => {
-    const opened = linearLayout(input({ opened: new Set(['c']) }))
-    expect(opened.items.get('cv')).toMatchObject({ face: 'title', role: 'child' })
-    expect(opened.items.get('c')?.hidden).toBe(0)
+  it("opens a title in place without its children, and folds a thread card's titles", () => {
+    const { items } = linearLayout(input({ opened: new Set(['c']) }))
+    const d = items.get('d')!.rect
+    expect(items.get('c')).toMatchObject({
+      face: 'full',
+      role: 'branch',
+      hidden: 1,
+      rect: { x: d.x - SIDE_GAP - 560, y: d.y, w: 560, h: 400 }
+    })
+    expect(items.has('cv')).toBe(false)
     const closed = linearLayout(input({ closed: new Set(['b']) }))
     expect(closed.items.has('bx')).toBe(false)
     expect(closed.items.get('b')?.hidden).toBe(2)
+  })
+
+  it('folds a visual beside the main card to its title', () => {
+    const { items } = linearLayout(
+      input({ mainId: 'c', choices: { b: 'c' }, closed: new Set(['cv']) })
+    )
+    expect(items.get('cv')?.face).toBe('title')
   })
 
   it('puts the draft after the card it continues, the old branch beside it', () => {

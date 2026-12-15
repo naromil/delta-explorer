@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { CanvasNoteCard, CanvasRect } from '@delta/core/canvas'
 import { flattenMarkdown } from '@delta/core/rich-text'
+import { layerStyle } from './board-helpers'
 import Markdown from '../conversation/Markdown'
 
 const noop = (): void => undefined
@@ -87,6 +88,10 @@ interface CanvasNoteViewProps {
   stackLevel: number
   /** The whole note, or one line of it beside the thread (T89). */
   face: 'full' | 'title'
+  /** How many layers down it is from the main card's: dimmed, and only a way back (T94). */
+  behind: number
+  /** Whether it stands on a thread, so a click on it while behind goes back to it. */
+  onThread: boolean
   pulsing: boolean
   dimmed: boolean
   /** A connection being drawn starts or would end here. */
@@ -100,7 +105,7 @@ interface CanvasNoteViewProps {
 
 function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
   const { card, editing, selected, stackLevel, face, pulsing, dimmed, continued } = props
-  const { onClick, onKeyDown, onMenu, onEdit, onCommit } = props
+  const { behind, onThread, onClick, onKeyDown, onMenu, onEdit, onCommit } = props
   const { rect } = card
   const articleRef = useRef<HTMLElement>(null)
   const classes = [
@@ -109,6 +114,7 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
     editing ? 'is-editing' : '',
     selected ? 'is-selected' : '',
     face === 'title' ? 'is-title' : '',
+    behind > 0 ? 'is-behind' : '',
     pulsing ? 'is-pulsing' : '',
     dimmed ? 'is-dimmed' : '',
     continued ? 'is-continued' : ''
@@ -128,18 +134,20 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
       data-canvas-card={card.id}
       data-color={card.color}
       tabIndex={0}
+      inert={behind > 0 && !onThread}
       aria-label={`Note: ${card.text.slice(0, 120)}`}
       style={{
         transform: `translate(${rect.x}px, ${rect.y}px)`,
         width: rect.w,
         height: rect.h,
-        zIndex: stackLevel
+        zIndex: stackLevel,
+        ...layerStyle(behind)
       }}
       onClick={(e) => onClick(e, card.id)}
-      onContextMenu={(e) => onMenu(e, card.id)}
+      onContextMenu={behind > 0 ? undefined : (e) => onMenu(e, card.id)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return
-        if (e.key === 'e' || e.key === 'E' || e.key === 'F2') {
+        if (behind === 0 && (e.key === 'e' || e.key === 'E' || e.key === 'F2')) {
           e.preventDefault()
           onEdit(card.id)
           return
@@ -147,7 +155,7 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
         onKeyDown(e, card.id)
       }}
     >
-      <div className="canvas-card-surface">
+      <div className="canvas-card-surface" inert={behind > 0}>
         {editing ? (
           <NoteEditor
             text={card.text}

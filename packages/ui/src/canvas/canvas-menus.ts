@@ -30,7 +30,8 @@ export function cardMenuItems(
     ask: () => void
     note: () => void
     copy: () => void
-    fold: { open: boolean; toggle: () => void } | null
+    /** What Ctrl+click does to this card, in words. */
+    fold: { label: string; toggle: () => void } | null
     side: { side: 'left' | 'right'; toggle: () => void } | null
     remove: () => void
   }
@@ -47,7 +48,7 @@ export function cardMenuItems(
     ...(actions.fold
       ? [
           {
-            label: actions.fold.open ? 'Fold what hangs from it' : 'Show what hangs from it',
+            label: actions.fold.label,
             shortcut: 'Ctrl+click',
             onSelect: actions.fold.toggle
           }

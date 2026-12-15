@@ -11,7 +11,12 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['←', '→'], what: 'The older or newer branch where the thread forks' },
       { keys: ['Home', 'End'], what: 'The start or the end of the thread' },
       { keys: ['Click'], what: 'Read a card; a title beside the thread steps into it' },
-      { keys: ['Ctrl', 'Click'], what: 'Show or fold what hangs from a card' },
+      {
+        keys: ['Ctrl', 'Click'],
+        what: 'Open a title where it stands, or close it; on the thread, fold the titles beside a card'
+      },
+      { keys: ['Space'], what: 'Open or close the focused title where it stands' },
+      { keys: ['Click'], what: 'On a dimmed card behind: go back to it' },
       { keys: ['B'], what: 'Back: from an expansion to its term, or to the previous card' },
       { keys: ['Alt', '←', '→'], what: 'Back and forward through the cards you read' },
       { keys: ['Scroll'], what: 'Move up and down' },

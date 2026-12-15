@@ -5,8 +5,14 @@
  * centred column, a fork's other branches stand beside the branch switched on as title bars, and
  * the expansions of each card in the thread stand beside it as title bars at the height of their
  * term. Only the thread and its direct children are laid out ("We will only actively maintain the
- * main thread cards and their direct children's positions"); a card's next level shows when the
- * user unfolds it. Stored rectangles keep only the width and the fitted height.
+ * main thread cards and their direct children's positions"); a title can be opened in place, and
+ * its own children then stay out. Stored rectangles keep only the width and the fitted height.
+ *
+ * Every expansion step on the way to the main card starts a new layer (T94, *focus* and *data
+ * structure*): the expansion lies over its host, and the host's layer keeps the whole flow it had
+ * while it was read, so going a layer deeper moves nothing behind; `behind` says how many layers
+ * down a card is, for the board to dim it and take it out of reach. Each layer keeps its own
+ * columns, so titles of one never push titles of another.
  * Pure: cards in, rectangles out.
  */
 import type { CanvasCard, CanvasExpansionSide, CanvasRect } from './canvas'
@@ -26,19 +32,13 @@ export const TITLE_WIDTH = 280
 export const TITLE_HEIGHT = COLLAPSED_CARD_HEIGHT
 /** Between titles in one column. */
 const TITLE_GAP = 8
-/** Between the titles stacked above the card an expansion came from. */
-const STACK_GAP = 4
-/** How far a shown next level steps out from the title it hangs from. */
-const UNFOLD_INDENT = 20
 /** Below the expanded term, where an expansion that is the main card begins. */
 const OVER_GAP = 6
 /** Where an expansion lies over its host while its term has not been measured. */
 const OVER_FALLBACK = 56
-/** How deep shown levels may go. */
-const UNFOLD_DEPTH = 8
 
-/** How a card takes part: the thread, a title beside it, or a level the user unfolded. */
-export type LinearRole = 'main' | 'thread' | 'expansion' | 'branch' | 'visual' | 'child'
+/** How a card takes part: in a thread, or beside one. */
+export type LinearRole = 'main' | 'thread' | 'expansion' | 'branch' | 'visual'
 
 export interface LinearItem {
   rect: CanvasRect
@@ -47,15 +47,10 @@ export interface LinearItem {
   role: LinearRole
   /** How many cards hang from it that are not shown ("should have special appearance"). */
   hidden: number
-  /**
-   * An expansion lies over it from this far below its top, and the rest of it is dimmed there
-   * (#167 A: "with the rest of the parent dimmed under it").
-   */
-  under?: number
+  /** How many layers down it is from the main card's; absent on the main card's own layer. */
+  behind?: number
   /** It lies over the card it expands, from the line under its term down. */
   over?: true
-  /** Stacked as a title above the card the main expansion came from. */
-  stacked?: true
 }
 
 export interface LinearInput {
@@ -63,9 +58,9 @@ export interface LinearInput {
   mainId: string | null
   /** Per fork, the successor switched on; the newest otherwise. */
   choices: Readonly<Record<string, string>>
-  /** Cards whose next level the user showed, though it is folded by default. */
+  /** Cards beside the thread the user opened in place; their own children are not shown. */
   opened: ReadonlySet<string>
-  /** Cards of the thread whose titles beside them the user folded. */
+  /** Cards of the thread whose titles the user folded, and visuals they folded to a title. */
   closed: ReadonlySet<string>
   /** Where each expansion card's term lies in its host, from the host's top. */
   anchors: ReadonlyMap<string, { top: number; bottom: number }>
@@ -105,22 +100,43 @@ function threadWithDraft(
   return at < 0 ? [LINEAR_DRAFT_ID] : [...through.slice(0, at + 1), LINEAR_DRAFT_ID]
 }
 
+/** One flow of cards: the main thread between two expansion steps, with what continued it. */
+interface Layer {
+  ids: string[]
+  /** The card read on it: the main card, or the one the next layer's expansion came from. */
+  read: string | null
+}
+
 /**
- * Where the expansion steps end: the card the last expansion at or above `mainIndex` came from.
- * Everything above it is stacked as titles ("the thread behind can be reduced to titles and be
- * stacked, except the card where the expansion is from"); -1 when the main card is on no
- * expansion's thread.
+ * The thread cut at each expansion step, outermost first. A layer behind goes on past the card
+ * the next one was expanded from, down the branch switched on there, as it did while it was read.
  */
-function expansionSource(
+function layersOf(
   thread: readonly string[],
   byId: ReadonlyMap<string, CanvasCard>,
-  mainIndex: number
-): number {
-  for (let i = Math.min(mainIndex, thread.length - 1); i > 0; i--) {
-    const card = byId.get(thread[i])
-    if (card && isSideCard(card) && upstreamOf(card) === thread[i - 1]) return i - 1
+  children: CanvasChildren,
+  input: LinearInput
+): Layer[] {
+  const layers: Layer[] = []
+  for (const [i, id] of thread.entries()) {
+    const card = byId.get(id)
+    const deeper = card && i > 0 && isSideCard(card) && upstreamOf(card) === thread[i - 1]
+    const last = layers.at(-1)
+    if (!last || deeper) layers.push({ ids: [id], read: input.mainId })
+    else last.ids.push(id)
   }
-  return -1
+  const taken = new Set(thread)
+  for (const layer of layers.slice(0, -1)) {
+    const host = layer.ids[layer.ids.length - 1]
+    layer.read = host
+    const through = mainThread(input.cards, host, input.choices, children)
+    for (const id of through.slice(through.indexOf(host) + 1)) {
+      if (taken.has(id)) break
+      taken.add(id)
+      layer.ids.push(id)
+    }
+  }
+  return layers
 }
 
 interface Column {
@@ -141,155 +157,120 @@ export function linearLayout(input: LinearInput): LinearLayout {
     const card = byId.get(id)
     return card ? openCardSize(card) : { w: 0, h: 0 }
   }
-  const mainIndex =
-    input.draft || input.mainId === null ? thread.length - 1 : thread.indexOf(input.mainId)
-  const source = expansionSource(thread, byId, mainIndex)
+  const layers = layersOf(thread, byId, children, input)
 
-  /* The thread: titles stacked above the source, then one centred column. */
-  let y = 0
-  for (let i = 0; i < source; i++) {
-    const { w } = sizeOf(thread[i])
-    items.set(thread[i], {
-      rect: { x: -w / 2, y, w, h: TITLE_HEIGHT },
-      face: 'title',
-      role: 'thread',
-      hidden: 0,
-      stacked: true
-    })
-    y += TITLE_HEIGHT + STACK_GAP
-  }
-  if (source > 0) y += THREAD_GAP - STACK_GAP
-  const rows: Array<{ id: string; rect: CanvasRect; bounds: CanvasRect }> = []
-  for (let i = Math.max(source, 0); i < thread.length; i++) {
-    const id = thread[i]
-    const { w, h } = sizeOf(id)
-    const card = byId.get(id)
-    const previous = rows.at(-1)
-    const over =
-      previous !== undefined && card !== undefined && isSideCard(card) && i > 0
-        ? upstreamOf(card) === thread[i - 1]
-        : false
-    let rect: CanvasRect
-    if (over && previous) {
-      const anchor = anchors.get(id)
-      const top = previous.rect.y + (anchor ? anchor.bottom + OVER_GAP : OVER_FALLBACK)
-      rect = { x: previous.rect.x + (previous.rect.w - w) / 2, y: top, w, h }
-      const host = items.get(previous.id)
-      if (host) items.set(previous.id, { ...host, under: top - previous.rect.y })
-    } else {
-      rect = { x: -w / 2, y, w, h }
+  /* Each layer's flow, down one centred column; a deeper one starts under its term. */
+  const flows: Array<Array<{ id: string; rect: CanvasRect }>> = []
+  for (const [depth, layer] of layers.entries()) {
+    const behind = layers.length - 1 - depth
+    const host = depth === 0 ? undefined : items.get(layers[depth - 1].read ?? '')
+    const anchor = anchors.get(layer.ids[0])
+    let y = host ? host.rect.y + (anchor ? anchor.bottom + OVER_GAP : OVER_FALLBACK) : 0
+    const rows: Array<{ id: string; rect: CanvasRect }> = []
+    for (const [i, id] of layer.ids.entries()) {
+      const { w, h } = sizeOf(id)
+      const rect = { x: -w / 2, y, w, h }
+      y += h + THREAD_GAP
+      rows.push({ id, rect })
+      if (id === LINEAR_DRAFT_ID) {
+        draftRect = rect
+        continue
+      }
+      items.set(id, {
+        rect,
+        face: 'full',
+        role: id === input.mainId && !input.draft ? 'main' : 'thread',
+        hidden: 0,
+        ...(behind > 0 ? { behind } : {}),
+        ...(host && i === 0 ? { over: true as const } : {})
+      })
     }
-    y = Math.max(y, rect.y + h + THREAD_GAP)
-    const bounds =
-      over && previous
-        ? {
-            x: Math.min(rect.x, previous.rect.x),
-            y: rect.y,
-            w:
-              Math.max(rect.x + rect.w, previous.rect.x + previous.rect.w) -
-              Math.min(rect.x, previous.rect.x),
-            h
-          }
-        : rect
-    rows.push({ id, rect, bounds })
-    if (id === LINEAR_DRAFT_ID) {
-      draftRect = rect
-      continue
-    }
-    items.set(id, {
-      rect,
-      face: 'full',
-      role: id === input.mainId && !input.draft ? 'main' : 'thread',
-      hidden: 0,
-      ...(over ? { over: true as const } : {})
-    })
+    flows.push(rows)
   }
 
-  /* Beside each card of the thread: its fork's other branches and its own expansions. */
-  const columns: Record<CanvasExpansionSide, Column> = {
-    left: { side: 'left', cursor: -Infinity },
-    right: { side: 'right', cursor: -Infinity }
-  }
-  const place = (
-    id: string,
-    column: Column,
-    edge: number,
-    desiredY: number,
-    face: 'full' | 'title',
-    role: LinearRole,
-    depth: number
+  /* Beside each card of a flow: its fork's other branches and its own expansions. */
+  const placeBeside = (
+    rows: ReadonlyArray<{ id: string; rect: CanvasRect }>,
+    read: string | null,
+    behind: number
   ): void => {
-    if (items.has(id) || id === LINEAR_DRAFT_ID) return
-    const size = face === 'full' ? sizeOf(id) : { w: TITLE_WIDTH, h: TITLE_HEIGHT }
-    const indent = depth * UNFOLD_INDENT
-    const x = column.side === 'right' ? edge + SIDE_GAP + indent : edge - SIDE_GAP - indent - size.w
-    const top = Math.max(desiredY, column.cursor)
-    items.set(id, { rect: { x, y: top, ...size }, face, role, hidden: 0 })
-    column.cursor = top + size.h + TITLE_GAP
-    if (!opened.has(id) || depth >= UNFOLD_DEPTH) return
-    const next = [...(children.successors.get(id) ?? []), ...(children.sides.get(id) ?? [])]
-    for (const child of next) place(child, column, edge, column.cursor, 'title', 'child', depth + 1)
+    const columns: Record<CanvasExpansionSide, Column> = {
+      left: { side: 'left', cursor: -Infinity },
+      right: { side: 'right', cursor: -Infinity }
+    }
+    const place = (
+      id: string,
+      column: Column,
+      row: CanvasRect,
+      desiredY: number,
+      role: LinearRole,
+      whole = false
+    ): void => {
+      const face = whole || opened.has(id) ? 'full' : 'title'
+      const size = face === 'full' ? sizeOf(id) : { w: TITLE_WIDTH, h: TITLE_HEIGHT }
+      const x = column.side === 'right' ? row.x + row.w + SIDE_GAP : row.x - SIDE_GAP - size.w
+      const y = Math.max(desiredY, column.cursor)
+      column.cursor = y + size.h + TITLE_GAP
+      // The expansion the next layer reads left its place here, which stays free, so the titles
+      // around it stand where they stood.
+      if (items.has(id)) return
+      items.set(id, {
+        rect: { x, y, ...size },
+        face,
+        role,
+        hidden: 0,
+        ...(behind > 0 ? { behind } : {})
+      })
+    }
+    for (const [index, row] of rows.entries()) {
+      const nextId = rows[index + 1]?.id
+      const card = byId.get(row.id)
+      const parentId = row.id === LINEAR_DRAFT_ID ? input.draft?.parentId : card && upstreamOf(card)
+      const forked =
+        parentId === undefined || (card !== undefined && isSideCard(card))
+          ? []
+          : (children.successors.get(parentId) ?? [])
+      const at = row.id === LINEAR_DRAFT_ID ? forked.length : forked.indexOf(row.id)
+      if (at >= 0) {
+        // "The older branches can be in titles and stacked on the left of the current branch and
+        // the newer on the right."
+        for (const id of forked.slice(0, at)) {
+          place(id, columns.left, row.rect, row.rect.y, 'branch')
+        }
+        for (const id of forked.slice(at + 1)) {
+          place(id, columns.right, row.rect, row.rect.y, 'branch')
+        }
+      }
+      if (row.id === LINEAR_DRAFT_ID) continue
+      // Nothing continues the thread from here (only explorations the model added, which wait to
+      // be switched on): its successors stand beside it as branches.
+      if (nextId === undefined) {
+        for (const id of children.successors.get(row.id) ?? []) {
+          place(id, columns.right, row.rect, row.rect.y, 'branch')
+        }
+      }
+      if (closed.has(row.id)) continue
+      const sides = (children.sides.get(row.id) ?? [])
+        .map((id, order) => ({ id, order, top: anchors.get(id)?.top }))
+        .sort((a, b) =>
+          a.top === undefined || b.top === undefined
+            ? (a.top === undefined ? 1 : 0) - (b.top === undefined ? 1 : 0) || a.order - b.order
+            : a.top - b.top || a.order - b.order
+        )
+      for (const { id, top } of sides) {
+        const side = byId.get(id)
+        if (!side) continue
+        const visual = side.kind === 'message'
+        // "Visual cards … can be displayed in full and closer to the main card instead of in
+        // titles."
+        const whole = visual && row.id === read && !closed.has(id)
+        const column = columns[expansionSide(side, card)]
+        place(id, column, row.rect, row.rect.y + (top ?? 0), visual ? 'visual' : 'expansion', whole)
+      }
+    }
   }
-  for (const [index, row] of rows.entries()) {
-    const nextId = rows[index + 1]?.id
-    const card = byId.get(row.id)
-    const parentId = row.id === LINEAR_DRAFT_ID ? input.draft?.parentId : card && upstreamOf(card)
-    const forked =
-      parentId === undefined || (card !== undefined && isSideCard(card))
-        ? []
-        : (children.successors.get(parentId) ?? [])
-    const at = row.id === LINEAR_DRAFT_ID ? forked.length : forked.indexOf(row.id)
-    const left = row.bounds.x
-    const right = row.bounds.x + row.bounds.w
-    if (at >= 0) {
-      // "The older branches can be in titles and stacked on the left of the current branch and
-      // the newer on the right."
-      for (const id of forked.slice(0, at)) {
-        place(id, columns.left, left, row.rect.y, 'title', 'branch', 0)
-      }
-      for (const id of forked.slice(at + 1)) {
-        place(id, columns.right, right, row.rect.y, 'title', 'branch', 0)
-      }
-    }
-    if (row.id === LINEAR_DRAFT_ID) continue
-    // Nothing continues the thread from here (only explorations the model added, which wait to
-    // be switched on): its successors stand beside it as branches.
-    const nextCard = nextId === undefined ? undefined : byId.get(nextId)
-    const continued =
-      nextId === LINEAR_DRAFT_ID ||
-      (nextCard !== undefined && !isSideCard(nextCard) && upstreamOf(nextCard) === row.id)
-    if (!continued) {
-      for (const id of children.successors.get(row.id) ?? []) {
-        place(id, columns.right, right, row.rect.y, 'title', 'branch', 0)
-      }
-    }
-    if (closed.has(row.id)) continue
-    const sides = (children.sides.get(row.id) ?? [])
-      .filter((id) => id !== nextId)
-      .map((id, order) => ({ id, order, top: anchors.get(id)?.top }))
-      .sort((a, b) =>
-        a.top === undefined || b.top === undefined
-          ? (a.top === undefined ? 1 : 0) - (b.top === undefined ? 1 : 0) || a.order - b.order
-          : a.top - b.top || a.order - b.order
-      )
-    for (const { id, top } of sides) {
-      const side = byId.get(id)
-      if (!side) continue
-      const visual = side.kind === 'message'
-      // "Visual cards … can be displayed in full and closer to the main card instead of in titles."
-      const whole = visual && row.id === input.mainId
-      const column = columns[expansionSide(side, card)]
-      const edge = column.side === 'right' ? right : left
-      place(
-        id,
-        column,
-        edge,
-        row.rect.y + (top ?? 0),
-        whole ? 'full' : 'title',
-        visual ? 'visual' : 'expansion',
-        0
-      )
-    }
+  for (const [depth, rows] of flows.entries()) {
+    placeBeside(rows, layers[depth].read, flows.length - 1 - depth)
   }
 
   /* What hangs from each laid-out card but is not shown. */
