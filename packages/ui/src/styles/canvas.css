@@ -17,6 +17,8 @@
   overflow: hidden;
   cursor: default;
   touch-action: none;
+  /* What lies inside (the tree view above all) stays under the title bar and the view bar. */
+  isolation: isolate;
   background-image: radial-gradient(circle, var(--border-strong) 1px, transparent 1.2px);
 }
 
@@ -2749,7 +2751,7 @@
   transform-origin: 50% 40%;
   transition:
     opacity var(--dur-2) var(--ease-out),
-    transform 420ms var(--canvas-ease-out);
+    transform var(--canvas-settle) var(--canvas-ease);
 }
 
 .canvas-tree.is-shown {
@@ -2762,6 +2764,10 @@
   top: 0;
   left: 0;
   transform-origin: 0 0;
+}
+
+.canvas-tree[data-moving] .canvas-tree-world {
+  will-change: transform;
 }
 
 .canvas-tree-lines {

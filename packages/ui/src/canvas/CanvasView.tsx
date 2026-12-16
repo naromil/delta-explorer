@@ -115,6 +115,8 @@ const PAGE_SHARE = 0.85
 const TREE_TITLE_LIMIT = 24
 /** The line of an expansion's term, just above where the expansion starts. */
 const TERM_LINE = 60
+/** How long the tree view takes to ease out (`.canvas-tree` in `canvas.css`). */
+const TREE_LEAVE_MS = 260
 /** Cards read before the main card, for Alt+Left. */
 const READ_HISTORY_LIMIT = 50
 
@@ -194,7 +196,17 @@ function CanvasBoard({
   useEffect(() => {
     outlineOpenRef.current = outlineOpen
   }, [outlineOpen])
-  const [treeOpen, setTreeOpen] = useState(false)
+  /** Leaving, it is still drawn while it eases back to the cards. */
+  const [tree, setTree] = useState<'closed' | 'open' | 'leaving'>('closed')
+  const treeOpen = tree === 'open'
+  const closeTree = useCallback((): void => {
+    setTree((now) => (now === 'open' ? 'leaving' : now))
+  }, [])
+  useEffect(() => {
+    if (tree !== 'leaving') return
+    const timer = window.setTimeout(() => setTree('closed'), TREE_LEAVE_MS)
+    return () => window.clearTimeout(timer)
+  }, [tree])
   const [animating, setAnimating] = useState(false)
   const [listMenu, setListMenu] = useState<ContextMenuState | null>(null)
   const [exportState, setExportState] = useState<CanvasExportState>('idle')
@@ -346,6 +358,17 @@ function CanvasBoard({
     [setViewport]
   )
 
+  /** Puts the view somewhere at once, where easing would show the cards sliding in. */
+  const placeAt = useCallback(
+    (next: { x: number; y: number }): void => {
+      motionRef.current?.settle()
+      const view = { x: next.x, y: next.y, zoom: 1 }
+      paintViewport(view)
+      setViewport(view)
+    },
+    [paintViewport, setViewport]
+  )
+
   const pointerInWorld = useCallback((e: { clientX: number; clientY: number }): CanvasPoint => {
     const box = surfaceRef.current?.getBoundingClientRect()
     return screenToWorld(viewportRef.current, {
@@ -483,15 +506,13 @@ function CanvasBoard({
     const { height } = surfaceBox
     if (!placed) {
       aimRef.current = null
-      glideTo({ x: columnCentre(), y: jumpView(item.rect, height) })
+      placeAt({ x: columnCentre(), y: jumpView(item.rect, height) })
       return
     }
     const shift = readerShift(placed.layout.items, layout.items, viewportRef.current.y, height)
     if (shift !== 0) {
       motionRef.current?.settle()
-      const next = { ...viewportRef.current, y: viewportRef.current.y - shift }
-      paintViewport(next)
-      setViewport(next)
+      placeAt({ x: viewportRef.current.x, y: viewportRef.current.y - shift })
     }
     const asked = aimRef.current?.id === mainId ? aimRef.current : null
     if (!asked && placed.mainId === mainId) return
@@ -501,7 +522,7 @@ function CanvasBoard({
       ? revealView({ ...asked.line, y: asked.line.y + shift }, view, height)
       : viewFor(asked?.aim ?? 'stay', item.rect, view, height)
     glideTo({ x: columnCentre(), y })
-  }, [columnCentre, glideTo, layout, mainId, paintViewport, setViewport, surfaceBox, treeOpen])
+  }, [columnCentre, glideTo, layout, mainId, placeAt, surfaceBox, treeOpen])
 
   const recentre = useCallback((): void => {
     if (mainRef.current !== null) aimAt(mainRef.current, 'jump')
@@ -512,8 +533,11 @@ function CanvasBoard({
     if (surfaceBox.width === 0) return
     const view = viewportRef.current
     const x = columnCentre()
-    if (Math.abs(view.x - x) > 0.5) glideTo({ x, y: view.y })
-  }, [columnCentre, glideTo, surfaceBox.width])
+    if (Math.abs(view.x - x) <= 0.5) return
+    // An empty canvas just opened has nothing on it to ease.
+    if (placedRef.current === null && layoutRef.current.draft === null) placeAt({ x, y: view.y })
+    else glideTo({ x, y: view.y })
+  }, [columnCentre, glideTo, placeAt, surfaceBox.width])
 
   /* ---- Navigation ---- */
 
@@ -613,7 +637,7 @@ function CanvasBoard({
 
   const openTree = useCallback((): void => {
     setDraft(null)
-    setTreeOpen(true)
+    setTree('open')
   }, [])
   const openTreeRef = useRef(openTree)
   useEffect(() => {
@@ -623,10 +647,10 @@ function CanvasBoard({
   /** Out of the tree view onto a card, which is then read. */
   const pickInTree = useCallback(
     (id: string): void => {
-      setTreeOpen(false)
+      closeTree()
       focusCard(id, true)
     },
-    [focusCard]
+    [closeTree, focusCard]
   )
 
   /* ---- Titles the layout shows ---- */
@@ -1068,11 +1092,14 @@ function CanvasBoard({
 
   /* ---- The composer: it stands in the thread after the card it continues ---- */
 
-  const openDraft = useCallback((next: Omit<Draft, 'key'>): void => {
-    followRef.current = true
-    setTreeOpen(false)
-    setDraft({ unfixed: BOTH_AXES, ...next, key: ++draftKeyRef.current })
-  }, [])
+  const openDraft = useCallback(
+    (next: Omit<Draft, 'key'>): void => {
+      followRef.current = true
+      closeTree()
+      setDraft({ unfixed: BOTH_AXES, ...next, key: ++draftKeyRef.current })
+    },
+    [closeTree]
+  )
 
   /** A draft after a card, as wide as it (a branch inherits its width, T87). */
   const continueCard = useCallback(
@@ -1242,7 +1269,7 @@ function CanvasBoard({
     selectedRef,
     linksRef,
     closeHelp: helpOpen ? () => setHelpOpen(false) : null,
-    closeTree: treeOpen ? () => setTreeOpen(false) : null,
+    closeTree: treeOpen ? closeTree : null,
     cancelPicking: linkingPassage ? () => setLinkingPassage(null) : null,
     cancelDraft: draft
       ? () => {
@@ -1588,8 +1615,9 @@ function CanvasBoard({
     )
     currentIdRef.current = id
     setDraft(null)
-    // "Every new card … switches on and becomes the main card."
-    select([id])
+    // "Every new card … switches on and becomes the main card." One that starts a session stands
+    // in the middle, whatever was read before it on this canvas.
+    select([id], draftParent ? undefined : 'jump')
   }
 
   const cancelDraft = (): void => {
@@ -1942,15 +1970,16 @@ function CanvasBoard({
             ) : null}
           </div>
           {showEmpty ? <CanvasEmpty /> : null}
-          {treeOpen ? (
+          {tree !== 'closed' ? (
             <CanvasTreeView
               cards={cards}
               labelOf={(card) => cardLabel(card, canvas)}
               thread={threadIds}
               mainId={mainId}
               size={surfaceBox}
+              leaving={tree === 'leaving'}
               onPick={pickInTree}
-              onClose={() => setTreeOpen(false)}
+              onClose={closeTree}
             />
           ) : null}
         </div>
@@ -1981,7 +2010,7 @@ function CanvasBoard({
         <CanvasViewBar
           treeOpen={treeOpen}
           helpOpen={helpOpen}
-          onToggleTree={() => (treeOpen ? setTreeOpen(false) : openTree())}
+          onToggleTree={() => (treeOpen ? closeTree() : openTree())}
           onToggleHelp={() => setHelpOpen((open) => !open)}
         />
 

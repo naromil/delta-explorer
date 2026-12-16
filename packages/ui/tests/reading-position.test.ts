@@ -67,6 +67,12 @@ describe('scrolling', () => {
     expect(scrolledView(300, 250, cards, HEIGHT)).toBe(250)
   })
 
+  it('keeps cards that all fit in the middle', () => {
+    const one = [{ y: 0, h: 200 }]
+    expect(scrolledView(350, -400, one, HEIGHT)).toBe(350)
+    expect(scrolledView(350, 900, one, HEIGHT)).toBe(350)
+  })
+
   it('goes nowhere on an empty canvas', () => {
     expect(scrolledView(120, -400, [], HEIGHT)).toBe(120)
   })

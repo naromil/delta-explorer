@@ -56,7 +56,7 @@ export function viewFor(aim: ViewAim, card: Span, view: number, height: number):
 
 /**
  * A scroll from `view` to `next`, held to the cards: the first stops under the title bar and the
- * last in the middle of the view. A view already past an end can only come back. With nothing on
+ * last in the middle of the view, and cards that all fit stay in the middle. A view already past an end can only come back. With nothing on
  * the plane there is nowhere to go.
  */
 export function scrolledView(
@@ -69,7 +69,9 @@ export function scrolledView(
   const top = Math.min(...spans.map((span) => span.y))
   const bottom = Math.max(...spans.map((span) => span.y + span.h))
   const highest = Math.max(READING_TOP, (height - (bottom - top)) / 2) - top
-  const lowest = Math.min(height / 2 - bottom, highest)
+  // What fits in the view has nothing to scroll to, so it stays in the middle.
+  const fits = bottom - top + READING_TOP * 2 <= height
+  const lowest = fits ? highest : Math.min(height / 2 - bottom, highest)
   return next > view
     ? Math.max(view, Math.min(next, highest))
     : Math.min(view, Math.max(next, lowest))

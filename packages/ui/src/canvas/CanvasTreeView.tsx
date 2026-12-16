@@ -6,13 +6,14 @@
  * it reads as zooming out rather than a mode. A click, or Enter on a node, reads that card; the
  * arrows go from node to node.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CanvasCard } from '@delta/core/canvas'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import type { CanvasCard, CanvasViewport } from '@delta/core/canvas'
 import type { CanvasTreeNode, TreeDirection } from '@delta/core/linear-canvas'
 import { TREE_ROW, canvasTree, treeStep } from '@delta/core/linear-canvas'
+import type { ViewportMotion } from '../lib/viewport-motion'
+import { createViewportMotion } from '../lib/viewport-motion'
+import { TREE_MARGIN, treeViewWithin, zoomedAbout } from './tree-position'
 
-/** Space around the tree inside the view, in screen pixels. */
-const TREE_MARGIN = 64
 const MAX_TREE_SCALE = 1.25
 /** Below this the titles cannot be read, so a larger tree is panned instead of shrunk. */
 const MIN_FIT_SCALE = 0.75
@@ -28,6 +29,8 @@ interface CanvasTreeViewProps {
   thread: ReadonlySet<string>
   mainId: string | null
   size: { width: number; height: number }
+  /** On its way out: it eases back to the size of the cards and takes no more input. */
+  leaving: boolean
   onPick: (id: string) => void
   /** Zooming in past the largest size goes back to reading. */
   onClose: () => void
@@ -64,6 +67,7 @@ export default function CanvasTreeView({
   thread,
   mainId,
   size,
+  leaving,
   onPick,
   onClose
 }: CanvasTreeViewProps): React.JSX.Element {
@@ -73,13 +77,6 @@ export default function CanvasTreeView({
   const [shown, setShown] = useState(false)
   const buttonsRef = useRef(new Map<string, HTMLButtonElement>())
   const mainIdRef = useRef(mainId)
-
-  // Eased in on the frame after it mounts, from a little larger, as if the view zoomed out.
-  useLayoutEffect(() => {
-    const frame = requestAnimationFrame(() => setShown(true))
-    buttonsRef.current.get(mainIdRef.current ?? '')?.focus({ preventScroll: true })
-    return () => cancelAnimationFrame(frame)
-  }, [])
 
   const bounds = useMemo(() => {
     if (nodes.length === 0) return { x: 0, y: 0, w: 1, h: 1 }
@@ -94,26 +91,62 @@ export default function CanvasTreeView({
     (size.height - TREE_MARGIN * 2) / bounds.h
   )
   // The whole tree when it can be read so; else readable, around the main card, and panned.
-  const [view, setView] = useState<{ x: number; y: number; scale: number } | null>(null)
+  const [view, setView] = useState<CanvasViewport | null>(null)
   const start = useMemo(() => {
-    const scale = Math.max(fit, Math.min(MIN_FIT_SCALE, MAX_TREE_SCALE))
+    const zoom = Math.max(fit, MIN_FIT_SCALE)
     const main = mainId === null ? undefined : nodeById.get(mainId)
     const centre =
       fit >= MIN_FIT_SCALE || !main
         ? { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }
         : { x: main.x, y: main.y }
-    return {
-      x: size.width / 2 - centre.x * scale,
-      y: size.height / 2 - centre.y * scale,
-      scale
-    }
+    return treeViewWithin(
+      {
+        x: size.width / 2 - centre.x * zoom,
+        y: size.height / 2 - centre.y * zoom,
+        zoom
+      },
+      bounds,
+      size
+    )
   }, [bounds, fit, mainId, nodeById, size])
-  const { scale, ...offset } = view ?? start
+
+  /* Like the board's plane, the tree is moved frame by frame without rendering it. */
   const treeRef = useRef<HTMLDivElement>(null)
-  const viewRef = useRef(view ?? start)
-  useEffect(() => {
-    viewRef.current = view ?? start
-  }, [start, view])
+  const worldRef = useRef<HTMLDivElement>(null)
+  const viewRef = useRef(start)
+  const motionRef = useRef<ViewportMotion | null>(null)
+  const paint = useCallback((next: CanvasViewport): void => {
+    viewRef.current = next
+    const { x, y, zoom } = next
+    if (worldRef.current) {
+      worldRef.current.style.transform = `translate(${x}px, ${y}px) scale(${zoom})`
+    }
+    treeRef.current?.style.setProperty('--tree-scale', String(zoom))
+  }, [])
+  useLayoutEffect(() => paint(view ?? start), [paint, start, view])
+  useLayoutEffect(() => {
+    const motion = createViewportMotion({
+      read: () => viewRef.current,
+      paint,
+      commit: setView,
+      setMoving: (moving) => treeRef.current?.toggleAttribute('data-moving', moving)
+    })
+    motionRef.current = motion
+    return () => motion.cancel()
+  }, [paint])
+  /** Eases to a view, held to the tree; `immediate` for a drag, which already moves in small steps. */
+  const steer = useCallback(
+    (change: (view: CanvasViewport) => CanvasViewport, immediate = false): void =>
+      motionRef.current?.steer((from) => treeViewWithin(change(from), bounds, size), immediate),
+    [bounds, size]
+  )
+
+  // Eased in on the frame after it mounts, from a little larger, as if the view zoomed out.
+  useLayoutEffect(() => {
+    const frame = requestAnimationFrame(() => setShown(true))
+    buttonsRef.current.get(mainIdRef.current ?? '')?.focus({ preventScroll: true })
+    return () => cancelAnimationFrame(frame)
+  }, [])
 
   // In the tree view the wheel pans and Ctrl+wheel zooms; zooming in past the largest goes back.
   useEffect(() => {
@@ -122,59 +155,60 @@ export default function CanvasTreeView({
     const onWheel = (e: WheelEvent): void => {
       e.preventDefault()
       e.stopPropagation()
-      const current = viewRef.current
       if (e.ctrlKey || e.metaKey) {
-        if (e.deltaY < 0 && current.scale >= MAX_TREE_SCALE) {
+        const closer = e.deltaY < 0
+        if (closer && viewRef.current.zoom >= MAX_TREE_SCALE) {
           onClose()
           return
         }
-        const next = Math.min(
-          MAX_TREE_SCALE,
-          Math.max(MIN_TREE_SCALE, current.scale * (e.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP))
-        )
         const box = tree.getBoundingClientRect()
         const at = { x: e.clientX - box.left, y: e.clientY - box.top }
-        const k = next / current.scale
-        setView({ x: at.x - (at.x - current.x) * k, y: at.y - (at.y - current.y) * k, scale: next })
+        steer((from) => {
+          const zoom = from.zoom * (closer ? ZOOM_STEP : 1 / ZOOM_STEP)
+          return zoomedAbout(from, Math.min(MAX_TREE_SCALE, Math.max(MIN_TREE_SCALE, zoom)), at)
+        })
         return
       }
       const dx = e.shiftKey && e.deltaX === 0 ? e.deltaY : e.deltaX
       const dy = e.shiftKey && e.deltaX === 0 ? 0 : e.deltaY
-      setView({ ...current, x: current.x - dx, y: current.y - dy })
+      steer((from) => ({ ...from, x: from.x - dx, y: from.y - dy }))
     }
     tree.addEventListener('wheel', onWheel, { passive: false })
     return () => tree.removeEventListener('wheel', onWheel)
-  }, [onClose])
+  }, [onClose, steer])
 
   // A drag on the empty tree pans it.
-  const dragRef = useRef<{ x: number; y: number; from: { x: number; y: number } } | null>(null)
+  const dragRef = useRef<{ x: number; y: number; from: CanvasViewport } | null>(null)
   const handlePointerDown = (e: React.PointerEvent): void => {
     if (e.button !== 0 || (e.target as Element).closest('button')) return
-    const current = viewRef.current
-    dragRef.current = { x: e.clientX, y: e.clientY, from: { x: current.x, y: current.y } }
+    motionRef.current?.settle()
+    dragRef.current = { x: e.clientX, y: e.clientY, from: viewRef.current }
     e.currentTarget.setPointerCapture(e.pointerId)
   }
   const handlePointerMove = (e: React.PointerEvent): void => {
     const drag = dragRef.current
     if (!drag) return
-    setView({
-      ...viewRef.current,
-      x: drag.from.x + e.clientX - drag.x,
-      y: drag.from.y + e.clientY - drag.y
-    })
+    const { from } = drag
+    const to = { ...from, x: from.x + e.clientX - drag.x, y: from.y + e.clientY - drag.y }
+    steer(() => to, true)
   }
   // Focus that lands outside the view brings its node in; the tree itself never scrolls.
   const handleFocus = (node: CanvasTreeNode): void => {
-    const current = viewRef.current
     const into = (at: number, half: number, room: number): number =>
       at - half < 0 ? half - at : at + half > room ? room - half - at : 0
-    const dx = into(
-      current.x + node.x * current.scale,
-      (node.width / 2) * current.scale + FOCUS_MARGIN,
-      size.width
-    )
-    const dy = into(current.y + node.y * current.scale, FOCUS_MARGIN * 2, size.height)
-    if (dx !== 0 || dy !== 0) setView({ ...current, x: current.x + dx, y: current.y + dy })
+    const moved = (from: CanvasViewport): CanvasViewport => ({
+      ...from,
+      x:
+        from.x +
+        into(from.x + node.x * from.zoom, (node.width / 2) * from.zoom + FOCUS_MARGIN, size.width),
+      y: from.y + into(from.y + node.y * from.zoom, FOCUS_MARGIN * 2, size.height)
+    })
+    const now = viewRef.current
+    const next = moved(now)
+    // A view still on its way somewhere may be leaving the node, so that one is always steered.
+    if (next.x !== now.x || next.y !== now.y || treeRef.current?.hasAttribute('data-moving')) {
+      steer(moved)
+    }
   }
   const handleKeyDown = (e: React.KeyboardEvent, node: CanvasTreeNode): void => {
     const direction = ARROWS[e.key]
@@ -206,19 +240,16 @@ export default function CanvasTreeView({
   return (
     <div
       ref={treeRef}
-      className={`canvas-tree${shown ? ' is-shown' : ''}`}
+      className={`canvas-tree${shown && !leaving ? ' is-shown' : ''}`}
+      inert={leaving}
       role="tree"
       aria-label="All cards on this canvas"
-      style={{ '--tree-scale': scale } as React.CSSProperties}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={() => (dragRef.current = null)}
       onPointerCancel={() => (dragRef.current = null)}
     >
-      <div
-        className="canvas-tree-world"
-        style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}
-      >
+      <div ref={worldRef} className="canvas-tree-world">
         <svg className="canvas-tree-lines" aria-hidden="true">
           {/* The thread's line last, so no other crosses over it. */}
           {nodes.filter((node) => !thread.has(node.id)).map(edge)}
