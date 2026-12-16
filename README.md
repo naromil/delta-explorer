@@ -1,11 +1,12 @@
 # Delta Explorer
 
 **An AI helper for learning anything.** Ask a question, then dig into any part of the answer
-without losing your place: expand a phrase inline, branch it onto a canvas, and follow the
-passages the answer itself points you to. Bring your own model; everything stays on your machine.
+without losing your place. The conversation reads down the middle like a page, and everything you
+open from it stands beside it or lies on top. Bring your own model; everything stays on your machine.
 
-![A canvas in Delta Explorer: an answer about gradient descent with a live graph, and two cards
-branched from it, a step-by-step trace and a concept map](docs/screenshots/canvas.png)
+![The canvas in Delta Explorer: an answer about gradient descent with the next question joined below
+it, a live graph card and a branch on its left, and the expansions of two of its terms beside
+it](docs/screenshots/canvas.png)
 
 <p align="center">
   <a href="https://github.com/naromil/delta-explorer/releases/latest"><b>Download for Linux, macOS or Windows</b></a>
@@ -15,32 +16,49 @@ branched from it, a step-by-step trace and a concept map](docs/screenshots/canva
   <a href="#development">Build from source</a>
 </p>
 
-## Think on a canvas
+## Expansions, in layers
 
-Draw a rectangle and ask. The card grows to fit its answer, and answers can draw what words
-explain badly: function graphs with sliders, step-by-step traces, charts, flows, timelines,
-concept maps and drawings of their own. Nothing the model writes runs as code. Expand a phrase
-in a card and its answer gets a card of its own, joined to where it came from, so a whole line
-of questions stays in view.
+![The expansion of "learning rate" open over the answer it came from, with a step-by-step trace inside
+and an expansion of its own beside it, while the thread behind is gray](docs/screenshots/layers.png)
 
-## Expand anything, right where you read it
+Select any words and press `Ctrl+E`, with a question of your own or none. The answer opens as a card
+**on top of the one you were reading**, right under the words it explains, and the thread behind it
+goes gray but stays exactly where it was. Expand something in there and you are one layer deeper. `↑`
+or a click on the gray brings you back to the line you left.
+
+When you are not reading them, expansions wait beside the text as titles, level with their words.
+
+## Cards that draw
+
+When words explain something badly, the model adds a **visual card** next to its answer: function
+graphs with sliders, step-by-step traces, charts, flows, timelines, networks, concept maps, and
+drawings of its own that move as you drag. You can drag **t** in the graph above and watch the slope
+change. The model writes a description and the app draws it; nothing it writes runs as code.
+
+## A thread that stays in order
+
+- **Keep asking** with `Enter`. The next card joins the one above, and its height follows the answer.
+- **Branch** by asking something else from the same card. `←` and `→` switch between the branches, and
+  the others wait beside the thread as titles.
+- **Transform** (`Ctrl+T`) rewrites a passage in place: simpler, shorter, as a list, or however you ask.
+- **Guidance marks**, the dashed outlines, point at a few passages worth a closer look: where the answer
+  stops short (_Explore_), or where it pushes against what you probably think (_Delta_).
+- **Zoom out** to see the whole conversation as a tree. Every step has a key; press `?` to see them.
+
+## Prefer a plain chat?
 
 ![The chat view: an answer about hash tables with an inline expansion open in the middle of a
 sentence, and a guidance mark on "hash function" asking "What makes a hash function
 good?"](docs/screenshots/chat.png)
 
-Select any words in an answer and press `Ctrl+E` (or right-click) for a definition, an
-explanation or your own question. The answer opens inline as a foldable frame, knows the
-conversation so far, and can nest. After each answer, dashed **guidance marks** point at a few
-passages worth exploring: where the answer stops short (_Explore_), or where it pushes against
-what you probably think (_Delta_). Hover one to expand it or silence it.
+Turn it on in Settings → General. There, expansions open inside the sentence as frames you can fold.
 
 ## Look things up over any app
 
 ![The look-up popup with a paragraph about photosynthesis as context and an answer about how
 its two stages connect](docs/screenshots/lookup.png)
 
-`Ctrl+Shift+D` opens an always-on-top popup over whatever you are reading. It can take the
+Also in Settings → General: `Ctrl+Shift+D` opens an always-on-top popup over whatever you are reading. It can take the
 clipboard or a screen capture (read locally with OCR) as context, and any look-up continues in
 the full chat.
 
