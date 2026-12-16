@@ -22,9 +22,17 @@ import {
   writeMemory
 } from './memory-store.js';
 
-const ASSISTANT_MAX_STEPS = 10;
-/** The curator reads, rewrites several files and refreshes meta-files in one pass. */
-const CURATOR_MAX_STEPS = 25;
+/**
+ * Who the tools are for: an answer only reads the base; the notes pass after it and the
+ * curator (the daily dream) write. The curator reads, rewrites several files and refreshes
+ * meta-files in one pass, hence its steps.
+ */
+const MODES = {
+  answer: { writer: 'assistant', maxSteps: 10, writes: false },
+  notes: { writer: 'notes', maxSteps: 6, writes: true },
+  curator: { writer: 'curator', maxSteps: 25, writes: true }
+};
+const READ_TOOLS = new Set(['memory_ls', 'memory_cat', 'memory_grep']);
 
 const pathProperty = { type: 'string', description: MEMORY_PATH_HINT };
 
@@ -100,31 +108,32 @@ export function createMemoryTools(onChange) {
   ];
 }
 
-async function catalogSaysNoTools(target) {
+export async function catalogSaysNoTools(target) {
   const model = await getCachedModel(target.providerType, target.model);
   return model !== null && !model.toolCall;
 }
 
 /**
- * The memory tools for one request against `target`. Never throws: memory
- * problems must not be why a message fails. A curator pass treats `undefined`
- * as a failure, since it can do nothing else.
+ * The memory tools for one request against `target`; `mode` is a key of MODES. Never throws:
+ * memory problems must not be why a message fails. A writing pass treats `undefined` as a
+ * failure, since it can do nothing else.
  *
- * Without tools (a catalog-known tool-less model) chat and look-up still get
- * the auto-loaded notes as plain text via `fallbackMessages`.
+ * Without tools (a catalog-known tool-less model) an answer still gets the auto-loaded notes
+ * as plain text via `fallbackMessages`.
  */
-export async function memoryAgentFor(role, target, messages, onChange) {
+export async function memoryAgentFor(mode, target, messages, onChange) {
+  const { writer, maxSteps, writes } = MODES[mode];
   try {
-    const curating = role === 'kb-maintenance';
     const autoLoaded = await readAutoLoadedMemories();
     const fallbackMessages = withInstructions(messages, buildAutoLoadedMemoryPrompt(autoLoaded));
-    if (await catalogSaysNoTools(target)) return { agent: undefined, messages: curating ? messages : fallbackMessages };
+    if (await catalogSaysNoTools(target)) return { agent: undefined, messages: writes ? messages : fallbackMessages };
+    const tools = createMemoryTools(onChange);
     return {
       agent: {
-        tools: createMemoryTools(onChange),
-        instructions: buildMemoryPrompt(await listMemories('.'), autoLoaded, curating ? 'curator' : 'assistant'),
-        maxSteps: curating ? CURATOR_MAX_STEPS : ASSISTANT_MAX_STEPS,
-        toolsRequired: curating,
+        tools: writes ? tools : tools.filter((tool) => READ_TOOLS.has(tool.name)),
+        instructions: buildMemoryPrompt(await listMemories('.'), autoLoaded, writer),
+        maxSteps,
+        toolsRequired: writes,
         fallbackMessages
       },
       messages

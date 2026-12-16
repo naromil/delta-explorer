@@ -1,9 +1,9 @@
 /**
- * Timing and selection policy for the dream, the daily Knowledge Base review (T91).
+ * Timing and selection policy for the dream, the daily Knowledge Base review (T91), in both apps.
  *
- * Pure functions only: the scheduler in `maintenance.ts` owns timers, disk and
- * IPC, so the decisions that matter (when to run, what to run on, how long to
- * back off) can be tested without Electron.
+ * Pure functions only: each app's scheduler (`kb/maintenance.ts` on the desktop, `kb.js` in the
+ * extension) owns timers, storage and messages, so the decisions that matter (when to run, what
+ * to run on, how long to back off) can be tested without either.
  */
 
 /** About once a day: the next dream is due this long after the last one finished. */

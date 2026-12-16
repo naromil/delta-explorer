@@ -1,27 +1,23 @@
-import { createHash } from 'crypto'
-import { buildKbMemorySystemPrompt } from '@delta/core/prompts'
-import { normalizeCanvasLayout } from '@delta/core/canvas'
-import type { CanvasRecord, ConversationRecord, Turn } from '@delta/core/conversation'
-import type { ExpansionNode } from '@delta/core/rich-text'
-import { highlightedPassages } from '@delta/core/rich-text'
-import { guidanceOutcomes } from '@delta/core/guidance'
-import type { TransformNote } from '@delta/core/rich-text'
-import { transformNotesIn } from '@delta/core/transform'
-import type { ProviderMessage } from '../provider'
+/**
+ * What the dream reads (T91): each conversation as the curator's material, with a key per item, so
+ * the next dream reads only what came after. Both apps curate with it. Pure: the app brings the
+ * hash, and the extension what it knows of the pages a conversation is about.
+ */
+
+import { normalizeCanvasLayout } from './canvas'
+import type { CanvasRecord, ConversationRecord, Turn } from './conversation'
+import { guidanceOutcomes } from './guidance'
+import { highlightedPassages, type ExpansionNode, type TransformNote } from './rich-text'
+import { transformNotesIn } from './transform'
 
 const ANSWER_LIMIT = 300
 
 /**
- * What the dream has read of a conversation (T91): one key per exchange, expanded term,
- * highlight, answered mark and transform, from its content, so an item the user changed counts
- * as new again and the stored keys never depend on ids or order.
+ * One item's key: one per exchange, expanded term, highlight, answered mark and transform, from
+ * its content, so an item the user changed counts as new again and the stored keys never depend
+ * on ids or order.
  */
-function keyOf(...parts: Array<string | undefined>): string {
-  return createHash('sha1')
-    .update(parts.map((part) => part ?? '').join('\u0000'))
-    .digest('hex')
-    .slice(0, 16)
-}
+type KeyOf = (...parts: Array<string | undefined>) => string
 
 /** One question and its answer. `parentId` is the exchange whose history it continues. */
 interface Exchange {
@@ -130,11 +126,18 @@ function linearExchanges(turns: Turn[]): Exchange[] {
   return exchanges
 }
 
+/** The turns holding a page's text (the extension's page cards), which nobody said. */
+function pageTurnsOf(record: ConversationRecord): Set<number> {
+  if (record.source !== 'canvas') return new Set()
+  const { cards } = normalizeCanvasLayout(record.canvas, record.state.turns)
+  return new Set(cards.flatMap((card) => (card.kind === 'page' ? [card.turnId] : [])))
+}
+
 /** A canvas keeps its turns in creation order, so only its cards say what follows what. */
 function canvasExchanges(record: CanvasRecord): Exchange[] {
   const { turns } = record.state
   const { cards } = normalizeCanvasLayout(record.canvas, turns)
-  const placed = new Set<number>()
+  const placed = pageTurnsOf(record)
   const exchanges: Exchange[] = []
   for (const card of cards) {
     if (card.kind !== 'message') continue
@@ -189,7 +192,7 @@ function splitIntoThreads(exchanges: Exchange[]): Thread[] {
   return threads
 }
 
-function exchangeKey({ question, answer }: Exchange): string {
+function exchangeKey(keyOf: KeyOf, { question, answer }: Exchange): string {
   return keyOf('exchange', question?.content, answer && !answer.error ? answer.content : '')
 }
 
@@ -218,7 +221,13 @@ export interface ConversationMaterial {
 }
 
 export interface MaterialOptions {
+  /** A short digest of an item's content; what the dream read is remembered by it. */
+  hash: (text: string) => string
   beliefs?: boolean
+  /** Lines on what the conversation is about, such as the page it was asked on; never a reason to read it. */
+  about?: string[]
+  /** Notes the user wrote on the canvas. */
+  notes?: string[]
   /** Keys reviewed by an earlier dream: those items are left out. Absent means read it all. */
   reviewed?: ReadonlySet<string>
 }
@@ -230,8 +239,9 @@ export interface MaterialOptions {
  */
 export function buildConversationMaterial(
   record: ConversationRecord,
-  options: MaterialOptions = {}
+  options: MaterialOptions
 ): ConversationMaterial {
+  const keyOf: KeyOf = (...items) => options.hash(items.map((item) => item ?? '').join('\u0000'))
   const keys: string[] = []
   let fresh = false
   /** Records the item's key; true when it is to be listed. */
@@ -248,6 +258,7 @@ export function buildConversationMaterial(
     `Source: ${record.source}`,
     // Belief notes cite the conversation each quote comes from.
     ...(options.beliefs ? [`Conversation id: ${record.id}`] : []),
+    ...(options.about ?? []),
     ...(partial ? ['Reviewed before: only what is new since then is listed.'] : []),
     '---'
   ]
@@ -268,7 +279,7 @@ export function buildConversationMaterial(
     const lines: string[] = []
     let skipped = 0
     for (const exchange of thread.exchanges) {
-      if (take(exchangeKey(exchange))) {
+      if (take(exchangeKey(keyOf, exchange))) {
         if (skipped > 0) {
           lines.push(`- (${skipped} earlier exchange${skipped === 1 ? '' : 's'} reviewed before)`)
           skipped = 0
@@ -293,6 +304,15 @@ export function buildConversationMaterial(
     questionLines.push(...lines)
   }
 
+  // What the user expanded or highlighted in a page's own text is theirs, though the text is not.
+  const pageTurns = pageTurnsOf(record)
+  for (const turn of record.state.turns) {
+    if (!pageTurns.has(turn.id)) continue
+    collectExpansionContexts(turn.content, turn.expansions, expansionSummaries)
+    collectHighlights(undefined, turn.content, turn.highlights, turn.expansions, highlights)
+  }
+
+  const newNotes = (options.notes ?? []).filter((note) => take(keyOf('note', note)))
   const newHighlights = highlights.filter((item) =>
     take(keyOf('highlight', item.passage, item.question))
   )
@@ -308,6 +328,12 @@ export function buildConversationMaterial(
 
   if (questionLines.length > 0) {
     parts.push('Questions:', ...questionLines, '')
+  }
+
+  if (newNotes.length > 0) {
+    parts.push('Notes the user wrote on the canvas:')
+    for (const note of newNotes) parts.push('- ' + clipAnswer(note))
+    parts.push('')
   }
 
   if (newHighlights.length > 0) {
@@ -359,23 +385,10 @@ export function buildConversationMaterial(
   return { text: parts.join('\n'), keys, fresh }
 }
 
-/** All of one conversation, as a manual re-analysis reads it. */
-export function buildSingleMaterial(
-  record: ConversationRecord,
-  options: { beliefs?: boolean } = {}
-): string {
-  return buildConversationMaterial(record, options).text
-}
-
 /** Conversations in one curator pass are set apart by this line. */
 export const MATERIAL_SEPARATOR = '\n\n=====\n\n'
 
-export function buildKbMemoryMessages(materialsText: string, beliefs = false): ProviderMessage[] {
-  return [
-    { role: 'system', content: buildKbMemorySystemPrompt(beliefs) },
-    {
-      role: 'user',
-      content: `Update the document base from these conversations, each set apart by a line of =====:\n\n${materialsText}`
-    }
-  ]
+/** The curator's request, after its system prompt. */
+export function buildKbMemoryRequest(materialsText: string): string {
+  return `Update the document base from these conversations, each set apart by a line of =====:\n\n${materialsText}`
 }

@@ -197,11 +197,11 @@ export function createSettingsView(host, app) {
           ['none', 'None (no automatic context)']
         ], (v) => queueSettingsSave({ pageContext: v })), 'What the toolbar look-up sends along with your question. The context is shown before you ask and can be removed.'),
         field('Expand bar on web pages', toggle(settings.pageSelectionBar, 'Shown over any text you select', 'Only inside answers; use right-click or the shortcut on pages', (v) => queueSettingsSave({ pageSelectionBar: v }))),
-        field('Automatic memory updates', toggle(settings.kbAutoMaintain, 'New chats and page expansions update memories in the background', 'Only learn when Analyze is pressed', (v) => queueSettingsSave({ kbAutoMaintain: v })),
-          'Delta Explorer curates your conversations into private markdown notes that personalize every answer. Runs use the Knowledge Base Maintenance model, which must support tool calling.')),
+        field('Automatic memory updates', toggle(settings.kbAutoMaintain, 'Once a day, new chats, look-ups and page expansions are reviewed into your notes', 'Reviewed only when Analyze now is pressed', (v) => queueSettingsSave({ kbAutoMaintain: v })),
+          'Delta Explorer keeps private markdown notes that personalize every answer. Your chat model adds quick notes after a chat or canvas answer, whether this is on or off. The review uses the Knowledge Base Maintenance model, which must support tool calling.')),
       h('div.card.settings-privacy',
         h('h2', { text: 'Privacy' }),
-        h('p', { text: 'Everything stays in this browser profile except requests to the model providers you configure (and the public models.dev model list). Expanding or looking up sends the selected text and nearby page text to your look-up model; chats go to your chat model; memory curation sends conversation summaries to the Knowledge Base Maintenance model. API keys are kept in extension storage on this device. No telemetry, no accounts.' })));
+        h('p', { text: 'Everything stays in this browser profile except requests to the model providers you configure (and the public models.dev model list). Expanding or looking up sends the selected text and nearby page text to your look-up model; chats go to your chat model; after a chat or canvas answer, your chat model reads the exchange once more to take notes; the daily review sends conversation summaries to the Knowledge Base Maintenance model. API keys are kept in extension storage on this device. No telemetry, no accounts.' })));
   }
 
   /* ---- Models ---- */

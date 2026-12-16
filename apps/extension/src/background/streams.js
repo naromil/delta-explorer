@@ -13,6 +13,7 @@ import { buildContextBudget } from './context.js';
 import { callProviderStream, CANCEL_MESSAGE, resolveTarget } from './provider.js';
 import { memoryAgentFor } from './memory-tools.js';
 import { getCachedModel } from './model-catalog.js';
+import { takeNotes } from './notes.js';
 import { saveExpansionRecord } from './expansion-records.js';
 import { keepAlive } from './keep-alive.js';
 import {
@@ -151,7 +152,7 @@ export function handleStreamPort(port, { onMemoryChanged }) {
 
       const target = await resolveTarget(role);
       messages = await fitImages(messages, target);
-      const memory = await memoryAgentFor(role, target, messages, onMemoryChanged);
+      const memory = await memoryAgentFor('answer', target, messages, onMemoryChanged);
       const budgeted = await buildContextBudget(memory.messages, target);
       const agent = memory.agent ? { ...memory.agent, fallbackMessages: await buildContextBudget(memory.agent.fallbackMessages, target) } : undefined;
 
@@ -163,6 +164,9 @@ export function handleStreamPort(port, { onMemoryChanged }) {
       flush();
       settled = true;
       send({ done: true, text });
+
+      // Look-ups and page expansions are quick by design: the dream reads them later.
+      if (role === 'chat' && text.trim()) takeNotes(messages, text, { role, target, onMemoryChanged });
 
       if (request.kind === 'page-expand' && text.trim()) {
         const chain = Array.isArray(request.chain) ? request.chain : [];

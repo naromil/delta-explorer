@@ -60,7 +60,7 @@ import {
   AUTO_STARTUP_DELAY_MS,
   DREAM_INTERVAL_MS,
   DREAM_QUIET_MS
-} from '../../src/main/kb/schedule'
+} from '@delta/core/dream-schedule'
 
 const DEFAULT_SETTINGS = {
   hotkey: 'Ctrl+Shift+D',

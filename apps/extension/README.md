@@ -30,10 +30,10 @@ text inline, look things up, chat, explore on a canvas, and let it remember how 
   it again on the same page brings your canvas back.
 - **Rich answers.** Markdown with tables and code blocks (each with a Copy button), and LaTeX math
   rendered with KaTeX (`$…$`, `$$…$$`, `\(…\)`, `\[…\]`).
-- **Memory personalization.** A background curator turns your chats and page expansions into private
-  markdown notes about what you know and how you like things explained (`index-learning.md` and
-  friends). Chat, look-ups and expansions read them on every request, and can update them when you
-  ask. Browse, edit or delete the notes in the Knowledge Base. Needs a tool-capable model on the
+- **Memory personalization.** Delta Explorer keeps private markdown notes about what you know and
+  how you like things explained (`index-learning.md` and friends). Chat, look-ups and expansions read
+  them on every request. Quick notes are taken after a chat or canvas answer, and once a day a review
+  files them and adds what your conversations, look-ups and page expansions show. Browse, edit or delete the notes in the Knowledge Base. Needs a tool-capable model on the
   Knowledge Base Maintenance role; can be turned off in Settings.
 - **Role-based models.** Add any number of connections (OpenAI, OpenAI Compatible, Google AI Studio,
   OpenRouter, Ollama) and assign Chat, Look-up and Knowledge Base Maintenance independently, so
@@ -87,8 +87,9 @@ always-loaded notes as plain text instead). If Ollama answers HTTP 403, start it
 - **All data stays local** except requests to the model providers you configure and the public
   models.dev model list. Expanding sends the selection and nearby page text to your Look-up model;
   chats and canvases go to your Chat model (a page canvas sends the page's readable text with each
-  conversation that continues it); curating memories sends conversation summaries to the Knowledge Base
-  Maintenance model.
+  conversation that continues it); after a chat or canvas answer the Chat model reads
+  the exchange once more to take notes, and the daily review sends conversation summaries to the Knowledge
+  Base Maintenance model.
 - Images you attach are scaled down and re-encoded (stripping metadata) before they are sent or saved.
 - No telemetry, no analytics, no accounts.
 

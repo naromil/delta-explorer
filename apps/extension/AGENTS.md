@@ -241,17 +241,27 @@ Keep `crossesBlockBoundary` (rich-text) and the parser's block rules consistent.
 ## Knowledge Base
 - Memories: a markdown tree in `deltaMemories`. Root files named `index*` are auto-loaded into every
   request's system prompt (8k chars each, 16k total); everything else is read on demand via tools.
-- Chat, look-ups and page expansions get the memory tools (assistant prompt: write only on request);
-  a model the catalog marks tool-less gets the auto-loaded notes as text; an unknown model whose
+- The memory rules and the curator's prompt are the desktop's (`@delta/core/prompts`); `prompts.js` only
+  adds what a web page is as material (`KB_WEB_PAGE_RULES`).
+- **The answer only reads, two stages write (T91, T93), as on the desktop.** Chat, look-ups and page
+  expansions get `memory_ls`/`cat`/`grep` only (`memoryAgentFor('answer')`). After a chat or canvas
+  answer, `takeNotes` (`notes.js`) asks the same model once more, in the background, with the full tools
+  and 6 steps: there is no guidance pass here to say whether an exchange is worth a note, so it decides
+  that itself. Look-ups and page expansions get no pass; the dream reads them. The pass runs whatever
+  `kbAutoMaintain` says, so "remember this" always works there.
+- A model the catalog marks tool-less gets the auto-loaded notes as text; an unknown model whose
   endpoint rejects tools (400/404/422 before output) is retried without them.
-- The curator (`kb-maintenance` role) gets one pass per conversation or per page of expansions, with
-  `toolsRequired`. Automatic passes: 20s debounce after new material, batches of 4, backlog every 45s,
-  exponential retry backoff, all via `browser.alarms`. Status persists in `deltaKbState`.
+- The dream (`kb.js`, `kb-maintenance` role, `toolsRequired`) runs about once a day: 20h after the last
+  one, once nothing was asked or expanded for 10 minutes, checked hourly. Several conversations and pages
+  of expansions share a pass, at most 6 passes a run, the rest every 45s; failures back off. When it runs
+  and what it reads are shared (`@delta/core/dream-schedule`, `dream-material`): only what is new in a
+  conversation, by the keys in `deltaKbReviewed`. All of it goes through one `browser.alarms` alarm and
+  `deltaKbState` (`lastDreamAt`, `continuing`), because the background is suspended between runs.
 - Legacy `deltaKbData.prompt` migrates once into `index-learning.md`; keywords are dropped.
 
 ## Storage keys
 `deltaModelConfig`, `deltaSettings`, `deltaConvIndex`, `deltaConv:<id>`, `deltaMemories`,
-`deltaKbState`, `deltaExpansionRecords`, `deltaPageBubbles`, `deltaModelCatalog`, `deltaLastLookup`.
+`deltaKbState`, `deltaKbReviewed`, `deltaExpansionRecords`, `deltaPageBubbles`, `deltaModelCatalog`, `deltaLastLookup`.
 `storage.session`: `deltaCanvasSeed:<token>` (page canvas hand-off). `localStorage` on extension pages:
 `delta-canvas-minimap`.
 Legacy keys migrated and removed on first use: `deltaConfig`, `deltaKbConfig`, `deltaConversations`,

@@ -53,10 +53,12 @@ TypeScript the desktop app runs as well.
   first, then content with a snippet). Migrates the old `deltaConversations` array.
 - **memory-store.js / memory-tools.js** — the document base and its eight tools (`memory_ls`, `cat`,
   `grep`, `write`, `edit`, `mkdir`, `mv`, `rm`). Paths are confined; grep is literal; files are capped at
-  32k chars. `memoryAgentFor(role, target, messages)` returns the agent (or text fallback).
-- **kb.js** — builds curator material (Questions + Expanded terms, like the desktop's
-  `buildSingleMaterial`; pages get one pass per page of expansions), runs passes, schedules automatic
-  maintenance with alarms, publishes `kbStatusChanged`.
+  32k chars. `memoryAgentFor(mode, target, messages)` returns the agent (or text fallback); an `answer`
+  gets the read tools only, `notes` and `curator` all of them.
+- **notes.js** — `takeNotes` after a chat or canvas answer: one background pass, one at a time.
+- **kb.js** — the dream, about once a day: builds curator material (`@delta/core/dream-material` for
+  conversations, its own for pages of expansions), packs it into passes, schedules them with one alarm
+  (`@delta/core/dream-schedule`), publishes `kbStatusChanged`.
 - **model-catalog.js** — models.dev (24h cache, stale fallback), `/models` discovery, connection tests.
 
 ## Content script (`src/content/`, classic scripts in manifest order)
@@ -111,7 +113,8 @@ it expand into cards whose request is the page-expand shape (page, earlier expan
 | `deltaSettings` | `{ theme, kbAutoMaintain, pageContext, pageSelectionBar }` |
 | `deltaConvIndex`, `deltaConv:<id>` | conversation metadata, records |
 | `deltaMemories` | `{ files: { path: markdown }, dirs: [path] }` |
-| `deltaKbState` | `{ lastRunAt, lastLearnedAt, lastAnalyzed, lastError, failedAttempts }` |
+| `deltaKbState` | `{ lastRunAt, lastLearnedAt, lastAnalyzed, lastError, failedAttempts, lastDreamAt, continuing }` |
+| `deltaKbReviewed` | `{ conversationId: [keys of what a dream has read] }` |
 | `deltaExpansionRecords` | page expansions for the curator (cap 500) |
 | `deltaPageBubbles` | `{ "url|frameId": [bubble records] }`, 30-day expiry |
 | `deltaModelCatalog` | cached models.dev catalog |

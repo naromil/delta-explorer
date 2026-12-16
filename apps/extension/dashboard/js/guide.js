@@ -31,7 +31,7 @@ export function createGuideView(host, app) {
         p('Any web page can become a canvas: right-click the page and choose “Explore this page on a canvas”, use the toolbar look-up’s Canvas button, or press the shortcut below. The page’s text becomes the first card, the context of every conversation that continues it, and its terms expand like an answer’s. Opening it again on the same page brings your canvas back.'),
         p('Notes, frames and connections organize the plane, and linking a card into a question sends it along as context. Press ? on a canvas for every shortcut.')),
       step('Memories',
-        p('In the background, Delta Explorer curates your conversations and page expansions into private markdown notes about what you know and how you like things explained, and uses them to tailor every answer. Read, edit or delete them in the Knowledge Base. Learning needs a tool-capable model on the Knowledge Base Maintenance role.')),
+        p('Delta Explorer keeps private markdown notes about what you know and how you like things explained, and uses them to tailor every answer. It takes quick notes after a chat or canvas answer, so you can also ask it there to remember or forget something, and once a day it reviews your conversations, look-ups and page expansions. Read, edit or delete them in the Knowledge Base. The review needs a tool-capable model on the Knowledge Base Maintenance role.')),
       step('Keyboard shortcuts',
         h('table.shortcut-table',
           h('thead', h('tr', h('th', { text: 'Action' }), h('th', { text: 'Keys' }))),

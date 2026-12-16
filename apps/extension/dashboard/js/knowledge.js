@@ -5,20 +5,27 @@
 import { onBroadcast, rpc } from '../../src/ui/api.js';
 import { formatElapsed, h, icon, toast } from '../../src/ui/dom.js';
 
+function describeNextDream(at) {
+  const minutes = Math.round((Date.parse(at) - Date.now()) / 60_000);
+  if (!(minutes > 1)) return 'soon';
+  return minutes < 60 ? `in ${minutes} minutes` : `in about ${Math.round(minutes / 60)} hour${minutes < 90 ? '' : 's'}`;
+}
+
 function describeStatus(status) {
   if (!status) return 'Automatic learning status unavailable.';
   if (!status.configured) return 'Assign a model to Knowledge Base Maintenance to learn automatically.';
   if (!status.enabled) return 'Automatic learning is off — turn it on in Settings → General.';
   if (status.state === 'running') return 'Learning from your conversations…';
-  if (status.pending > 0) return `${status.pending} item${status.pending === 1 ? '' : 's'} queued for automatic learning`;
+  if (status.pending > 0) return `${status.pending} item${status.pending === 1 ? '' : 's'} waiting for the daily review${status.nextDreamAt ? `, ${describeNextDream(status.nextDreamAt)}` : ''}`;
   if (status.lastLearnedAt) return `Memories updated ${formatElapsed(status.lastLearnedAt)}`;
-  return 'Automatic learning is on — memories build as you chat and look things up.';
+  return 'Automatic learning is on — notes are taken as you chat and reviewed once a day.';
 }
 
 export function createKnowledgeView(host, app) {
   let status = null;
   let totalItems = 0;
   let busy = false;
+  let showsAutoError = false;
   let files = [];
   let selected = null;
   let editing = false;
@@ -45,12 +52,12 @@ export function createKnowledgeView(host, app) {
 
   host.append(
     h('div.view-header', h('h1', { text: 'Knowledge Base' }),
-      h('p.view-subtitle', { text: 'Private markdown notes about you, curated from your chats and page look-ups. They personalize every answer.' })),
+      h('p.view-subtitle', { text: 'Private markdown notes about you, taken after chat answers and reviewed once a day with your look-ups and page expansions. They personalize every answer.' })),
     h('div.view-content',
       h('div.card',
         h('div.kb-status-bar', statusText, h('div.kb-buttons', analyzeBtn, reanalyzeBtn)),
         reanalyzeRow, errorEl, resultEl,
-        h('p.kb-section-desc', { text: 'Analyze now curates what is still in the queue; Re-Analyze goes over recent conversations and pages again. Learning uses the Knowledge Base Maintenance model, which must support tool calling.' }),
+        h('p.kb-section-desc', { text: 'Analyze now runs the daily review at once, over what is new since the last one; Re-Analyze goes over recent conversations and pages again. Learning uses the Knowledge Base Maintenance model, which must support tool calling.' }),
         h('div.kb-browsing-row', browsingEl,
           h('button.btn.btn--sm.btn--ghost', { type: 'button', text: 'Forget browsing history', on: { click: forgetBrowsing } }))),
       h('div.card.memory-card',
@@ -62,6 +69,7 @@ export function createKnowledgeView(host, app) {
         h('div.memory-layout', fileList, viewer))));
 
   function setError(message) {
+    showsAutoError = false;
     errorEl.hidden = !message;
     errorEl.textContent = message || '';
   }
@@ -77,7 +85,14 @@ export function createKnowledgeView(host, app) {
     analyzeBtn.disabled = busy || running || !status?.configured || (status?.pending || 0) === 0;
     reanalyzeBtn.disabled = busy || running || !status?.configured || totalItems === 0;
     countInput.max = String(Math.max(1, totalItems));
-    if (!busy && !running && status?.lastError) setError(`Automatic learning failed: ${status.lastError}`);
+    if (busy || running) return;
+    if (status?.lastError) {
+      setError(`Automatic learning failed: ${status.lastError}`);
+      showsAutoError = true;
+    } else if (showsAutoError) {
+      // A later run went through; a manual run's own error stays until the next one.
+      setError(null);
+    }
   }
 
   async function refreshStatus() {

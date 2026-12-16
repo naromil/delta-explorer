@@ -1,11 +1,23 @@
-/* Knowledge Base maintenance, ported from Delta Explorer's src/main/kb/
- * (analysis.ts, run.ts, schedule.ts, maintenance.ts, store.ts).
+/* Knowledge Base maintenance: the dream, as in Delta Explorer's src/main/kb/ (run.ts,
+ * maintenance.ts, store.ts; what it reads and when is shared, in @delta/core/dream-*).
  *
- * The document base curates itself: every saved conversation and every page
- * expansion is material, and a quiet period after the last write starts a
- * bounded curator pass. Timers are browser.alarms, because Firefox suspends an
- * idle background page; a running pass keeps the page awake. */
+ * Notes are taken after each chat answer (notes.js). About once a day, once the user has left
+ * things alone for a while, the curator files, abstracts and connects them, reading every
+ * conversation and page expansion that came since the last dream, and only what is new in each.
+ * Timers are browser.alarms and everything the schedule needs is stored, because the browser
+ * suspends an idle background page; a running pass keeps the page awake. */
 
+import { buildConversationMaterial, buildKbMemoryRequest, MATERIAL_SEPARATOR } from '@delta/core/dream-material';
+import {
+  AUTO_BACKLOG_INTERVAL_MS,
+  AUTO_CONFIG_DELAY_MS,
+  AUTO_STARTUP_DELAY_MS,
+  autoRetryDelayMs,
+  DREAM_MAX_PASSES,
+  dreamCheckDelayMs,
+  nextDreamAt,
+  packDreamBatches
+} from '@delta/core/dream-schedule';
 import { KB_MEMORY_SYSTEM_PROMPT, LEARNING_PREFERENCES_FILE } from '../shared/prompts.js';
 import { pageTurnIds } from '../shared/conversation.js';
 import { loadSettings, resolveRole } from './config.js';
@@ -30,39 +42,29 @@ import { keepAlive } from './keep-alive.js';
 export const CURATOR_UNAVAILABLE_ERROR =
   'The Knowledge Base Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.';
 
-/* ---- Pacing policy (pure) ---- */
-
-const AUTO_DEBOUNCE_MS = 20_000;
-const AUTO_MIN_INTERVAL_MS = 10 * 60_000;
-const AUTO_BACKLOG_INTERVAL_MS = 45_000;
-const AUTO_BATCH_SIZE = 4;
-const AUTO_RETRY_BASE_MS = 2 * 60_000;
-const AUTO_RETRY_MAX_MS = 30 * 60_000;
-const AUTO_STARTUP_DELAY_MS = 15_000;
 const ALARM_NAME = 'delta-kb-auto';
 const STATE_KEY = 'deltaKbState';
+const REVIEWED_KEY = 'deltaKbReviewed';
 const LEGACY_KB_KEY = 'deltaKbData';
-
-function autoRetryDelayMs(failedAttempts) {
-  const attempts = Math.max(1, Math.trunc(failedAttempts));
-  return Math.min(AUTO_RETRY_MAX_MS, AUTO_RETRY_BASE_MS * 2 ** (attempts - 1));
-}
-
-function startupDelayMs(lastRunAt, now) {
-  const last = lastRunAt ? Date.parse(lastRunAt) : NaN;
-  const elapsed = Number.isFinite(last) ? now - last : AUTO_MIN_INTERVAL_MS;
-  return Math.max(AUTO_STARTUP_DELAY_MS, Math.min(AUTO_MIN_INTERVAL_MS, AUTO_MIN_INTERVAL_MS - elapsed));
-}
 
 /* ---- Persisted state ---- */
 
 function emptyState() {
-  return { lastRunAt: null, lastLearnedAt: null, lastAnalyzed: 0, lastError: null, failedAttempts: 0 };
+  return {
+    lastRunAt: null,
+    lastLearnedAt: null,
+    lastAnalyzed: 0,
+    lastError: null,
+    failedAttempts: 0,
+    // When the last dream finished its queue, and whether one is still working through it.
+    lastDreamAt: null,
+    continuing: false
+  };
 }
 
 async function loadKbState() {
   const obj = await browser.storage.local.get(STATE_KEY);
-  const raw = obj[STATE_KEY] && typeof obj[STATE_KEY] === 'object' ? obj[STATE_KEY] : {};
+  const raw = obj[STATE_KEY] && typeof obj[STATE_KEY] === 'object' ? obj[STATE_KEY] : emptyState();
   const iso = (v) => (typeof v === 'string' && v.trim() ? v : null);
   const count = (v) => (typeof v === 'number' && Number.isFinite(v) && v > 0 ? Math.trunc(v) : 0);
   return {
@@ -70,17 +72,33 @@ async function loadKbState() {
     lastLearnedAt: iso(raw.lastLearnedAt),
     lastAnalyzed: count(raw.lastAnalyzed),
     lastError: iso(raw.lastError),
-    failedAttempts: count(raw.failedAttempts)
+    failedAttempts: count(raw.failedAttempts),
+    lastDreamAt: iso(raw.lastDreamAt),
+    continuing: raw.continuing === true
   };
 }
 
-function saveKbState(state) {
-  return browser.storage.local.set({ [STATE_KEY]: state });
+async function updateKbState(patch) {
+  await browser.storage.local.set({ [STATE_KEY]: { ...(await loadKbState()), ...patch } });
+}
+
+/** Conversation id → keys of what a dream has read in it (`buildConversationMaterial`). */
+async function loadReviewedKeys() {
+  const raw = (await browser.storage.local.get(REVIEWED_KEY))[REVIEWED_KEY];
+  return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+}
+
+/** Drops the keys of conversations deleted since. */
+async function saveReviewedKeys(reviewed) {
+  const ids = new Set((await listConversations()).map((meta) => meta.id));
+  const kept = Object.fromEntries(Object.entries(reviewed).filter(([id]) => ids.has(id)));
+  await browser.storage.local.set({ [REVIEWED_KEY]: kept });
 }
 
 /* ---- Material ---- */
 
 const ANSWER_LIMIT = 300;
+const PAGE_TEXT_LIMIT = 600;
 const CONTEXT_RADIUS = 80;
 
 function clip(text, limit = ANSWER_LIMIT) {
@@ -88,71 +106,55 @@ function clip(text, limit = ANSWER_LIMIT) {
   return value.length > limit ? value.slice(0, limit) + '...' : value;
 }
 
-function collectExpansions(source, nodes, out) {
-  for (const node of nodes || []) {
-    const before = source.slice(Math.max(0, node.start - CONTEXT_RADIUS), node.start);
-    const after = source.slice(node.end, node.end + CONTEXT_RADIUS);
-    out.push({
-      term: node.originalText,
-      prompt: node.prompt,
-      context: (before + node.originalText + after).replace(/\s+/g, ' ').trim(),
-      answer: node.status === 'error' ? '' : clip(node.answer)
-    });
-    collectExpansions(node.answer || '', node.children, out);
+/** A short digest (cyrb53): it only has to tell one conversation's items apart. */
+function hash(text) {
+  let a = 0xdeadbeef;
+  let b = 0x41c6ce57;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    a = Math.imul(a ^ code, 2654435761);
+    b = Math.imul(b ^ code, 1597334677);
   }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-function expandedTermLines(entries) {
-  const lines = ['Expanded terms:'];
-  for (const entry of entries) {
-    lines.push('- Context: ' + entry.context);
-    lines.push('  Term: "' + entry.term + '"');
-    if (entry.inside) lines.push('  Inside the answer about: "' + entry.inside + '"');
-    if (entry.answer) lines.push('  Answer: ' + entry.answer);
-    if (entry.prompt) lines.push('  User asked: "' + entry.prompt + '"');
-  }
-  lines.push('');
-  return lines;
+function pageLine(page) {
+  return `Page: ${page.title ? page.title + ' — ' : ''}${page.url}`;
 }
 
-export function buildConversationMaterial(record) {
-  const parts = [`Title: ${record.title}`, `Date: ${record.updatedAt}`, `Source: ${record.source}`];
+/** The pages a conversation is about: what a look-up was asked on, or a canvas explores. */
+function aboutLines(record) {
+  const lines = [];
   if (record.source === 'lookup') {
     const page = record.lookup.page || {};
-    if (page.url) parts.push(`Page: ${page.title ? page.title + ' — ' : ''}${page.url}`);
-    if (record.lookup.context) parts.push(`Page text it was about: ${clip(record.lookup.context, 600)}`);
+    if (page.url) lines.push(pageLine(page));
+    if (record.lookup.context) lines.push(`Page text it was about: ${clip(record.lookup.context, PAGE_TEXT_LIMIT)}`);
   }
-  const pageTurns = pageTurnIds(record);
   if (record.source === 'canvas') {
     for (const card of record.canvas.cards) {
       if (card.kind !== 'page') continue;
       const turn = record.state.turns.find((item) => item.id === card.turnId);
-      if (card.url) parts.push(`Page: ${card.title ? card.title + ' — ' : ''}${card.url}`);
-      if (turn) parts.push(`Page text the canvas explores: ${clip(turn.content, 600)}`);
+      if (card.url) lines.push(pageLine(card));
+      if (turn) lines.push(`Page text the canvas explores: ${clip(turn.content, PAGE_TEXT_LIMIT)}`);
     }
-    const notes = record.canvas.cards.filter((card) => card.kind === 'note' && card.text.trim());
-    if (notes.length) parts.push('Notes the user wrote on the canvas:', ...notes.map((note) => '- ' + clip(note.text)));
   }
-  parts.push('---');
-  const questionLines = [];
-  const expansions = [];
-  for (const turn of record.state.turns) {
-    if (pageTurns.has(turn.id)) {
-      // Page text is not something the user said, but what they expanded in it is.
-      collectExpansions(turn.content, turn.expansions, expansions);
-      continue;
-    }
-    if (turn.role === 'user') {
-      if (turn.content.trim()) questionLines.push('- User: ' + turn.content.trim());
-    } else if (!turn.error && turn.content.trim()) {
-      const last = questionLines[questionLines.length - 1];
-      questionLines.push((last && last.startsWith('- User:') ? '  ' : '- ') + 'Assistant: ' + clip(turn.content));
-    }
-    collectExpansions(turn.content, turn.expansions, expansions);
-  }
-  if (questionLines.length > 0) parts.push('Questions:', ...questionLines, '');
-  if (expansions.length > 0) parts.push(...expandedTermLines(expansions));
-  return parts.join('\n');
+  return lines;
+}
+
+function canvasNotes(record) {
+  if (record.source !== 'canvas') return [];
+  return record.canvas.cards.filter((card) => card.kind === 'note' && card.text.trim()).map((note) => note.text.trim());
+}
+
+function conversationMaterial(record, reviewed) {
+  return buildConversationMaterial(record, {
+    hash,
+    about: aboutLines(record),
+    notes: canvasNotes(record),
+    ...(reviewed ? { reviewed } : {})
+  });
 }
 
 function passageAround(context, selection) {
@@ -162,7 +164,7 @@ function passageAround(context, selection) {
   return text.slice(Math.max(0, at - CONTEXT_RADIUS), at + selection.length + CONTEXT_RADIUS).trim();
 }
 
-export function buildPageMaterial(group) {
+function buildPageMaterial(group) {
   const newest = Math.max(...group.records.map((r) => r.timestamp || 0));
   const parts = [
     `Title: ${group.title || '(untitled page)'}`,
@@ -181,14 +183,20 @@ export function buildPageMaterial(group) {
       answer: clip(record.response)
     };
   });
-  parts.push(...expandedTermLines(entries));
+  parts.push('Expanded terms:');
+  for (const entry of entries) {
+    parts.push('- Context: ' + entry.context, '  Term: "' + entry.term + '"');
+    if (entry.inside) parts.push('  Inside the answer about: "' + entry.inside + '"');
+    if (entry.answer) parts.push('  Answer: ' + entry.answer);
+    if (entry.prompt) parts.push('  User asked: "' + entry.prompt + '"');
+  }
   return parts.join('\n');
 }
 
 function buildKbMessages(material) {
   return [
     { role: 'system', content: KB_MEMORY_SYSTEM_PROMPT },
-    { role: 'user', content: `Update the document base from this material:\n\n${material}` }
+    { role: 'user', content: buildKbMemoryRequest(material) }
   ];
 }
 
@@ -214,40 +222,61 @@ async function listItems({ unfedOnly }) {
 
 let notifyMemoryChanged = () => {};
 
-async function curate(material, signal) {
+async function curate(material) {
   const target = await resolveTarget('kb-maintenance');
   const messages = buildKbMessages(material);
-  const { agent } = await memoryAgentFor('kb-maintenance', target, messages, () => notifyMemoryChanged());
+  const { agent } = await memoryAgentFor('curator', target, messages, () => notifyMemoryChanged());
   if (!agent) throw new Error(CURATOR_UNAVAILABLE_ERROR);
-  await callProvider(messages, 'kb-maintenance', { target, agent, signal });
+  await callProvider(messages, 'kb-maintenance', { target, agent });
 }
 
-/** Curates items one at a time, marking each fed as it finishes. */
-async function runKbAnalysis(items, { markFed, signal, onProgress }) {
-  let analyzed = 0;
-  let done = 0;
-  for (const item of items) {
-    if (signal?.aborted) break;
-    if (item.kind === 'conversation') {
-      const record = await loadConversation(item.id);
-      if (record && !(markFed && record.kbFed)) {
-        if (!hasLearningMaterial(record)) {
-          if (markFed) await markConversationKbFed(item.id);
-        } else {
-          await curate(buildConversationMaterial(record), signal);
-          if (markFed) await markConversationKbFed(item.id, record.updatedAt);
-          analyzed++;
-        }
-      }
-    } else {
-      await curate(buildPageMaterial(item.group), signal);
-      if (markFed) await markExpansionsKbFed(item.group.records.map((r) => r.id));
-      analyzed++;
-    }
-    done++;
-    if (onProgress) onProgress(done, items.length);
+/** What one item gives the curator; null when there is nothing to learn from or nothing new. */
+async function prepareItem(item, markFed, reviewed) {
+  if (item.kind === 'page') {
+    const ids = item.group.records.map((record) => record.id);
+    return { text: buildPageMaterial(item.group), finish: () => markExpansionsKbFed(ids) };
   }
-  return { conversationsAnalyzed: signal?.aborted ? 0 : analyzed };
+  const record = await loadConversation(item.id);
+  // The list may predate the queue wait: an earlier pass may have curated this one.
+  if (!record || (markFed && record.kbFed)) return null;
+  const material = hasLearningMaterial(record)
+    ? conversationMaterial(record, markFed ? new Set(reviewed[record.id] || []) : undefined)
+    : null;
+  if (!material?.fresh) {
+    if (markFed) await markConversationKbFed(record.id, record.updatedAt);
+    return null;
+  }
+  return {
+    text: material.text,
+    finish: () => {
+      reviewed[record.id] = material.keys;
+      return markConversationKbFed(record.id, record.updatedAt);
+    }
+  };
+}
+
+/**
+ * Curates items, several to a pass. With `markFed` only what is new since the last dream is
+ * read, and each finished pass marks its items, so an interrupted run keeps its progress;
+ * without it (a manual re-analysis) everything is read whole.
+ */
+async function runKbAnalysis(items, { markFed, maxPasses = Infinity }) {
+  const reviewed = markFed ? await loadReviewedKeys() : {};
+  const prepared = [];
+  for (const item of items) {
+    const ready = await prepareItem(item, markFed, reviewed);
+    if (ready) prepared.push({ ...ready, chars: ready.text.length });
+  }
+  let analyzed = 0;
+  for (const batch of packDreamBatches(prepared).slice(0, maxPasses)) {
+    await curate(batch.map((item) => item.text).join(MATERIAL_SEPARATOR));
+    if (markFed) {
+      for (const item of batch) await item.finish();
+      await saveReviewedKeys(reviewed);
+    }
+    analyzed += batch.length;
+  }
+  return { conversationsAnalyzed: analyzed };
 }
 
 /* ---- Scheduler ---- */
@@ -255,7 +284,6 @@ async function runKbAnalysis(items, { markFed, signal, onProgress }) {
 let running = false;
 let queue = Promise.resolve();
 let pendingCount = 0;
-let activeController = null;
 
 function runExclusive(task) {
   const result = queue.then(task, task);
@@ -267,6 +295,20 @@ async function countPending() {
   return (await listItems({ unfedOnly: true })).length;
 }
 
+/** The last thing the user asked or expanded; a dream waits until they have left things alone. */
+async function lastMaterialAt() {
+  const [metas, records] = await Promise.all([listConversations(), loadExpansionRecords()]);
+  const times = [...metas.map((meta) => Date.parse(meta.updatedAt) || 0), ...records.map((record) => record.timestamp || 0)];
+  return times.length > 0 ? times.reduce((a, b) => Math.max(a, b)) : null;
+}
+
+async function dueAt(state) {
+  const now = Date.now();
+  const last = await lastMaterialAt();
+  // A date ahead of the clock must not hold the dream back.
+  return nextDreamAt({ lastDreamAt: state.lastDreamAt, lastSaveAt: last === null ? null : Math.min(last, now), now });
+}
+
 async function buildStatus() {
   const [state, settings, role] = await Promise.all([loadKbState(), loadSettings(), resolveRole('kb-maintenance')]);
   return {
@@ -276,7 +318,8 @@ async function buildStatus() {
     pending: pendingCount,
     lastLearnedAt: state.lastLearnedAt,
     lastAnalyzed: state.lastAnalyzed,
-    lastError: state.lastError
+    lastError: state.lastError,
+    nextDreamAt: pendingCount > 0 ? new Date(await dueAt(state)).toISOString() : null
   };
 }
 
@@ -304,54 +347,70 @@ function schedule(delayMs) {
   browser.alarms.create(ALARM_NAME, { when: Date.now() + Math.max(1000, delayMs) });
 }
 
-async function runAutoPass() {
-  if (running) { schedule(AUTO_DEBOUNCE_MS); return; }
-  const settings = await loadSettings();
-  if (!settings.kbAutoMaintain) return;
-  if (!(await resolveRole('kb-maintenance'))) { await refreshStatus(); return; }
+/** Looks again when the dream is due, or in an hour at most. */
+async function planNextCheck() {
+  schedule(dreamCheckDelayMs(await dueAt(await loadKbState()), Date.now()));
+}
 
+async function learningOn() {
+  const [settings, role] = await Promise.all([loadSettings(), resolveRole('kb-maintenance')]);
+  return settings.kbAutoMaintain && role !== null;
+}
+
+/** One bounded run of the dream. It re-reads everything it depends on, so a stale alarm does no wrong work. */
+async function runDream() {
+  // Claimed before the first await: two alarms must never start overlapping runs.
+  if (running) { schedule(AUTO_BACKLOG_INTERVAL_MS); return; }
   running = true;
-  const controller = new AbortController();
-  activeController = controller;
   const release = keepAlive();
   try {
+    if (!(await learningOn())) return;
+    const state = await loadKbState();
+    if (!state.continuing && (await dueAt(state)) > Date.now()) { await planNextCheck(); return; }
     const items = await listItems({ unfedOnly: true });
     pendingCount = items.length;
-    const batch = items.slice(0, AUTO_BATCH_SIZE);
-    if (batch.length === 0) return;
+    if (items.length === 0) {
+      if (state.continuing) await updateKbState({ continuing: false });
+      return;
+    }
     await publishStatus();
-    const result = await runExclusive(() => runKbAnalysis(batch, { markFed: true, signal: controller.signal }));
-    if (controller.signal.aborted) return;
+    const result = await runExclusive(() => runKbAnalysis(items, { markFed: true, maxPasses: DREAM_MAX_PASSES }));
     const now = new Date().toISOString();
     pendingCount = await countPending();
-    const state = await loadKbState();
-    await saveKbState({
+    await updateKbState({
       lastRunAt: now,
-      lastLearnedAt: result.conversationsAnalyzed > 0 ? now : state.lastLearnedAt,
+      ...(result.conversationsAnalyzed > 0 ? { lastLearnedAt: now } : {}),
       lastAnalyzed: result.conversationsAnalyzed,
       lastError: null,
-      failedAttempts: 0
+      failedAttempts: 0,
+      // The dream is over once its queue is; until then it continues shortly.
+      ...(pendingCount > 0 ? {} : { lastDreamAt: now }),
+      continuing: pendingCount > 0
     });
     if (pendingCount > 0) schedule(AUTO_BACKLOG_INTERVAL_MS);
   } catch (err) {
-    if (controller.signal.aborted) return;
-    const state = await loadKbState();
-    const failedAttempts = state.failedAttempts + 1;
-    await saveKbState({ ...state, lastRunAt: new Date().toISOString(), lastError: err?.message || String(err), failedAttempts });
+    const failedAttempts = (await loadKbState()).failedAttempts + 1;
+    // A failed dream is retried with backoff, still as the same dream.
+    await updateKbState({
+      lastRunAt: new Date().toISOString(),
+      lastError: err?.message || String(err),
+      failedAttempts,
+      continuing: true
+    });
     schedule(autoRetryDelayMs(failedAttempts));
   } finally {
-    if (activeController === controller) activeController = null;
     running = false;
     release();
     await publishStatus().catch(() => {});
   }
 }
 
+/** New material, and a sign the user is in a session: a dream that is due waits until they are done. */
 async function handleNewMaterial() {
-  const settings = await loadSettings();
-  if (!settings.kbAutoMaintain) return;
-  if (!(await resolveRole('kb-maintenance'))) return;
-  schedule(AUTO_DEBOUNCE_MS);
+  if (running || !(await learningOn())) return;
+  // A retry or the rest of a dream keeps its own time.
+  if ((await loadKbState()).continuing && (await browser.alarms.get(ALARM_NAME))) return;
+  await planNextCheck();
 }
 
 /** Enabling learning or assigning the model takes effect without waiting for the next chat. */
@@ -361,20 +420,20 @@ export async function handleConfigChanged() {
     browser.alarms.clear(ALARM_NAME);
     return;
   }
-  if (status.pending > 0) schedule(AUTO_DEBOUNCE_MS);
+  if (status.pending > 0) schedule(AUTO_CONFIG_DELAY_MS);
 }
 
 /* ---- Manual runs ---- */
 
-async function manualRun(items, markFed, onProgress) {
+async function manualRun(items, markFed) {
   const release = keepAlive();
   running = true;
   await publishStatus();
   try {
-    const result = await runExclusive(() => runKbAnalysis(items, { markFed, onProgress }));
+    const result = await runExclusive(() => runKbAnalysis(items, { markFed }));
     if (result.conversationsAnalyzed > 0) {
       const now = new Date().toISOString();
-      await saveKbState({ lastRunAt: now, lastLearnedAt: now, lastAnalyzed: result.conversationsAnalyzed, lastError: null, failedAttempts: 0 });
+      await updateKbState({ lastRunAt: now, lastLearnedAt: now, lastAnalyzed: result.conversationsAnalyzed, lastError: null, failedAttempts: 0 });
     }
     return result;
   } finally {
@@ -384,15 +443,15 @@ async function manualRun(items, markFed, onProgress) {
   }
 }
 
-/** Analyze now: every queued item. */
-export async function analyzePending(onProgress) {
-  return manualRun(await listItems({ unfedOnly: true }), true, onProgress);
+/** Analyze now: the dream at once, over every queued item. */
+export async function analyzePending() {
+  return manualRun(await listItems({ unfedOnly: true }), true);
 }
 
 /** Re-Analyze: the most recent `count` items, fed or not. */
-export async function reanalyzeRecent(count, onProgress) {
+export async function reanalyzeRecent(count) {
   const n = Math.max(1, Math.trunc(Number(count) || 1));
-  return manualRun((await listItems({ unfedOnly: false })).slice(0, n), false, onProgress);
+  return manualRun((await listItems({ unfedOnly: false })).slice(0, n), false);
 }
 
 export async function countCuratableItems() {
@@ -422,7 +481,7 @@ export function startKbAutoMaintenance(onMemoryChanged) {
   onConversationSaved((record) => { if (!record.kbFed) handleNewMaterial().catch(() => {}); });
   onExpansionRecorded(() => handleNewMaterial().catch(() => {}));
   browser.alarms.onAlarm.addListener((alarm) => {
-    if (alarm.name === ALARM_NAME) runAutoPass().catch((err) => console.warn('Automatic KB pass failed:', err));
+    if (alarm.name === ALARM_NAME) runDream().catch((err) => console.warn('The dream failed:', err));
   });
   (async () => {
     await migrateLegacyKbPrompt().catch((err) => console.warn('KB prompt migration failed:', err));
@@ -430,6 +489,8 @@ export function startKbAutoMaintenance(onMemoryChanged) {
     if (!status.enabled || !status.configured || status.pending === 0) return;
     const existing = await browser.alarms.get(ALARM_NAME);
     if (existing) return;
-    schedule(startupDelayMs((await loadKbState()).lastRunAt, Date.now()));
+    const state = await loadKbState();
+    const delay = state.continuing ? 0 : dreamCheckDelayMs(await dueAt(state), Date.now());
+    schedule(Math.max(AUTO_STARTUP_DELAY_MS, delay));
   })().catch((err) => console.warn('Failed to start automatic Knowledge Base maintenance:', err));
 }

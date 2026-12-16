@@ -13,7 +13,7 @@ import {
   dreamCheckDelayMs,
   nextDreamAt,
   selectUnfed
-} from './schedule'
+} from '@delta/core/dream-schedule'
 import { loadKbState, saveKbState } from './store'
 
 /**

@@ -11,7 +11,7 @@ import {
   MATERIAL_SEPARATOR,
   type ConversationMaterial
 } from './analysis'
-import { packDreamBatches } from './schedule'
+import { packDreamBatches } from '@delta/core/dream-schedule'
 import { loadReviewedKeys, saveReviewedKeys } from './store'
 
 export const CURATOR_UNAVAILABLE_ERROR =

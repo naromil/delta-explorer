@@ -237,11 +237,12 @@ export function buildMemoryPrompt(
 /**
  * The notes pass (T91): sent after the guidance pass's reply, as one more user message, so the
  * request before it is the guidance request unchanged and a provider's prompt cache reuses it.
- * The memory rules travel here rather than in the system prompt for the same reason.
+ * The memory rules travel here rather than in the system prompt for the same reason. The
+ * extension has no guidance pass, so there it follows the answer itself (`afterMarks` false).
  */
-export function buildNotesInstruction(memoryPrompt: string): string {
+export function buildNotesInstruction(memoryPrompt: string, afterMarks = true): string {
   return [
-    'Do not answer, continue the conversation or revise the marks. The answer above is finished and the user is reading it. Now take notes about the user from this exchange with the memory_* tools, following these rules.',
+    `Do not answer${afterMarks ? ', continue the conversation or revise the marks' : ' or continue the conversation'}. The answer above is finished and the user is reading it. Now take notes about the user from this exchange with the memory_* tools, following these rules.`,
     memoryPrompt
   ].join('\n\n')
 }
