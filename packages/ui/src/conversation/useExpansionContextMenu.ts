@@ -299,6 +299,45 @@ function selectAllInTurn(turnEl: HTMLElement): void {
   selection?.addRange(range)
 }
 
+function isSelectable(text: Text): boolean {
+  const parent = text.parentElement
+  // A tooltip's text (an SVG `<title>`) is in the page too, with nowhere to be selected.
+  if (!parent || parent.getClientRects().length === 0) return false
+  return getComputedStyle(parent).userSelect !== 'none'
+}
+
+/**
+ * The text a range really covers. Selecting a paragraph with three clicks ends the range at the
+ * start of whatever comes after it, which may be another card: its edges are moved onto the first
+ * and last text inside it, past labels and buttons, which no selection takes. A range whose edges already stand in text is returned as it is.
+ */
+function textRange(range: Range): Range {
+  const inText =
+    range.startContainer.nodeType === Node.TEXT_NODE &&
+    range.endContainer.nodeType === Node.TEXT_NODE &&
+    range.endOffset > 0
+  if (inText) return range
+  const walker = document.createTreeWalker(range.commonAncestorContainer, NodeFilter.SHOW_TEXT)
+  let first: Text | null = null
+  let last: Text | null = null
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (!range.intersectsNode(node)) {
+      if (last) break
+      continue
+    }
+    const from = node === range.startContainer ? range.startOffset : 0
+    const to = node === range.endContainer ? range.endOffset : node.length
+    if (node.data.slice(from, to).trim() === '' || !isSelectable(node)) continue
+    first ??= node
+    last = node
+  }
+  if (!first || !last) return range
+  const trimmed = document.createRange()
+  trimmed.setStart(first, first === range.startContainer ? range.startOffset : 0)
+  trimmed.setEnd(last, last === range.endContainer ? range.endOffset : last.length)
+  return trimmed
+}
+
 function selectionBarPosition(range: Range): { x: number; y: number; bottom: number } | null {
   const rect = range.getBoundingClientRect()
   if (rect.width === 0 && rect.height === 0) return null
@@ -311,10 +350,11 @@ function readLiveSelection(
 ): LiveSelection | null {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null
-  const text = selection.toString()
+  const selected = selection.getRangeAt(0)
+  const range = textRange(selected)
+  const text = range === selected ? selection.toString() : range.toString()
   if (text.trim() === '') return null
 
-  const range = selection.getRangeAt(0)
   const container = range.commonAncestorContainer
   const element =
     container.nodeType === Node.ELEMENT_NODE ? (container as Element) : container.parentElement
@@ -753,7 +793,9 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       }
 
       if (selectedText.trim() !== '' && selection && selection.rangeCount > 0) {
-        const range = selection.getRangeAt(0)
+        const selected = selection.getRangeAt(0)
+        const range = textRange(selected)
+        if (range !== selected) selectedText = range.toString()
         const anchors = anchorsFromRange(range)
         const resolved = anchors ? resolveTarget(turn, anchors, selectedText) : null
         const target = resolved?.ok ? resolved.target : null
