@@ -17,7 +17,8 @@ import {
   buildPageContextMessage,
   getSystemPrompt
 } from './prompts.js';
-import { expansionMessageInput, expansionPath, finalizeTurns, flattenMarkdown } from './rich-text.js';
+import { soundTurnAnswerLengths } from '@delta/core/answer-length';
+import { expansionMessageInput, expansionPath, finalizeTurns, flattenMarkdown, soundTurnHighlights } from './rich-text.js';
 import { normalizeCanvasLayout } from './canvas.js';
 import { cardText } from './canvas-selection.js';
 
@@ -99,6 +100,8 @@ export function migrateConversationRecord(raw) {
         content: typeof turn.content === 'string' ? turn.content : '',
         expansions: Array.isArray(turn.expansions) ? turn.expansions : [],
         ...(turn.error ? { error: true } : {}),
+        ...(Array.isArray(turn.highlights) ? { highlights: turn.highlights } : {}),
+        ...(turn.answerLength ? { answerLength: turn.answerLength } : {}),
         ...(Array.isArray(turn.attachments) && turn.attachments.length ? { attachments: turn.attachments } : {})
       };
     });
@@ -108,7 +111,7 @@ export function migrateConversationRecord(raw) {
     createdAt: isoOf(raw.createdAt),
     updatedAt: isoOf(raw.updatedAt),
     kbFed: !!raw.kbFed,
-    state: { turns: finalizeTurns(turns) }
+    state: { turns: soundTurnAnswerLengths(soundTurnHighlights(finalizeTurns(turns))) }
   };
   if (raw.source === 'lookup') {
     const lookup = raw.lookup && typeof raw.lookup === 'object' ? raw.lookup : {};
