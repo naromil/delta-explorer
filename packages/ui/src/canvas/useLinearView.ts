@@ -17,9 +17,22 @@ import {
   mainThread,
   upstreamOf
 } from '@delta/core/main-thread'
+import { termPoint } from './board-helpers'
+
+/** Where an expanded term lies in its card, from the card's top left corner. */
+export interface TermAnchor {
+  top: number
+  bottom: number
+  /** Where the line to its expansion starts: the middle of its longest line. */
+  x: number
+  y: number
+  /** How far the card's text was scrolled when this was measured. */
+  scrolled: number
+}
 
 export interface LinearView {
   layout: LinearLayout
+  anchors: ReadonlyMap<string, TermAnchor>
   /** The card being read: the one the thread runs through. */
   mainId: string | null
   /** The cards on the plane, each at its place in the layout; cards not laid out are left out. */
@@ -41,6 +54,7 @@ export interface LinearView {
 }
 
 const SAME_PX = 1
+const ANCHOR_PLACES = ['top', 'bottom', 'x', 'y', 'scrolled'] as const
 
 /** The newest card a session could be read from, when nothing was chosen yet. */
 function newestMain(cards: readonly CanvasCard[]): string | null {
@@ -73,9 +87,7 @@ export function useLinearView(
   const [storedChoices, setChoices] = useState<Readonly<Record<string, string>>>({})
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set())
-  const [anchors, setAnchors] = useState<ReadonlyMap<string, { top: number; bottom: number }>>(
-    new Map()
-  )
+  const [anchors, setAnchors] = useState<ReadonlyMap<string, TermAnchor>>(new Map())
   /*
    * Where reading goes on when the card read is taken away (deleted, or its asking undone): the
    * nearest card above it that is left, as that is what stands around the reader.
@@ -127,10 +139,10 @@ export function useLinearView(
 
   /*
    * Where each expansion's term lies in its card, measured once the cards are drawn: the layout
-   * stands the expansion's title at that height, and an expansion that is the main card under it.
-   * A card stepping into the thread eases from its title's width to its own, and its text wraps
-   * differently all the way, so a card is measured only at its full width, and again whenever its
-   * size changes.
+   * stands the expansion's title at that height, and an expansion that is the main card under it;
+   * `CanvasLinks` starts the line there. A card easing to its width has its text at that width from
+   * the first frame (`--card-width`), so this is right before the card has finished growing. A
+   * card is measured again whenever its size changes.
    */
   useLayoutEffect(() => {
     const surface = surfaceRef.current
@@ -144,20 +156,26 @@ export function useLinearView(
       if (hostEl) hosts.set(card.hostId, hostEl)
     }
     const measure = (): void => {
-      const next = new Map<string, { top: number; bottom: number }>()
+      const next = new Map<string, TermAnchor>()
       for (const card of cards) {
         if (card.kind !== 'expansion') continue
-        const host = layout.items.get(card.hostId)
         const hostEl = hosts.get(card.hostId)
-        if (!host || !hostEl || Math.abs(hostEl.offsetWidth - host.rect.w) > SAME_PX) continue
-        const term = hostEl.querySelector<HTMLElement>(`[data-canvas-terms~="${card.expansionId}"]`)
-        if (!term) continue
+        const term = hostEl?.querySelector<HTMLElement>(
+          `[data-canvas-terms~="${card.expansionId}"]`
+        )
+        // A term that is not laid out, in a card whose question is being edited, has no place.
+        if (!hostEl || !term || term.getClientRects().length === 0) continue
         const box = hostEl.getBoundingClientRect()
-        const scale = box.width > 0 ? box.width / host.rect.w : 1
+        // A card landing is scaled for a moment.
+        const scale = box.width > 0 ? box.width / hostEl.offsetWidth : 1
         const line = term.getBoundingClientRect()
+        const point = termPoint(term)
         next.set(card.id, {
           top: (line.top - box.top) / scale,
-          bottom: (line.bottom - box.top) / scale
+          bottom: (line.bottom - box.top) / scale,
+          x: (point.x - box.left) / scale,
+          y: (point.y - box.top) / scale,
+          scrolled: term.closest('.canvas-card-body')?.scrollTop ?? 0
         })
       }
       setAnchors((prev) => {
@@ -165,13 +183,7 @@ export function useLinearView(
         let changed = false
         for (const [id, anchor] of next) {
           const old = prev.get(id)
-          if (
-            old &&
-            Math.abs(old.top - anchor.top) < SAME_PX &&
-            Math.abs(old.bottom - anchor.bottom) < SAME_PX
-          ) {
-            continue
-          }
+          if (old && ANCHOR_PLACES.every((at) => Math.abs(old[at] - anchor[at]) < SAME_PX)) continue
           kept.set(id, anchor)
           changed = true
         }
@@ -265,6 +277,7 @@ export function useLinearView(
 
   return {
     layout,
+    anchors,
     mainId,
     viewCards,
     itemOf,

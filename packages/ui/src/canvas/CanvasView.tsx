@@ -242,7 +242,7 @@ function CanvasBoard({
       ? surfaceBox.width - (outlineOpen ? OUTLINE_WIDTH : 0) - SIDE_EDGE * 2
       : undefined
   const linear = useLinearView(drag.cards, draftShape, surfaceRef, room)
-  const { layout, mainId, viewCards, setMain, toggleFold } = linear
+  const { layout, anchors, mainId, viewCards, setMain, toggleFold } = linear
   const { trackLayout, dragEnded, start: startDrag } = drag
   useLayoutEffect(() => trackLayout(layout), [layout, trackLayout])
 
@@ -1877,6 +1877,7 @@ function CanvasBoard({
               links={links}
               stackRanks={stackRanks}
               surfaceRef={surfaceRef}
+              anchors={anchors}
               dragging={false}
               forks={layout.forks}
               selectedIds={selectedIds}

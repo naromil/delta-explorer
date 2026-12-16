@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { RefObject } from 'react'
 import type {
   CanvasCard,
@@ -19,13 +19,15 @@ import {
   termLinkGeometry
 } from '@delta/core/canvas'
 import type { LinearFork } from '@delta/core/linear-canvas'
-import { termPoint } from './board-helpers'
+import type { TermAnchor } from './useLinearView'
 
 interface CanvasLinksProps {
   cards: CanvasCard[]
   stackRanks: ReadonlyMap<string, number>
   links: CanvasLink[]
   surfaceRef: RefObject<HTMLDivElement | null>
+  /** Where each expansion's term lies in its card, measured by `useLinearView`. */
+  anchors: ReadonlyMap<string, TermAnchor>
   /** Links of cards being dragged follow the pointer instead of easing after it. */
   dragging: boolean
   selectedIds: ReadonlySet<string>
@@ -56,8 +58,6 @@ interface CanvasLinksProps {
   forks?: readonly LinearFork[]
 }
 
-type TermOffsets = Readonly<Record<string, CanvasPoint>>
-
 const SIDE_ANGLE: Readonly<Record<CanvasSide, number>> = {
   right: 0,
   bottom: 90,
@@ -74,42 +74,6 @@ function quotePreview(quote: string): string {
 
 function isLinked(card: CanvasCard): card is CanvasExpansionCard {
   return card.kind === 'expansion'
-}
-
-/**
- * Where each term's link starts, relative to its host card. Both come from the same DOM
- * reading of the scaled surface, so the result holds while a card lands, lifts
- * or the zoom is mid-transition.
- */
-function measureTermOffsets(cards: CanvasCard[], surface: HTMLElement): TermOffsets {
-  const offsets: Record<string, CanvasPoint> = {}
-  for (const card of cards) {
-    if (!isLinked(card)) continue
-    const host = cards.find((other) => other.id === card.hostId)
-    const hostEl = surface.querySelector(`[data-canvas-card="${card.hostId}"] .canvas-card-surface`)
-    const term = hostEl?.querySelector(`[data-canvas-terms~="${card.expansionId}"]`)
-    // A term that is not laid out, in a collapsed card, has no place of its own.
-    if (!host || !hostEl || !term || term.getClientRects().length === 0) continue
-    const hostBox = hostEl.getBoundingClientRect()
-    const point = termPoint(term)
-    const scale = hostBox.width / host.rect.w
-    offsets[card.id] = {
-      x: (point.x - hostBox.left) / scale,
-      y: (point.y - hostBox.top) / scale
-    }
-  }
-  return offsets
-}
-
-function sameOffsets(a: TermOffsets, b: TermOffsets): boolean {
-  const keys = Object.keys(a)
-  if (keys.length !== Object.keys(b).length) return false
-  return keys.every(
-    (key) =>
-      b[key] !== undefined &&
-      Math.abs(a[key].x - b[key].x) < 0.5 &&
-      Math.abs(a[key].y - b[key].y) < 0.5
-  )
 }
 
 function LinkLine({
@@ -195,6 +159,7 @@ function CanvasLinks({
   stackRanks,
   links,
   surfaceRef,
+  anchors,
   dragging,
   selectedIds,
   dimmedIds,
@@ -211,31 +176,21 @@ function CanvasLinks({
   behindIds,
   forks = []
 }: CanvasLinksProps): React.JSX.Element {
-  const [offsets, setOffsets] = useState<TermOffsets>({})
-
-  const measure = (): void => {
-    const surface = surfaceRef.current
-    if (!surface) return
-    const next = measureTermOffsets(cards, surface)
-    setOffsets((prev) => (sameOffsets(prev, next) ? prev : next))
-  }
-
-  // Text reflows as answers stream, so every render may move a term.
-  useLayoutEffect(measure)
-
-  // The surface ref is attached after this child's first layout effect, so the
-  // first real measurement happens here.
+  // How far each card's text has been scrolled since its terms were measured: a page is longer
+  // than its card, and its lines follow the text.
+  const [scrolls, setScrolls] = useState<Readonly<Record<string, number>>>({})
   useEffect(() => {
     const surface = surfaceRef.current
     if (!surface) return
-    const handleScroll = (): void => {
-      const next = measureTermOffsets(cards, surface)
-      setOffsets((prev) => (sameOffsets(prev, next) ? prev : next))
+    const handleScroll = (e: Event): void => {
+      const body = e.target instanceof Element ? e.target : null
+      const id = body?.closest('[data-canvas-card]')?.getAttribute('data-canvas-card')
+      if (!body || !id || !body.classList.contains('canvas-card-body')) return
+      setScrolls((prev) => ({ ...prev, [id]: body.scrollTop }))
     }
-    handleScroll()
     surface.addEventListener('scroll', handleScroll, true)
     return () => surface.removeEventListener('scroll', handleScroll, true)
-  }, [cards, surfaceRef])
+  }, [surfaceRef])
 
   const rectOf = new Map(cards.map((card) => [card.id, card.rect]))
   const cardOf = new Map(cards.map((card) => [card.id, card]))
@@ -284,7 +239,10 @@ function CanvasLinks({
     if (allSeams.some((seam) => seam.id === card.id) || quietIds?.has(card.id)) return []
     const host = cardOf.get(card.hostId)
     if (!host) return []
-    const raw = offsets[card.id] ?? { x: host.rect.w / 2, y: host.rect.h / 2 }
+    const anchor = anchors.get(card.id)
+    const raw = anchor
+      ? { x: anchor.x, y: anchor.y + anchor.scrolled - (scrolls[host.id] ?? anchor.scrolled) }
+      : { x: host.rect.w / 2, y: host.rect.h / 2 }
     // A term scrolled out of its card hands its link to the card's edge.
     const from = clampPointInside({ x: host.rect.x + raw.x, y: host.rect.y + raw.y }, host.rect)
     const { d, end } = termLinkGeometry(from, card.rect)

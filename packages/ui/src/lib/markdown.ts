@@ -211,8 +211,23 @@ function withCodeText(tree: MarkdownNode, source: string): MarkdownNode {
 
 /** The tree expansions and marks are anchored in: `parseMarkdown` with code blocks' text. */
 function parseAnchorable(source: string): MarkdownNode {
-  return withCodeText(parseMarkdown(source), source)
+  const known = parsedTrees.get(source)
+  // Put back as the newest, so the answers last read are the ones kept.
+  if (known) parsedTrees.delete(source)
+  const tree = known ?? withCodeText(parseMarkdown(source), source)
+  parsedTrees.set(source, tree)
+  if (parsedTrees.size > PARSED_TREE_LIMIT) {
+    parsedTrees.delete(parsedTrees.keys().next().value as string)
+  }
+  return tree
 }
+
+/**
+ * Parsing is most of what drawing an answer costs, and the canvas draws the same answers again at
+ * every switch between branches (T104). Kept as parsed: what changes a tree takes a copy.
+ */
+const PARSED_TREE_LIMIT = 200
+const parsedTrees = new Map<string, MarkdownNode>()
 
 /* ---- Anchoring ----
  * An expansion replaces its range with one inline element, so a range must be
@@ -536,7 +551,7 @@ export function prepareMarkdownTree(
   highlights: TextHighlight[] = [],
   marks: GuidanceMark[] = []
 ): MarkdownNode {
-  const tree = parseAnchorable(source)
+  const tree = structuredClone(parseAnchorable(source))
   for (const expansion of visibleExpansions(expansions)) spliceInChildren(tree, expansion)
   markSourceText(tree, source, { highlights, marks })
   markGuidanceEdges(tree)

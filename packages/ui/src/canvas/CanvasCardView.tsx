@@ -285,6 +285,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     [onGuidance, cardId]
   )
   const refit = useCallback(() => onRefit(cardId), [onRefit, cardId])
+  // Parsing an answer is the slow part of drawing a card, and a switch to another branch brings a
+  // dozen titles at once: a card that has only been a title holds no answer until it is read (T104).
+  const [drawn, setDrawn] = useState(face === 'full')
+  if (face === 'full' && !drawn) setDrawn(true)
   const [editing, setEditing] = useState(false)
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -425,6 +429,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           transform: `translate(${rect.x}px, ${rect.y}px)`,
           width: rect.w,
           height: rect.h,
+          '--card-width': `${rect.w}px`,
           zIndex: stackLevel,
           ...layerStyle(behind)
         } as React.CSSProperties
@@ -588,7 +593,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           data-expansion-id={expansionId}
           onContextMenu={rewriting === 'writing' ? undefined : onContextMenu}
         >
-          {editing ? (
+          {!drawn ? null : editing ? (
             <CardQuestionEditor
               question={card.kind === 'expansion' ? (question ?? '') : caption}
               placeholder={

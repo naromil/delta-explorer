@@ -38,7 +38,8 @@ export interface CanvasNotice {
   undoable?: boolean
 }
 
-export const VIEWPORT_TRANSITION_MS = 360
+/** A little longer than `--canvas-settle` in `canvas.css`, the ease it waits for. */
+export const VIEWPORT_TRANSITION_MS = 280
 export const PULSE_MS = 900
 export const NOTICE_MS = 4000
 /** Below this width the centred hint line would reach the view bar (`canvas.css`). */

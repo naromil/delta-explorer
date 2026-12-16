@@ -63,12 +63,14 @@ export function cardHeightAt(
   return (width) => {
     const saved = {
       width: item.style.width,
+      textWidth: item.style.getPropertyValue('--card-width'),
       transition: item.style.transition,
       ...pick(body.style)
     }
     // A card eases its size, which would leave the trial width unapplied when it is read.
     item.style.transition = 'none'
     item.style.width = `${width}px`
+    item.style.setProperty('--card-width', `${width}px`)
     // The caption may wrap differently at this width.
     const chrome = card.offsetHeight - body.offsetHeight
     body.style.flex = 'none'
@@ -77,6 +79,7 @@ export function cardHeightAt(
     const horizontalScrollbar = body.offsetHeight - body.clientHeight
     const needed = chrome + horizontalScrollbar + body.scrollHeight + 1
     item.style.width = saved.width
+    item.style.setProperty('--card-width', saved.textWidth)
     body.style.flex = saved.flex
     body.style.height = saved.height
     body.style.overflowY = saved.overflowY
