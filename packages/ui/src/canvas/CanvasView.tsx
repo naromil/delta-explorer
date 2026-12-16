@@ -971,17 +971,10 @@ function CanvasBoard({
     [deleteItems]
   )
 
-  /** `always`: ask even when no later card would go (Shift+R, since a key is easy to hit by accident). */
   const confirmReplacing = useCallback(
-    (id: string, always = false): Promise<boolean> => {
+    (id: string): Promise<boolean> => {
       const dependents = cascadeCardIds(cardsRef.current, id).size - 1
-      if (dependents === 0) {
-        if (!always) return Promise.resolve(true)
-        return askConfirm(
-          { message: 'Replace this answer?', detail: 'The old answer cannot be brought back.' },
-          'Replace'
-        )
-      }
+      if (dependents === 0) return Promise.resolve(true)
       return askConfirm(
         cascadeConfirmation(
           `This replaces the answer and removes ${dependentsPhrase(dependents)}. Continue?`,
@@ -994,9 +987,9 @@ function CanvasBoard({
     [askConfirm]
   )
 
-  const handleRegenerate = useCallback(
-    (id: string, viaKey = false): void => {
-      void confirmReplacing(id, viaKey).then((confirmed) => {
+  const handleRetry = useCallback(
+    (id: string): void => {
+      void confirmReplacing(id).then((confirmed) => {
         if (!confirmed) return
         // A card collapsed on the free canvas gets its height back to answer again.
         setCollapsed(new Set([id]), false)
@@ -1755,7 +1748,7 @@ function CanvasBoard({
   const actions: CanvasCardActions = useMemo(
     () => ({
       onStop: stopCard,
-      onRegenerate: handleRegenerate,
+      onRetry: handleRetry,
       onEdit: handleEdit,
       onDelete: handleDelete,
       onContinue: continueCard,
@@ -1779,7 +1772,7 @@ function CanvasBoard({
       handleEdit,
       handleGuidance,
       handleOpenExpansion,
-      handleRegenerate,
+      handleRetry,
       selection.handleContextMenu,
       stopCard
     ]

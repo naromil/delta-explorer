@@ -22,9 +22,8 @@ export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
 export interface CanvasCardActions {
   onStop: (id: string) => void
-  /** Retry on a failed card, Regenerate on a finished one: both use its current size. */
-  /** `viaKey`: Shift+R, which always asks first; the button asks only when later cards would go. */
-  onRegenerate: (id: string, viaKey?: boolean) => void
+  /** On a failed card only: a finished one is asked again through its question (`onEdit`). */
+  onRetry: (id: string) => void
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
   onEdit: (id: string, question: string) => boolean | Promise<boolean>
   onDelete: (id: string) => void
@@ -139,17 +138,21 @@ function ActionIcon({ children }: { children: React.ReactNode }): React.JSX.Elem
 function CardQuestionEditor({
   question,
   placeholder,
+  optional,
   onSubmit,
   onCancel
 }: {
   question: string
   placeholder: string
+  /** An expansion may ask nothing in particular, which explains its term. */
+  optional: boolean
   onSubmit: (question: string) => void
   onCancel: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState(question)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = draft.trim()
+  const ready = optional || trimmed !== ''
 
   // Not autoFocus: that scrolls the clipped plane, which only the viewport may move.
   useEffect(() => {
@@ -160,7 +163,7 @@ function CardQuestionEditor({
       className="canvas-card-edit"
       onSubmit={(e) => {
         e.preventDefault()
-        if (trimmed !== '') onSubmit(trimmed)
+        if (ready) onSubmit(trimmed)
       }}
     >
       <textarea
@@ -177,7 +180,7 @@ function CardQuestionEditor({
             onCancel()
           } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            if (trimmed !== '') onSubmit(trimmed)
+            if (ready) onSubmit(trimmed)
           }
         }}
       />
@@ -185,7 +188,7 @@ function CardQuestionEditor({
         <button type="button" className="btn btn--sm" onClick={onCancel}>
           Cancel
         </button>
-        <button type="submit" className="btn btn--sm btn--primary" disabled={trimmed === ''}>
+        <button type="submit" className="btn btn--sm btn--primary" disabled={!ready}>
           Send
         </button>
       </div>
@@ -277,7 +280,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   } = props
   const { square, movable, dragging, onDragStart } = props
   const { continued, pulseTermId, onCardClick, onCardMenu } = props
-  const { onStop, onRegenerate, onEdit, onDelete, onContinue } = props
+  const { onStop, onRetry, onEdit, onDelete, onContinue } = props
   const { onContextMenu, onOpenExpansion, onRefit, onCardKeyDown } = props
   const cardId = card.id
   const handleGuidance = useCallback(
@@ -331,7 +334,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           role="button"
           tabIndex={0}
           aria-label={`Go to the expansion of ${flat}`}
-          title={node.prompt?.trim() || 'Go to this expansion'}
+          title={node.title || node.prompt?.trim() || 'Go to this expansion'}
           onClick={(e) => {
             if (!selectingIn(e.currentTarget)) onOpenExpansion(node.id)
           }}
@@ -441,12 +444,9 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           onCardKeyDown(e, card.id)
           return
         }
-        const action = cardKeyAction(e, { answered, status, collapsed, editing })
-        if (action !== null) {
+        if (cardKeyAction(e, { answered, status, collapsed }) === 'edit') {
           e.preventDefault()
-          if (action === 'edit') setEditing(true)
-          // Regenerate's own path, but a key always asks first, even with no later cards (#133).
-          else if (action === 'regenerate') onRegenerate(card.id, true)
+          setEditing(true)
           return
         }
         // Paging reads on inside a card with text left to scroll (a page's); a card fitted to its
@@ -475,7 +475,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             {roleLabel || card.kind !== 'message' ? (
               <span className="canvas-card-kind">{roleLabel ?? CARD_KIND_LABEL[card.kind]}</span>
             ) : null}
-            <span title={label}>{heading}</span>
+            <span title={heading}>{heading}</span>
           </div>
           {hidden > 0 ? (
             <span
@@ -498,11 +498,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               </button>
             ) : null}
             {status === 'failed' && !editing ? (
-              <button
-                type="button"
-                className="canvas-icon-btn"
-                onClick={() => onRegenerate(card.id)}
-              >
+              <button type="button" className="canvas-icon-btn" onClick={() => onRetry(card.id)}>
                 Retry
               </button>
             ) : null}
@@ -559,21 +555,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                 </ActionIcon>
               </button>
             ) : null}
-            {answered && status === 'done' && !editing && !collapsed ? (
-              <button
-                type="button"
-                className="canvas-icon-btn"
-                data-drop="3"
-                aria-label="Regenerate (Shift+R)"
-                title="Regenerate (Shift+R)"
-                onClick={() => onRegenerate(card.id)}
-              >
-                <ActionIcon>
-                  <path d="M20 11a8 8 0 1 0-2.34 5.66" />
-                  <path d="M20 4v7h-7" />
-                </ActionIcon>
-              </button>
-            ) : null}
             <button
               type="button"
               className="canvas-icon-btn canvas-icon-btn--close"
@@ -596,6 +577,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           {!drawn ? null : editing ? (
             <CardQuestionEditor
               question={card.kind === 'expansion' ? (question ?? '') : caption}
+              optional={card.kind === 'expansion'}
               placeholder={
                 card.kind === 'expansion'
                   ? `Ask something about “${caption.length > 40 ? `${caption.slice(0, 39)}…` : caption}”`

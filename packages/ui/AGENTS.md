@@ -29,25 +29,25 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 
 ## What to touch when
 
-| Task                                  | File(s)                                                                                                                                                    |
-| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Where cards stand (the linear layout) | `shared/linear-canvas.ts` (`linearLayout`), `shared/main-thread.ts` (`mainThread`, `chosenSuccessor`, `choicesThrough`)                                    |
-| Where the view stands                 | `ui/canvas/reading-position.ts`, `aimAt` in `CanvasView.tsx`                                                                                               |
-| What the main card is, folding        | `ui/canvas/useLinearView.ts`, `select` in `CanvasView.tsx`                                                                                                 |
-| The tree view                         | `shared/linear-canvas.ts` (`canvasTree`), `ui/canvas/CanvasTreeView.tsx`, `canvas-tree*` rules in `canvas.css`                                             |
-| Canvas card size                      | `shared/canvas.ts` (`fitCardToAnswer`, `CARD_WIDTHS`), measured by `cardHeightAt` in `board-helpers.ts`                                                    |
-| Canvas card buttons                   | `ui/canvas/CanvasCardView.tsx`, `ui/canvas/useCanvas.ts` (`regenerateCard`, `editCard`)                                                                    |
-| Canvas streaming and saving           | `ui/canvas/useCanvas.ts`                                                                                                                                   |
-| Cards the model adds (canvas tools)   | `main/canvas-tools.ts`, `shared/canvas-spawn.ts`, `card` in `useCanvas.ts`'s listener, `buildCanvasToolInstructions`                                       |
-| Canvas composer, follow, links        | `ui/canvas/CanvasView.tsx`                                                                                                                                 |
-| Canvas session links                  | `shared/canvas.ts` (`canvasContinuations`) + `ui/canvas/CanvasLinks.tsx` (`quietIds`)                                                                      |
-| Canvas keys                           | `ui/canvas/useCanvasKeyboard.ts` + `CanvasShortcuts.tsx` (the list); a focused card's own keys in `handleCardKeyDown`, its E and Shift+R in `card-keys.ts` |
-| Expanding on the canvas               | `expandSelection` in `CanvasView.tsx`; side and width in the field: `ExpandPrompt.tsx` (`ExpandPlacement`)                                                 |
-| Canvas undo                           | `shared/canvas-history.ts`, `recorded` in `ui/canvas/useCanvas.ts`                                                                                         |
-| Canvas notes, connections             | `shared/canvas.ts` (types, `normalizeCanvasLayout`), `ui/canvas/useCanvasLayout.ts`, `CanvasNoteView`, `CanvasLinks`                                       |
-| Asking about selected cards           | `shared/canvas-selection.ts` (`sourceExcerpts`), `shared/prompts.ts` (`buildCanvasSourcesNote`)                                                            |
-| Canvas outline and search             | `CanvasOutline.tsx`, `shared/canvas-outline.ts`                                                                                                            |
-| Context links, composer attachments   | `shared/canvas-context.ts`, `shared/prompts.ts` (`buildCanvasContextNote`), `CanvasDraft.tsx`, `linkMenuItems`                                             |
+| Task                                  | File(s)                                                                                                                                        |
+| ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Where cards stand (the linear layout) | `shared/linear-canvas.ts` (`linearLayout`), `shared/main-thread.ts` (`mainThread`, `chosenSuccessor`, `choicesThrough`)                        |
+| Where the view stands                 | `ui/canvas/reading-position.ts`, `aimAt` in `CanvasView.tsx`                                                                                   |
+| What the main card is, folding        | `ui/canvas/useLinearView.ts`, `select` in `CanvasView.tsx`                                                                                     |
+| The tree view                         | `shared/linear-canvas.ts` (`canvasTree`), `ui/canvas/CanvasTreeView.tsx`, `canvas-tree*` rules in `canvas.css`                                 |
+| Canvas card size                      | `shared/canvas.ts` (`fitCardToAnswer`, `CARD_WIDTHS`), measured by `cardHeightAt` in `board-helpers.ts`                                        |
+| Canvas card buttons                   | `ui/canvas/CanvasCardView.tsx`, `ui/canvas/useCanvas.ts` (`regenerateCard`, `editCard`)                                                        |
+| Canvas streaming and saving           | `ui/canvas/useCanvas.ts`                                                                                                                       |
+| Cards the model adds (canvas tools)   | `main/canvas-tools.ts`, `shared/canvas-spawn.ts`, `card` in `useCanvas.ts`'s listener, `buildCanvasToolInstructions`                           |
+| Canvas composer, follow, links        | `ui/canvas/CanvasView.tsx`                                                                                                                     |
+| Canvas session links                  | `shared/canvas.ts` (`canvasContinuations`) + `ui/canvas/CanvasLinks.tsx` (`quietIds`)                                                          |
+| Canvas keys                           | `ui/canvas/useCanvasKeyboard.ts` + `CanvasShortcuts.tsx` (the list); a focused card's own keys in `handleCardKeyDown`, its E in `card-keys.ts` |
+| Expanding on the canvas               | `expandSelection` in `CanvasView.tsx`; side and width in the field: `ExpandPrompt.tsx` (`ExpandPlacement`)                                     |
+| Canvas undo                           | `shared/canvas-history.ts`, `recorded` in `ui/canvas/useCanvas.ts`                                                                             |
+| Canvas notes, connections             | `shared/canvas.ts` (types, `normalizeCanvasLayout`), `ui/canvas/useCanvasLayout.ts`, `CanvasNoteView`, `CanvasLinks`                           |
+| Asking about selected cards           | `shared/canvas-selection.ts` (`sourceExcerpts`), `shared/prompts.ts` (`buildCanvasSourcesNote`)                                                |
+| Canvas outline and search             | `CanvasOutline.tsx`, `shared/canvas-outline.ts`                                                                                                |
+| Context links, composer attachments   | `shared/canvas-context.ts`, `shared/prompts.ts` (`buildCanvasContextNote`), `CanvasDraft.tsx`, `linkMenuItems`                                 |
 
 ## Conventions
 
@@ -109,7 +109,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   text in a user turn (`turnId`, `title`, `url`). It roots every session that continues it:
   `turnsThroughCard` sends it as `buildPageCanvasContextMessage`, and a term expanded on it is asked as
   a fresh expand instruction rather than an ancestor question. It has no source, never fits its
-  height, stays single on duplicate, and shows read-only (no edit or regenerate) with a link to its page.
+  height, stays single on duplicate, and shows read-only (no edit) with a link to its page.
   Its text expands like an answer (`canExpandTurn`), asked with the page as context, and a blank question
   continuing it asks for a summary.
 - **Colour labels are scoped to `.canvas-view`.** A card's menu sets one (Colour…). `[data-color]` sets `--tint`, and a note and the outline each
@@ -125,7 +125,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   by identity around one user action, so everything that edits the document must copy only what it
   edits. `applyCanvasPatch` puts back only what that action changed. A width, an expansion's side,
   colour, notes, connections and delete are undoable; asking, expanding, height fitting and what is
-  read or folded (view state, never saved) are not recorded. Regenerate and edit are not either, and their confirmation still says so. The stacks are
+  read or folded (view state, never saved) are not recorded. Retry and edit are not either, and their confirmation still says so. The stacks are
   per open canvas and in memory only. Taking other cards along asks once, in the canvas's own dialog
   (`ConfirmDialog` in `ui/conversation`, never the browser's `confirm`; outside the canvas `confirmAction`), with wording that says Ctrl+Z works; deleting
   only what was explicitly selected asks nothing.
@@ -137,12 +137,12 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 - **A link can send context, and that context belongs to the branch.** `CanvasLink.context` is
   `'card'` (the start's text) or `'branch'` (everything through the start); without it a link is only
   a drawing. `requestContext` walks the sending card's session (`sessionCardIds`), so a link reaches
-  every later card on that branch and regenerating, but not sibling branches. It is read at request
+  every later card on that branch and asking again, but not sibling branches. It is read at request
   time and put in the newest user message (`withCanvasContext`), so turns never carry it and editing a
   note changes the next request. It stops at one hop, so links cannot cycle. Turns already in the
   history or sent by another link appear once, and the text is capped (`TOTAL_TEXT_LIMIT`) because the
   context budget never trims the newest message. Expansions on the branch receive it too. Links
-  added after an answer do not change that answer until it is regenerated.
+  added after an answer do not change that answer until it is asked again.
 - **The composer attaches context before anything exists.** `Draft.context` holds pending links;
   `ask` turns them into real ones. A context link is drawn dashed. Dragging a card, a note or a card's `+` onto the draft links it
   (`overDraft`, `linkToDraft`), and everything selected goes along; a dragged card then returns to
@@ -170,7 +170,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   waits beside the answer as a title until it is switched on (←/→ or a click; #170), and its title
   says its `relation`. `spawnRect` still gives their size (`spawnRole`). A spawned card gets only the
   visual tool, so branching
-  stays one level deep per question. Regenerating the answer drops them as it drops any continuation.
+  stays one level deep per question. Answering again drops them as it drops any continuation.
   An answer gets at most 2 explorations, and main refuses a question it has already taken for that
   answer. There are no follow-up buttons under an answer: guidance belongs in the text itself (the
   essay "Guided Learning and Exploration"), so a canvas saved with the old `suggestions` loses them at
@@ -183,7 +183,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   automatic and only manually set … The height is only automatically adjusted and should be
   continuously adjusted as the response stream goes", T85). No request says how long to write. The
   height follows the answer while it streams (a fit per batch of chunks) and once it finishes (first,
-  regenerate, edit), taller or shorter, whatever size the card was drawn or resized to. The width is
+  retry, edit), taller or shorter, whatever size the card was drawn or resized to. The width is
   the one the card was given: drawn, a default or `successorSize`; nothing widens it. Widths come in
   presets (T87, `CARD_WIDTHS` 720/560/480/400, T98): new cards start on one (messages 720, expansions 480,
   guidance cards 400/480/560 by size), a branch inherits its parent's width (`successorSize`), and
@@ -211,7 +211,9 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   minimum). `fitCardToAnswer` resizes as `resizeCard` does, through `resizeCardKeepingClear`, so
   what is joined stays and nothing is covered, and the card's `unfixed`/`centred` go
   (`withSizeFixed`). An answer that finished in another view fits on return.
-- **Regenerate and Retry are one action sized by the card's current rectangle** (`regenerateCard`).
+- **There is no Regenerate** (T105: "people should use the edit and resend button and make no changes
+  to regenerate"): Edit and resend sends the question changed or not, an expansion's blank one too,
+  and only a failed card has Retry. Both go through `regenerateCard`, sized by the card's rectangle.
   Like chat it drops what came after: every card in `cascadeCardIds`. Anything that takes other cards
   along, delete included, confirms once (`askConfirm` + `cascadeConfirmation`, shown by
   `ConfirmDialog`); a card nothing depends on deletes at once.

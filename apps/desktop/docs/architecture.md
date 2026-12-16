@@ -496,9 +496,9 @@ user's own text, holding no turn). The layout also holds frames and connections.
   never hides a neighbour.
 - **Overlap** is allowed for anything the user places: drawing, dragging, nudging, resizing and arranging.
   Pressing or selecting a covered card brings it forward (`layout.stack`).
-- **Regenerate** (its button, or Shift+R on the focused card) uses the card's current rectangle and removes what
-  depended on the old answer, asking first in `CanvasConfirm` when that takes later cards (Shift+R always asks, since a
-  key is easier to hit by accident). It cannot be undone.
+- **Edit and resend** (its button, or E on the focused card) asks again, with the question changed or not, at
+  the card's current width, and removes what depended on the old answer, asking first when that takes later
+  cards. It cannot be undone. A failed card has Retry.
 - **Tools** are Select (the default), Hand, Answer, Note, Connect and Frame. Select picks with a click,
   Shift+click or a marquee from empty space; dragging moves just the selection, and Shift+drag brings everything touching it.
   A right drag pans under any tool, and a plain right click opens the menu for what is under it.

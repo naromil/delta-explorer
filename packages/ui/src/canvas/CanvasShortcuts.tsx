@@ -44,7 +44,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       { keys: ['N'], what: 'Ask a question in a new session' },
       { keys: ['T'], what: 'Write a note after the card you read' },
-      { keys: ['E'], what: 'Edit the focused question and resend, or a note' },
+      {
+        keys: ['E'],
+        what: 'Edit the focused question and resend it, changed or not; or edit a note'
+      },
       {
         keys: ['Ctrl', 'T'],
         what: 'Transform the selected text of an answer: rewrite it in place, or Enter to simplify',
@@ -53,10 +56,6 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       {
         keys: ['Alt', '1', '2', '3'],
         what: 'While asking: a brief, standard or detailed answer; Alt+0 lets the model choose'
-      },
-      {
-        keys: ['Shift', 'R'],
-        what: 'Regenerate the focused answer; asks first if later cards would go'
       },
       { keys: ['Esc'], what: 'Stop the focused answer while it is written' },
       { keys: ['Double-click'], what: 'On empty space: continue the card you read' },
