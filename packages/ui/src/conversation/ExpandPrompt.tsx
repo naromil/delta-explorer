@@ -18,6 +18,8 @@ export interface ExpandPlacement {
 export interface ExpandPromptState {
   x: number
   y: number
+  /** The passage it is about: the field keeps its place by it while the text moves. */
+  passage?: Range
   /** `answerLength` is the preset chosen with Alt+1–3 (T86); never offered while editing. */
   onSubmit: (
     prompt: string,
@@ -56,6 +58,8 @@ function ExpandPromptPanel({
   const panelRef = useRef<HTMLDivElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
+  /** How far the passage has moved since the field opened on it. */
+  const [shift, setShift] = useState({ x: 0, y: 0 })
   const [attachments, setAttachments] = useState<ImageAttachment[]>([])
   const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
     state.initialAnswerLength
@@ -67,15 +71,35 @@ function ExpandPromptPanel({
     allowImages ? setAttachments : undefined
   )
 
+  // The canvas moves its plane without a scroll event, so the passage is watched frame by frame.
+  const { passage } = state
+  useEffect(() => {
+    if (!passage) return
+    const from = passage.getBoundingClientRect()
+    let frame = 0
+    const follow = (): void => {
+      const now = passage.getBoundingClientRect()
+      // A passage no longer on the page measures nothing; the field stays where it was.
+      if (now.width > 0 || now.height > 0) {
+        const x = now.left - from.left
+        const y = now.top - from.top
+        setShift((prev) => (prev.x === x && prev.y === y ? prev : { x, y }))
+      }
+      frame = requestAnimationFrame(follow)
+    }
+    frame = requestAnimationFrame(follow)
+    return () => cancelAnimationFrame(frame)
+  }, [passage])
+
   useLayoutEffect(() => {
     const panel = panelRef.current
     if (!panel) return
     const rect = panel.getBoundingClientRect()
     setPosition({
-      x: Math.max(8, Math.min(state.x, window.innerWidth - rect.width - 8)),
-      y: Math.max(8, Math.min(state.y, window.innerHeight - rect.height - 8))
+      x: Math.max(8, Math.min(state.x + shift.x, window.innerWidth - rect.width - 8)),
+      y: Math.max(8, Math.min(state.y + shift.y, window.innerHeight - rect.height - 8))
     })
-  }, [state, attachments.length, notice])
+  }, [state, shift, attachments.length, notice])
 
   useEffect(() => {
     const focusTimer = setTimeout(() => {

@@ -458,6 +458,11 @@
   -webkit-box-decoration-break: clone;
 }
 
+/* The passage an open Expand or Transform field is about, as if it were still selected (T95). */
+::highlight(delta-passage) {
+  background-color: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
 /* A passage waiting for its Transform (T90), painted through the CSS Custom Highlight API. */
 ::highlight(delta-transform) {
   background-color: var(--accent-soft);

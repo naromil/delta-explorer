@@ -485,19 +485,20 @@ function lossesText(turns: Turn[], target: TransformTarget): string {
   return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`
 }
 
-const TRANSFORM_HIGHLIGHT = 'delta-transform'
+/** A passage being rewritten, and one its open field is about. */
+type PassageTint = 'delta-transform' | 'delta-passage'
 
 /**
- * Tints passages waiting for their Transform through the CSS Custom Highlight API, as the find
- * bar does, so React's nodes and their offsets stay as they are. Returns the clean-up.
+ * Tints a passage through the CSS Custom Highlight API, as the find bar does, so React's nodes
+ * and their offsets stay as they are. Returns the clean-up.
  */
-function paintTransforming(range: Range | null): () => void {
+function paintPassage(range: Range | null, tint: PassageTint): () => void {
   const registry = typeof CSS !== 'undefined' ? CSS.highlights : undefined
   if (!range || !registry || typeof Highlight === 'undefined') return () => {}
-  let highlight = registry.get(TRANSFORM_HIGHLIGHT)
+  let highlight = registry.get(tint)
   if (!highlight) {
     highlight = new Highlight()
-    registry.set(TRANSFORM_HIGHLIGHT, highlight)
+    registry.set(tint, highlight)
   }
   highlight.add(range)
   return () => {
@@ -623,7 +624,16 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
   const pendingRef = useRef<PendingSelection | null>(null)
   const barRangeRef = useRef<Range | null>(null)
+  /** Takes the tint off the passage the open field is about. */
+  const clearPassageRef = useRef<() => void>(() => {})
   const noticeTimerRef = useRef<number | null>(null)
+
+  /** The field takes the text's focus and its selection with it, so the passage stays tinted. */
+  const tintPassage = useCallback((range: Range | null): void => {
+    clearPassageRef.current()
+    clearPassageRef.current = paintPassage(range, 'delta-passage')
+  }, [])
+  useEffect(() => () => clearPassageRef.current(), [])
 
   useEffect(() => {
     return () => {
@@ -701,9 +711,11 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     (pending: PendingSelection, at: FramePopupAt) => {
       pendingRef.current = pending
       setSelectionBar(null)
+      tintPassage(pending.range)
       setExpandPrompt({
         x: at.x,
         y: at.y,
+        ...(pending.range ? { passage: pending.range } : {}),
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
         ...(defaultPlacement ? { initialPlacement: defaultPlacement } : {}),
@@ -712,7 +724,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           submit(prompt.trim() ? prompt : undefined, attachments, answerLength, placement)
       })
     },
-    [allowImages, defaultAnswerLength, defaultPlacement, submit]
+    [allowImages, defaultAnswerLength, defaultPlacement, submit, tintPassage]
   )
 
   /** Confirms what goes with the passage, then rewrites it while its text stays tinted. */
@@ -737,7 +749,10 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         showNotice('The answer changed. Select the passage again.')
         return
       }
-      const clear = paintTransforming(range?.startContainer.isConnected ? range : null)
+      const clear = paintPassage(
+        range?.startContainer.isConnected ? range : null,
+        'delta-transform'
+      )
       try {
         const outcome = await onTransform(target, passage, instruction)
         if (!outcome.ok) showNotice(outcome.reason)
@@ -756,15 +771,17 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     ) => {
       setSelectionBar(null)
       const kept = range ? range.cloneRange() : null
+      tintPassage(kept)
       setExpandPrompt({
         x: at.x,
         y: at.y,
+        ...(kept ? { passage: kept } : {}),
         mode: 'transform',
         onSubmit: (instruction) =>
           void runTransform(transform.target, transform.passage, instruction.trim(), kept)
       })
     },
-    [runTransform]
+    [runTransform, tintPassage]
   )
 
   const handleContextMenu = useCallback(
@@ -1153,6 +1170,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       const node = findExpansionInTurns(turnsRef.current, id)?.node
       if (!node) return
       setSelectionBar(null)
+      tintPassage(null)
       setExpandPrompt({
         x: at.x,
         y: at.y,
@@ -1164,7 +1182,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         }
       })
     },
-    [confirmDroppingNested, onEditExpansion]
+    [confirmDroppingNested, onEditExpansion, tintPassage]
   )
 
   const removeExpansion = useCallback(
@@ -1212,8 +1230,9 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   }, [])
 
   const closeExpandPrompt = useCallback(() => {
+    tintPassage(null)
     setExpandPrompt(null)
-  }, [])
+  }, [tintPassage])
 
   return {
     ctxMenu,
