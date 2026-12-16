@@ -23,8 +23,9 @@ import type { CanvasContextLink } from '@delta/core/canvas-context'
 import { contextExcerpts, sessionContextLinks } from '@delta/core/canvas-context'
 import { guidanceCardRect } from '@delta/core/canvas-spawn'
 import { estimateTokens } from '@delta/core/context-budget'
-import { LINEAR_DRAFT_ID, expansionSide } from '@delta/core/linear-canvas'
-import { upstreamOf } from '@delta/core/main-thread'
+import type { LinearItem } from '@delta/core/linear-canvas'
+import { LINEAR_DRAFT_ID, besideStep, expansionSide } from '@delta/core/linear-canvas'
+import { isSideCard, upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
 import { findExpansionInTurns } from '@delta/core/rich-text'
 import ContextMenu from '../conversation/ContextMenu'
@@ -68,6 +69,7 @@ import { useBoardNotice } from './useBoardNotice'
 import type { ViewAim } from './reading-position'
 import { jumpView, readerShift, revealView, scrolledView, viewFor } from './reading-position'
 import { handleReadingKey, useCanvasKeyboard } from './useCanvasKeyboard'
+import { useBesideDrag } from './useBesideDrag'
 import { useLinearView } from './useLinearView'
 import { useUiHost } from '../host'
 import { useMaterialsDrop } from '../lib/materials-drop'
@@ -131,6 +133,13 @@ export interface CanvasViewProps {
    * Explored view opens a term there, as a chat opens at the term). A new `key` asks again.
    */
   focusExpansion?: { canvasId: string; expansionId: number; key: number } | null
+}
+
+/** The dashed place a title being dragged will take when it is let go. */
+function slotStyle(item: LinearItem | undefined): React.CSSProperties {
+  if (!item) return { display: 'none' }
+  const { x, y, w, h } = item.rect
+  return { transform: `translate(${x}px, ${y}px)`, width: w, height: h }
 }
 
 /** The words a card is known by in a list: its title, else its question, or a note's text. */
@@ -226,8 +235,12 @@ function CanvasBoard({
         : null,
     [draft]
   )
-  const linear = useLinearView(cards, draftShape, surfaceRef)
+  const { moveBeside } = canvas
+  const drag = useBesideDrag(cards, viewportRef, surfaceRef, moveBeside)
+  const linear = useLinearView(drag.cards, draftShape, surfaceRef)
   const { layout, mainId, viewCards, setMain, toggleFold } = linear
+  const { trackLayout, dragEnded, start: startDrag } = drag
+  useLayoutEffect(() => trackLayout(layout), [layout, trackLayout])
 
   const cardsRef = useRef(cards)
   const viewCardsRef = useRef(viewCards)
@@ -574,6 +587,15 @@ function CanvasBoard({
     [aimAt, linear, showNotice]
   )
 
+  const stepBeside = useCallback(
+    (id: string, direction: -1 | 1): void => {
+      const move = besideStep(cardsRef.current, id, direction)
+      if (move) moveBeside(id, move)
+      else showNotice('Only expansions and branches can be moved.')
+    },
+    [moveBeside, showNotice]
+  )
+
   const page = useCallback(
     (direction: -1 | 1): void => {
       followRef.current = false
@@ -836,7 +858,7 @@ function CanvasBoard({
   /* ---- Card actions ---- */
 
   const { stopCard, regenerateCard, editCard, removeItems, exportCanvas, setCollapsed } = canvas
-  const { undo, redo, setColor, addNote, updateNote, setExpansionSide } = canvas
+  const { undo, redo, setColor, addNote, updateNote } = canvas
   const { labelLink, reverseLink, setLinkContext } = canvas
 
   /** Asks in the canvas's own dialog; resolves false when cancelled or replaced by another. */
@@ -1163,7 +1185,7 @@ function CanvasBoard({
           e.preventDefault()
           focusCard(id, false, 'stay')
         } else if (e.key === 'Delete' || e.key === 'Backspace') e.preventDefault()
-        else handleReadingKey(e, readingKeys)
+        else if (!e.shiftKey) handleReadingKey(e, { ...readingKeys, moveBeside: () => {} })
         return
       }
       if (e.key === ' ' && item && item.role !== 'main' && item.role !== 'thread') {
@@ -1184,10 +1206,22 @@ function CanvasBoard({
         e.preventDefault()
         handleDelete(id)
       } else {
-        handleReadingKey(e, readingKeys)
+        handleReadingKey(e, {
+          ...readingKeys,
+          moveBeside: (direction) => stepBeside(id, direction)
+        })
       }
     },
-    [continueCard, focusCard, goToSource, handleDelete, readingKeys, startNote, toggleFold]
+    [
+      continueCard,
+      focusCard,
+      goToSource,
+      handleDelete,
+      readingKeys,
+      startNote,
+      stepBeside,
+      toggleFold
+    ]
   )
 
   useCanvasKeyboard({
@@ -1229,6 +1263,10 @@ function CanvasBoard({
     stepThread,
     switchBranch,
     page,
+    moveBeside: (direction) => {
+      if (mainRef.current !== null) stepBeside(mainRef.current, direction)
+    },
+    cancelDrag: drag.cancel,
     undo: () => handleUndo(undo),
     redo: () => handleUndo(redo),
     stepWidth,
@@ -1287,11 +1325,8 @@ function CanvasBoard({
       const card = cardsRef.current.find((item) => item.id === id)
       if (!card) return
       const item = layoutRef.current.items.get(id)
-      const host =
-        card.kind === 'expansion'
-          ? cardsRef.current.find((other) => other.id === card.hostId)
-          : undefined
-      const side = card.kind === 'expansion' ? expansionSide(card, host) : null
+      const host = cardsRef.current.find((other) => other.id === upstreamOf(card))
+      const side = isSideCard(card) ? expansionSide(card, host) : null
       const only = new Set([id])
       const onThread = item?.role === 'main' || item?.role === 'thread'
       const foldLabel = !onThread
@@ -1311,7 +1346,7 @@ function CanvasBoard({
           copy: () => handleCopy(only),
           fold: foldLabel ? { label: foldLabel, toggle: () => toggleFold(id) } : null,
           side: side
-            ? { side, toggle: () => setExpansionSide(id, side === 'left' ? 'right' : 'left') }
+            ? { side, toggle: () => moveBeside(id, { side: side === 'left' ? 'right' : 'left' }) }
             : null,
           remove: () => deleteItems(only)
         }),
@@ -1339,8 +1374,8 @@ function CanvasBoard({
       focusCard,
       handleCopy,
       openListMenu,
+      moveBeside,
       setColor,
-      setExpansionSide,
       startNote,
       toggleFold
     ]
@@ -1438,7 +1473,7 @@ function CanvasBoard({
       // text: it selects the card as the rest of the body does.
       const controls = 'button, a, input, select, textarea, [role="button"]:not([data-guidance])'
       if (target.closest(controls)) return
-      if (!(window.getSelection()?.isCollapsed ?? true)) return
+      if (!(window.getSelection()?.isCollapsed ?? true) || dragEnded()) return
       const behind = Boolean(layoutRef.current.items.get(id)?.behind)
       if (!behind && (e.ctrlKey || e.metaKey)) {
         e.preventDefault()
@@ -1453,7 +1488,7 @@ function CanvasBoard({
         mark.closest<HTMLElement>('[data-canvas-card]')?.focus({ preventScroll: true })
       }
     },
-    [select, toggleFold]
+    [dragEnded, select, toggleFold]
   )
 
   const showHistoryMenu = (x: number, y: number, sessions: ConversationMeta[]): void => {
@@ -1689,10 +1724,12 @@ function CanvasBoard({
       onCardKeyDown: handleCardKeyDown,
       onCardClick: handleCardClick,
       onCardMenu: handleCardMenu,
+      onDragStart: startDrag,
       onGuidance: handleGuidance
     }),
     [
       continueCard,
+      startDrag,
       goToSource,
       handleCardClick,
       handleCardKeyDown,
@@ -1729,7 +1766,10 @@ function CanvasBoard({
         [...layout.items]
           .filter(
             ([, item]) =>
-              item.role === 'branch' || (item.face === 'title' && item.role !== 'expansion')
+              item.role === 'branch' ||
+              (item.face === 'title' && item.role !== 'expansion') ||
+              // A card joined to the one above says it continues it by standing there (T97).
+              ((item.role === 'main' || item.role === 'thread') && !item.over)
           )
           .map(([id]) => id)
       ),
@@ -1779,6 +1819,10 @@ function CanvasBoard({
                     pulsing={pulseId === card.id}
                     dimmed={dimmed}
                     continued={pickedIds.has(card.id) || draftParent?.id === card.id}
+                    square={item.square}
+                    movable={item.role === 'branch' && !item.behind}
+                    dragging={drag.draggedId === card.id}
+                    onDragStart={startDrag}
                     onClick={handleCardClick}
                     onKeyDown={handleCardKeyDown}
                     onMenu={handleCardMenu}
@@ -1799,6 +1843,9 @@ function CanvasBoard({
                   hidden={item.hidden}
                   over={item.over === true}
                   behind={item.behind ?? 0}
+                  square={item.square}
+                  movable={item.role !== 'main' && item.role !== 'thread' && !item.behind}
+                  dragging={drag.draggedId === card.id}
                   continuable={item.role === 'main' && !draft}
                   stackLevel={stackLevel}
                   pulsing={pulseId === card.id}
@@ -1816,6 +1863,7 @@ function CanvasBoard({
               stackRanks={stackRanks}
               surfaceRef={surfaceRef}
               dragging={false}
+              forks={layout.forks}
               selectedIds={selectedIds}
               dimmedIds={dimmedIds}
               editingLinkId={editingLinkId}
@@ -1830,10 +1878,17 @@ function CanvasBoard({
               quietIds={quietIds}
               behindIds={behindIds}
             />
+            {drag.draggedId !== null ? (
+              <div
+                className={`canvas-drop-slot is-${layout.items.get(drag.draggedId)?.role ?? 'branch'}`}
+                style={slotStyle(layout.items.get(drag.draggedId))}
+              />
+            ) : null}
             {draft && draftRect && draft.note ? (
               <CanvasNoteDraft
                 key={draft.key}
                 rect={draftRect}
+                square={layout.draftSquare}
                 onCancel={cancelDraft}
                 onCommit={commitNoteDraft}
               />
@@ -1841,6 +1896,7 @@ function CanvasBoard({
               <CanvasDraft
                 key={draft.key}
                 rect={draftRect}
+                square={layout.draftSquare}
                 held={false}
                 sessions={draftSessions}
                 parentId={draftParent?.id}

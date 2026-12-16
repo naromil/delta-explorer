@@ -55,27 +55,46 @@ export function isSideCard(card: CanvasCard): boolean {
   return card.kind === 'expansion' || (card.kind === 'message' && card.visual === true)
 }
 
-/** What hangs from each card, oldest first: what continues it, and what stands beside it. */
+/**
+ * What hangs from each card: what continues it, in the order its branches stand in (the user's,
+ * else oldest first), and what stands beside it, oldest first.
+ */
 export interface CanvasChildren {
   successors: ReadonlyMap<string, readonly string[]>
   sides: ReadonlyMap<string, readonly string[]>
-  /** Explorations the model asked: branches the reader switches on, never on by themselves. */
-  spawned: ReadonlySet<string>
+  /** The newest successor the user asked, whatever its place: the one a fork goes on with. */
+  newest: ReadonlyMap<string, string>
 }
 
 export function canvasChildren(cards: readonly CanvasCard[]): CanvasChildren {
   const ids = new Set(cards.map((card) => card.id))
   const successors = new Map<string, string[]>()
   const sides = new Map<string, string[]>()
-  const spawned = new Set<string>()
+  const newest = new Map<string, string>()
+  const order = new Map<string, number>()
   for (const card of cards) {
-    if (card.kind === 'message' && card.spawned) spawned.add(card.id)
     const up = upstreamOf(card)
     if (up === undefined || !ids.has(up)) continue
     const into = isSideCard(card) ? sides : successors
     into.set(up, [...(into.get(up) ?? []), card.id])
+    if (isSideCard(card)) continue
+    if ((card.kind === 'message' || card.kind === 'note') && card.order !== undefined) {
+      order.set(card.id, card.order)
+    }
+    // An exploration the model added waits to be switched on, never on by itself.
+    if (!(card.kind === 'message' && card.spawned)) newest.set(up, card.id)
   }
-  return { successors, sides, spawned }
+  // A branch asked after the user put the others in order stands after them.
+  const placeOf = (id: string): number => order.get(id) ?? Number.MAX_VALUE
+  if (order.size > 0) {
+    for (const [up, ids] of successors) {
+      successors.set(
+        up,
+        [...ids].sort((a, b) => placeOf(a) - placeOf(b))
+      )
+    }
+  }
+  return { successors, sides, newest }
 }
 
 /**
@@ -91,7 +110,7 @@ export function chosenSuccessor(
   const next = children.successors.get(id) ?? []
   const chosen = choices[id]
   if (chosen !== undefined && next.includes(chosen)) return chosen
-  return next.findLast((id) => !children.spawned.has(id))
+  return children.newest.get(id)
 }
 
 /**
@@ -146,7 +165,7 @@ export function choicesThrough(
   return next
 }
 
-/** The other successors of the card `id` continues, oldest first, with `id` among them. */
+/** The successors of the card `id` continues, in the order they stand in, with `id` among them. */
 export function forkOf(
   children: CanvasChildren,
   cards: readonly CanvasCard[],

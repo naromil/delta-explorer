@@ -9,6 +9,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
     items: [
       { keys: ['↑', '↓'], what: 'The card before or after the one you read, down the thread' },
       { keys: ['←', '→'], what: 'The older or newer branch where the thread forks' },
+      {
+        keys: ['Shift', '← →'],
+        what: 'Move the focused expansion to that side, or a branch one place along; or drag its title'
+      },
       { keys: ['Home', 'End'], what: 'The start or the end of the thread' },
       { keys: ['Click'], what: 'Read a card; a title beside the thread steps into it' },
       {

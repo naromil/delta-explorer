@@ -2,10 +2,11 @@
  * Edits to where things stand on the open canvas: moving, raising, notes, frames, links,
  * colour, collapsing and duplicating. Everything but raising and the viewport is one undo step.
  */
+import type { BesideMove } from '@delta/core/linear-canvas'
+import { movedBeside } from '@delta/core/linear-canvas'
 import { useCallback } from 'react'
 import type { RefObject } from 'react'
 import type {
-  CanvasExpansionSide,
   CanvasColor,
   CanvasLayout,
   CanvasLink,
@@ -43,7 +44,7 @@ export interface CanvasLayoutEdits {
   raiseCards: (ids: Iterable<string>) => void
   moveItems: (label: string, cards: CanvasCardUpdate[], frames?: CanvasFrameUpdate[]) => void
   addNote: (rect: CanvasRect, text: string, parentId?: string) => string
-  setExpansionSide: (id: string, side: CanvasExpansionSide) => void
+  moveBeside: (id: string, to: BesideMove) => void
   updateNote: (id: string, text: string) => void
   addFrame: (rect: CanvasRect, title: string) => string
   renameFrame: (id: string, title: string) => void
@@ -155,17 +156,13 @@ export function useCanvasLayout({
     [editLayout]
   )
 
-  /** Which side of its host an expansion's title stands on (T89). */
-  const setExpansionSide = useCallback(
-    (id: string, side: CanvasExpansionSide): void => {
-      editLayout('Move expansion', (layout) => ({
-        ...layout,
-        cards: layout.cards.map((card) =>
-          card.id === id && card.kind === 'expansion' && card.side !== side
-            ? { ...card, side }
-            : card
-        )
-      }))
+  /** An expansion to the other side of its card, or a branch to another place in its fork (T97). */
+  const moveBeside = useCallback(
+    (id: string, to: BesideMove): void => {
+      editLayout('side' in to ? 'Move expansion' : 'Reorder branches', (layout) => {
+        const cards = movedBeside(layout.cards, id, to)
+        return cards === layout.cards ? layout : { ...layout, cards: [...cards] }
+      })
     },
     [editLayout]
   )
@@ -328,7 +325,7 @@ export function useCanvasLayout({
     raiseCards,
     moveItems,
     addNote,
-    setExpansionSide,
+    moveBeside,
     updateNote,
     addFrame,
     renameFrame,

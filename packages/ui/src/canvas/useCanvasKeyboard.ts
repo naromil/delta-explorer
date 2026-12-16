@@ -18,6 +18,7 @@ export interface CanvasKeyboardActions {
   closeTree: (() => void) | null
   cancelPicking: (() => void) | null
   cancelDraft: (() => void) | null
+  cancelDrag?: (() => void) | null
   clearSelection: () => void
   /**
    * Esc on a focused card that is still answering stops that answer, as Esc does in chat. It
@@ -45,6 +46,8 @@ export interface CanvasKeyboardActions {
   switchBranch: (direction: -1 | 1) => void
   /** PgUp/PgDn: the view a screen up or down. */
   page: (direction: -1 | 1) => void
+  /** Shift+←/→: an expansion to that side of its card, a branch one place along (T97). */
+  moveBeside: (direction: -1 | 1) => void
   undo: () => void
   redo: () => void
   /** Alt+Shift+←/→: the selected answer one width narrower or wider (T87). */
@@ -83,7 +86,11 @@ function handleModifierKey(e: KeyboardEvent, actions: CanvasKeyboardActions): bo
 
 function handleEscape(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
   const cancel =
-    actions.closeHelp ?? actions.closeTree ?? actions.cancelPicking ?? actions.cancelDraft
+    actions.cancelDrag ??
+    actions.closeHelp ??
+    actions.closeTree ??
+    actions.cancelPicking ??
+    actions.cancelDraft
   if (cancel) {
     cancel()
     return
@@ -112,14 +119,16 @@ function handleEnter(actions: CanvasKeyboardActions): void {
 /** The keys that read along the thread, for the board and for a focused card alike. */
 export function handleReadingKey(
   e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'preventDefault'>,
-  actions: Pick<CanvasKeyboardActions, 'stepThread' | 'switchBranch' | 'page'>
+  actions: Pick<CanvasKeyboardActions, 'stepThread' | 'switchBranch' | 'page' | 'moveBeside'>
 ): boolean {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     actions.stepThread(e.key === 'ArrowUp' ? -1 : 1, false)
   } else if (e.key === 'Home' || e.key === 'End') {
     actions.stepThread(e.key === 'Home' ? -1 : 1, true)
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-    actions.switchBranch(e.key === 'ArrowLeft' ? -1 : 1)
+    const direction = e.key === 'ArrowLeft' ? -1 : 1
+    if (e.shiftKey) actions.moveBeside(direction)
+    else actions.switchBranch(direction)
   } else if (e.key === 'PageUp' || e.key === 'PageDown') {
     actions.page(e.key === 'PageUp' ? -1 : 1)
   } else {

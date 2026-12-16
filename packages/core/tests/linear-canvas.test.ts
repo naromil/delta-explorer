@@ -2,13 +2,16 @@ import { describe, expect, it } from 'vitest'
 import type { CanvasCard, CanvasRect } from '../src/canvas'
 import { normalizeCanvasLayout, sessionCardIds } from '../src/canvas'
 import {
+  BRANCH_GAP,
+  EXPANSION_GAP,
   LINEAR_DRAFT_ID,
-  SIDE_GAP,
-  THREAD_GAP,
   TITLE_HEIGHT,
   TITLE_WIDTH,
+  besideMoveAt,
+  besideStep,
   canvasTree,
-  linearLayout
+  linearLayout,
+  movedBeside
 } from '../src/linear-canvas'
 import type { LinearInput } from '../src/linear-canvas'
 import { canvasChildren, choicesThrough, forkOf, mainThread } from '../src/main-thread'
@@ -79,7 +82,7 @@ describe('the linear layout', () => {
     const { items, thread } = linearLayout(input())
     expect(thread).toEqual(['a', 'b', 'd'])
     expect(items.get('a')?.rect).toEqual({ x: -280, y: 0, w: 560, h: 400 })
-    expect(items.get('b')?.rect).toEqual({ x: -280, y: 400 + THREAD_GAP, w: 560, h: 400 })
+    expect(items.get('b')?.rect).toEqual({ x: -280, y: 400, w: 560, h: 400 })
     expect(items.get('b')?.role).toBe('main')
     expect(items.get('d')?.face).toBe('full')
     expect(items.has('e')).toBe(false)
@@ -91,7 +94,7 @@ describe('the linear layout', () => {
     const c = items.get('c')!
     expect(c).toMatchObject({ face: 'title', role: 'branch' })
     expect(c.rect).toEqual({
-      x: d.rect.x - SIDE_GAP - TITLE_WIDTH,
+      x: d.rect.x - BRANCH_GAP - TITLE_WIDTH,
       y: d.rect.y,
       w: TITLE_WIDTH,
       h: TITLE_HEIGHT
@@ -107,8 +110,11 @@ describe('the linear layout', () => {
     ])
     const { items } = linearLayout(input({ anchors }))
     const b = items.get('b')!.rect
-    expect(items.get('bx')?.rect).toMatchObject({ x: b.x + b.w + SIDE_GAP, y: b.y + 120 })
-    expect(items.get('by')?.rect).toMatchObject({ x: b.x - SIDE_GAP - TITLE_WIDTH, y: b.y + 30 })
+    expect(items.get('bx')?.rect).toMatchObject({ x: b.x + b.w + EXPANSION_GAP, y: b.y + 120 })
+    expect(items.get('by')?.rect).toMatchObject({
+      x: b.x - EXPANSION_GAP - TITLE_WIDTH,
+      y: b.y + 30
+    })
   })
 
   it('keeps titles in one column apart when their terms are close', () => {
@@ -207,7 +213,7 @@ describe('the linear layout', () => {
       face: 'full',
       role: 'branch',
       hidden: 1,
-      rect: { x: d.x - SIDE_GAP - 560, y: d.y, w: 560, h: 400 }
+      rect: { x: d.x - BRANCH_GAP - 560, y: d.y, w: 560, h: 400 }
     })
     expect(items.has('cv')).toBe(false)
     const closed = linearLayout(input({ closed: new Set(['b']) }))
@@ -227,7 +233,7 @@ describe('the linear layout', () => {
       input({ draft: { parentId: 'b', w: 560, h: 200 } })
     )
     expect(thread).toEqual(['a', 'b', LINEAR_DRAFT_ID])
-    expect(draft).toEqual({ x: -280, y: 2 * (400 + THREAD_GAP), w: 560, h: 200 })
+    expect(draft).toEqual({ x: -280, y: 800, w: 560, h: 200 })
     expect(items.get('c')?.role).toBe('branch')
     expect(items.get('d')?.role).toBe('branch')
     expect(items.get('d')!.rect.x).toBeLessThan(draft!.x)
@@ -238,6 +244,125 @@ describe('the linear layout', () => {
     expect(thread).toEqual([LINEAR_DRAFT_ID])
     expect(draft).toEqual({ x: -280, y: 0, w: 560, h: 200 })
     expect(items.size).toBe(0)
+  })
+})
+
+describe('cards joined without gaps (T97)', () => {
+  const sized = (w: number): CanvasCard[] => [
+    message('a', {}, rect(0, 0, w, 400)),
+    message('b', { parentId: 'a' }),
+    expansion('bx', 'b')
+  ]
+
+  it('squares a corner where the neighbour is at least as wide', () => {
+    const same = linearLayout(input({ cards: sized(560) })).items
+    expect(same.get('a')?.square).toEqual({ bottom: true })
+    expect(same.get('b')?.square).toEqual({ top: true })
+    const wide = linearLayout(input({ cards: sized(720) })).items
+    expect(wide.get('a')?.square).toBeUndefined()
+    expect(wide.get('b')?.square).toEqual({ top: true })
+    const draft = { parentId: 'b', w: 480, h: 200 }
+    const asking = linearLayout(input({ cards: sized(560), draft }))
+    expect(asking.draftSquare).toEqual({ top: true })
+    expect(asking.items.get('b')?.square).toEqual({ top: true })
+  })
+
+  it('leaves an expansion read over its host rounded', () => {
+    const { items } = linearLayout(input({ cards: sized(560), mainId: 'bx' }))
+    expect(items.get('bx')?.square).toBeUndefined()
+  })
+})
+
+describe('branches and expansions beside the thread (T97)', () => {
+  it('ties the branches of a fork to the join with their parent', () => {
+    const { forks, items } = linearLayout(input())
+    const c = items.get('c')!.rect
+    expect(forks.map((fork) => fork.parentId)).toEqual(['b'])
+    expect(forks[0].path).toBe(
+      `M 280 800 H ${-280 - BRANCH_GAP / 2} V ${800 + TITLE_HEIGHT / 2} ` +
+        `M ${-280 - BRANCH_GAP / 2} ${800 + TITLE_HEIGHT / 2} H ${c.x + c.w}`
+    )
+    expect(linearLayout(input({ mainId: 'bx' })).forks[0].behind).toBe(1)
+  })
+
+  it('keeps branches level with the one switched on, expansions above moving up for them', () => {
+    const anchors = new Map([['by', { top: 390, bottom: 399 }]])
+    const { items } = linearLayout(input({ anchors }))
+    expect(items.get('c')!.rect.y).toBe(items.get('d')!.rect.y)
+    const by = items.get('by')!.rect
+    expect(by.y + by.h).toBeLessThanOrEqual(items.get('c')!.rect.y)
+    expect(by.y).toBeGreaterThan(items.get('b')!.rect.y)
+  })
+
+  it("puts a card's own expansions after its fork's titles, never beside the card above", () => {
+    const own = [...cards, expansion('dx', 'd', { side: 'left' })]
+    const { items } = linearLayout(
+      input({ cards: own, anchors: new Map([['dx', { top: 10, bottom: 30 }]]) })
+    )
+    const c = items.get('c')!.rect
+    expect(items.get('dx')!.rect.y).toBeGreaterThanOrEqual(c.y + c.h)
+  })
+
+  it('stands clear of every card it passes, however wide', () => {
+    const mixed = [
+      message('a', {}, rect(0, 0, 400, 100)),
+      message('b', { parentId: 'a' }, rect(0, 0, 720, 400)),
+      expansion('ax', 'a')
+    ]
+    const anchors = new Map([['ax', { top: 90, bottom: 99 }]])
+    const { items } = linearLayout(input({ cards: mixed, mainId: 'a', anchors }))
+    expect(items.get('ax')!.rect.x).toBe(360 + EXPANSION_GAP)
+  })
+})
+
+describe('moving what stands beside the thread (T97)', () => {
+  const fork: CanvasCard[] = [
+    message('a'),
+    message('p', { parentId: 'a' }),
+    message('q', { parentId: 'a' }),
+    message('r', { parentId: 'a' }),
+    expansion('ax', 'a')
+  ]
+  const orderOf = (all: readonly CanvasCard[]): string[] => forkOf(canvasChildren(all), all, 'p')
+
+  it('moves an expansion only to a side', () => {
+    expect(besideStep(fork, 'ax', -1)).toEqual({ side: 'left' })
+    const moved = movedBeside(fork, 'ax', { side: 'left' })
+    expect(
+      linearLayout(input({ cards: moved as CanvasCard[], mainId: 'a' })).items.get('ax')!.rect.x
+    ).toBeLessThan(0)
+    expect(movedBeside(fork, 'ax', { side: 'right' })).toBe(fork)
+  })
+
+  it('moves a branch a place along, and the thread still goes on with the newest', () => {
+    const moved = movedBeside(fork, 'r', besideStep(fork, 'r', -1)!)
+    expect(orderOf(moved)).toEqual(['p', 'r', 'q'])
+    expect(mainThread(moved, 'a', {})).toEqual(['a', 'r'])
+    expect(movedBeside(fork, 'r', besideStep(fork, 'r', 1)!)).toBe(fork)
+    // One asked later stands last and is the one switched on.
+    const later = [...moved, message('s', { parentId: 'a' })]
+    expect(orderOf(later)).toEqual(['p', 'r', 'q', 's'])
+    expect(mainThread(later, 'a', {})).toEqual(['a', 's'])
+  })
+
+  it('reads a drop as a side, or as a place in the stacks left and right of the thread', () => {
+    const layout = linearLayout(input({ cards: fork, mainId: 'q' }))
+    expect(besideMoveAt(fork, layout, 'ax', { x: -5, y: 0 })).toEqual({ side: 'left' })
+    expect(besideMoveAt(fork, layout, 'p', { x: 400, y: 0 })).toEqual({ index: 1 })
+    expect(besideMoveAt(fork, layout, 'p', { x: 400, y: 900 })).toEqual({ index: 2 })
+    expect(besideMoveAt(fork, layout, 'r', { x: -400, y: 0 })).toEqual({ index: 0 })
+  })
+
+  it('keeps a sound order and side, and drops others', () => {
+    const turns = [
+      { id: 1, role: 'user' as const, content: 'q', expansions: [] },
+      { id: 2, role: 'assistant' as const, content: 'a', expansions: [] }
+    ]
+    const load = (extra: Record<string, unknown>): CanvasCard =>
+      normalizeCanvasLayout({ cards: [message('m', extra)] }, turns).cards[0]
+    expect(load({ order: 2 })).toHaveProperty('order', 2)
+    expect(load({ order: 'x' })).not.toHaveProperty('order')
+    expect(load({ side: 'up' })).not.toHaveProperty('side')
   })
 })
 
@@ -252,7 +377,9 @@ describe('explorations the model added', () => {
     expect(mainThread(asked, 'a', {})).toEqual(['a'])
     const { items } = linearLayout(input({ cards: asked, mainId: 'a' }))
     expect(items.get('x')).toMatchObject({ face: 'title', role: 'branch' })
-    expect(items.get('y')!.rect.x).toBe(items.get('a')!.rect.x + 560 + SIDE_GAP)
+    expect(items.get('y')!.rect.x).toBe(items.get('a')!.rect.x + 560 + BRANCH_GAP)
+    // They stand where the next card would, tied to the card they follow.
+    expect(items.get('x')!.rect.y).toBe(400)
     expect(mainThread(asked, 'a', { a: 'y' })).toEqual(['a', 'y'])
   })
 

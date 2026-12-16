@@ -8,6 +8,7 @@ function actionsWith(selected: string[] = []): CanvasKeyboardActions {
     selectedRef: { current: new Set(selected) },
     linksRef: { current: [] },
     closeHelp: null,
+    cancelDrag: null,
     closeTree: null,
     cancelPicking: null,
     cancelDraft: null
@@ -117,6 +118,13 @@ describe('canvas keys', () => {
     expect(actions[action]).toHaveBeenCalledWith(...args)
   })
 
+  it('moves what stands beside the thread with Shift+←/→, and switches nothing', () => {
+    const actions = actionsWith()
+    press('ArrowLeft', actions, { shiftKey: true })
+    expect(actions.moveBeside).toHaveBeenCalledWith(-1)
+    expect(actions.switchBranch).not.toHaveBeenCalled()
+  })
+
   it('leaves Escape to the IME while text is being composed', () => {
     const actions = actionsWith(['card'])
     const e = {
@@ -191,7 +199,7 @@ describe('canvas keys', () => {
 
   // The shortcut list, the tree view or a pick opened over a streaming card is let go first;
   // the answer keeps going.
-  it.each(['closeHelp', 'closeTree', 'cancelPicking', 'cancelDraft'] as const)(
+  it.each(['cancelDrag', 'closeHelp', 'closeTree', 'cancelPicking', 'cancelDraft'] as const)(
     'lets %s go before it stops an answer',
     (name) => {
       const actions = actionsWith(['card'])

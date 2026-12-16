@@ -1,7 +1,8 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import type { CanvasNoteCard, CanvasRect } from '@delta/core/canvas'
 import { flattenMarkdown } from '@delta/core/rich-text'
-import { layerStyle } from './board-helpers'
+import type { SquareEdges } from '@delta/core/linear-canvas'
+import { joinClasses, layerStyle } from './board-helpers'
 import Markdown from '../conversation/Markdown'
 
 const noop = (): void => undefined
@@ -57,6 +58,8 @@ function NoteEditor({ text, onCommit, onCancel }: NoteEditorProps): React.JSX.El
 
 interface CanvasNoteDraftProps {
   rect: CanvasRect
+  /** Its corners where it joins the card it is written after. */
+  square?: SquareEdges
   onCommit: (text: string) => void
   onCancel: () => void
 }
@@ -64,12 +67,13 @@ interface CanvasNoteDraftProps {
 /** A note before it has any text: blank, it never reaches the canvas or its history. */
 export function CanvasNoteDraft({
   rect,
+  square,
   onCommit,
   onCancel
 }: CanvasNoteDraftProps): React.JSX.Element {
   return (
     <article
-      className="canvas-card canvas-card--note is-editing"
+      className={`canvas-card canvas-card--note is-editing${joinClasses(square)}`}
       data-canvas-draft=""
       style={{ transform: `translate(${rect.x}px, ${rect.y}px)`, width: rect.w, height: rect.h }}
     >
@@ -90,6 +94,11 @@ interface CanvasNoteViewProps {
   face: 'full' | 'title'
   /** How many layers down it is from the main card's: dimmed, and only a way back (T94). */
   behind: number
+  /** Its corners where it joins the cards above and below it on the thread. */
+  square?: SquareEdges
+  /** Another branch of a fork, which a drag puts in another place (T97). */
+  movable: boolean
+  dragging: boolean
   /** Whether it stands on a thread, so a click on it while behind goes back to it. */
   onThread: boolean
   pulsing: boolean
@@ -97,6 +106,7 @@ interface CanvasNoteViewProps {
   /** A connection being drawn starts or would end here. */
   continued: boolean
   onClick: (e: React.MouseEvent, id: string) => void
+  onDragStart: (e: React.PointerEvent, id: string) => void
   onKeyDown: (e: React.KeyboardEvent, id: string) => void
   onMenu: (e: React.MouseEvent, id: string) => void
   onEdit: (id: string | null) => void
@@ -105,13 +115,26 @@ interface CanvasNoteViewProps {
 
 function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
   const { card, editing, selected, stackLevel, face, pulsing, dimmed, continued } = props
-  const { behind, onThread, onClick, onKeyDown, onMenu, onEdit, onCommit } = props
+  const {
+    behind,
+    square,
+    movable,
+    dragging,
+    onDragStart,
+    onThread,
+    onClick,
+    onKeyDown,
+    onMenu,
+    onEdit,
+    onCommit
+  } = props
   const { rect } = card
   const articleRef = useRef<HTMLElement>(null)
   const classes = [
     'canvas-card',
     'canvas-card--note',
     editing ? 'is-editing' : '',
+    dragging ? 'is-dragging' : '',
     selected ? 'is-selected' : '',
     face === 'title' ? 'is-title' : '',
     behind > 0 ? 'is-behind' : '',
@@ -121,6 +144,7 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
   ]
     .filter(Boolean)
     .join(' ')
+    .concat(joinClasses(square))
 
   const stopEditing = (): void => {
     onEdit(null)
@@ -144,6 +168,7 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
         ...layerStyle(behind)
       }}
       onClick={(e) => onClick(e, card.id)}
+      onPointerDown={movable ? (e) => onDragStart(e, card.id) : undefined}
       onContextMenu={behind > 0 ? undefined : (e) => onMenu(e, card.id)}
       onKeyDown={(e) => {
         if (e.target !== e.currentTarget || e.ctrlKey || e.metaKey || e.altKey) return

@@ -120,6 +120,8 @@ describe('the Regenerate button', () => {
         hidden: 0,
         over: false,
         behind: 0,
+        movable: false,
+        dragging: false,
         continuable: true,
         stackLevel: 1,
         pulsing: false,

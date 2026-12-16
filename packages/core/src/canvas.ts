@@ -58,6 +58,10 @@ export interface CanvasMessageCard {
    * its parent, shown whole beside it, rather than as a branch that continues it.
    */
   visual?: true
+  /** The side of its parent a visual stands on, once the user moved it. */
+  side?: CanvasExpansionSide
+  /** Its place among the branches of its fork, once the user put them in order (T97). */
+  order?: number
   color?: CanvasColor
   /** Shown as its title alone; this is the height to return to. */
   collapsedFrom?: number
@@ -91,6 +95,8 @@ export interface CanvasNoteCard {
   text: string
   /** The card it was written after: a note stands in that card's thread (T89, #166). */
   parentId?: string
+  /** Its place among the branches of its fork, once the user put them in order (T97). */
+  order?: number
   color?: CanvasColor
 }
 
@@ -1755,13 +1761,16 @@ function dropOrphans(cards: CanvasCard[]): CanvasCard[] {
 function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
   let next = card
   if (card.color !== undefined && !isColor(card.color)) next = withoutField(next, 'color')
+  if ((next.kind === 'note' || next.kind === 'message') && next.order !== undefined) {
+    if (!Number.isFinite(next.order)) next = withoutField(next, 'order')
+  }
   if (next.kind === 'note') {
     const parentId: unknown = next.parentId
     return parentId !== undefined && (typeof parentId !== 'string' || !ids.has(parentId))
       ? withoutField(next, 'parentId')
       : next
   }
-  if (next.kind === 'expansion' && next.side !== undefined) {
+  if ((next.kind === 'expansion' || next.kind === 'message') && next.side !== undefined) {
     if (next.side !== 'left' && next.side !== 'right') next = withoutField(next, 'side')
   }
   const collapsedFrom = next.collapsedFrom

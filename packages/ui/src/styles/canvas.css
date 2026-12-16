@@ -1242,13 +1242,6 @@
     opacity var(--dur-2) var(--ease-out);
 }
 
-/* How a concept map branch relates to its parent: words on the session line, not a control. */
-.canvas-relation-label {
-  color: var(--text-2);
-  font-style: italic;
-  pointer-events: none;
-}
-
 .canvas-connector-label.is-selected {
   border-color: var(--accent);
 }
@@ -2519,6 +2512,61 @@
   box-shadow: inset 3px 0 0 var(--border-strong);
 }
 
+/* Cards of the thread stand right on each other (T97): a corner at a join is square where the
+   neighbour is at least as wide, and the two borders there are one line. */
+.canvas-card.is-square-top .canvas-card-surface,
+.canvas-surface.is-linear .canvas-card.is-square-top::after {
+  border-top-left-radius: 0;
+  border-top-right-radius: 0;
+}
+
+.canvas-card.is-square-bottom .canvas-card-surface,
+.canvas-surface.is-linear .canvas-card.is-square-bottom::after {
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.canvas-card.is-square-bottom:not(.is-selected, .is-continued, .is-main) .canvas-card-surface {
+  border-bottom-color: transparent;
+}
+
+/* The branches of a fork, tied to the join between the card they follow and the one read on. */
+.canvas-fork {
+  fill: none;
+  stroke: color-mix(in srgb, var(--accent) 70%, var(--border-strong));
+  stroke-width: 1.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: d var(--canvas-settle) var(--canvas-ease);
+}
+
+/* A title being dragged follows the pointer; the dashed slot is where it lands. */
+.canvas-surface.is-linear .canvas-card.is-dragging {
+  transform: translate(var(--drag-x, 0), var(--drag-y, 0)) !important;
+  /* Over the thread it crosses, whatever its place in the pile. */
+  z-index: 100002 !important;
+  transition: opacity var(--dur-2) var(--ease-out);
+}
+
+.canvas-surface.is-linear .canvas-card.is-dragging .canvas-card-header {
+  cursor: grabbing;
+}
+
+.canvas-drop-slot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border: 1.5px dashed var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  pointer-events: none;
+}
+
+.canvas-drop-slot.is-expansion,
+.canvas-drop-slot.is-visual {
+  border-radius: var(--radius-pill);
+}
+
 /* The card being read. */
 .canvas-card.is-main .canvas-card-surface {
   box-shadow: var(--shadow-2);
@@ -2607,6 +2655,7 @@
   white-space: nowrap;
   text-overflow: ellipsis;
   cursor: pointer;
+  user-select: none;
 }
 
 .canvas-card--note.is-title .canvas-card-surface {

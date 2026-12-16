@@ -5,7 +5,7 @@ import type {
   CanvasPageCard,
   CanvasRect
 } from '@delta/core/canvas'
-import type { LinearRole } from '@delta/core/linear-canvas'
+import type { LinearRole, SquareEdges } from '@delta/core/linear-canvas'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../conversation/Markdown'
@@ -15,7 +15,7 @@ import { selectingIn } from '../lib/editable'
 import ToolActivityLine from '../conversation/ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
 import { safeHref } from '../lib/safe-url'
-import { canScrollBy, layerStyle } from './board-helpers'
+import { canScrollBy, joinClasses, layerStyle } from './board-helpers'
 import { cardKeyAction } from './card-keys'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
@@ -39,6 +39,8 @@ export interface CanvasCardActions {
   /** A click that reached the card rather than a control inside it. */
   onCardClick: (e: React.MouseEvent, id: string) => void
   onCardMenu: (e: React.MouseEvent, id: string) => void
+  /** A press on the title bar of a card beside the thread, which may turn into a drag. */
+  onDragStart: (e: React.PointerEvent, id: string) => void
   /** Expand or Silence a guidance mark in this card's answer. */
   onGuidance: (id: string, mark: GuidanceMark, action: GuidanceAction) => void
 }
@@ -71,6 +73,11 @@ interface CanvasCardViewProps extends CanvasCardActions {
   over: boolean
   /** How many layers down it is from the main card's: dimmed, and only a way back (T94). */
   behind: number
+  /** Its corners where it joins the cards above and below it on the thread. */
+  square?: SquareEdges
+  /** Stands beside the thread, so a drag moves it to the other side or another place (T97). */
+  movable: boolean
+  dragging: boolean
   /** The last card of the thread shows its `+`, for continuing it with the pointer. */
   continuable: boolean
   /** Its height in the pile where cards overlap. */
@@ -199,6 +206,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     selected,
     onPath
   } = props
+  const { square, movable, dragging, onDragStart } = props
   const { continued, pulseTermId, onCardClick, onCardMenu } = props
   const { onStop, onRegenerate, onEdit, onDelete, onContinue } = props
   const { onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
@@ -274,6 +282,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     collapsed ? 'is-collapsed is-title' : '',
     `is-${role}`,
     over ? 'is-over' : '',
+    dragging ? 'is-dragging' : '',
     behind > 0 ? 'is-behind' : '',
     hidden > 0 ? 'has-folded' : '',
     selected ? 'is-selected' : '',
@@ -286,6 +295,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   ]
     .filter(Boolean)
     .join(' ')
+    .concat(joinClasses(square))
   const canContinue = status === 'done' && !collapsed && continuable
   const waiting = status === 'streaming' && answer === ''
   const toolActivity = useToolActivity()
@@ -307,12 +317,14 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const heading = title || label
   // Behind, a card of the thread is the way back to it and everything beside it is out of reach.
   const onThread = role === 'thread' || role === 'main'
-  // A branch the model added says how it relates to the card it continues (`relation`).
+  // A card the model added says how it relates to the one it continues (`relation`), on the thread
+  // as beside it: joined cards have no line between them to write it on (T97).
+  const relation = card.kind === 'message' && !card.visual ? card.relation : undefined
   const roleLabel =
-    !collapsed && role !== 'branch'
-      ? undefined
-      : role === 'branch' && card.kind === 'message' && card.relation
-        ? card.relation
+    relation !== undefined && (onThread || role === 'branch')
+      ? relation
+      : !collapsed && role !== 'branch'
+        ? undefined
         : ROLE_LABEL[role]
 
   return (
@@ -366,8 +378,11 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       <div className="canvas-card-surface" inert={behind > 0}>
         <header
           className="canvas-card-header"
-          title={collapsed ? 'Click to read, Ctrl+click to open it here' : undefined}
+          title={
+            collapsed ? 'Click to read, Ctrl+click to open it here, drag to move it' : undefined
+          }
           onContextMenu={(e) => onCardMenu(e, card.id)}
+          onPointerDown={movable ? (e) => onDragStart(e, card.id) : undefined}
         >
           <div className="canvas-card-caption">
             {roleLabel || card.kind !== 'message' ? (

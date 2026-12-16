@@ -18,15 +18,15 @@
 import type { CanvasCard, CanvasExpansionSide, CanvasRect } from './canvas'
 import { COLLAPSED_CARD_HEIGHT, openCardSize } from './canvas'
 import type { CanvasChildren } from './main-thread'
-import { canvasChildren, isSideCard, mainThread, upstreamOf } from './main-thread'
+import { canvasChildren, forkOf, isSideCard, mainThread, upstreamOf } from './main-thread'
 
 /** The id the composer's draft takes in a layout. */
 export const LINEAR_DRAFT_ID = '__draft__'
 
-/** Between one card of the thread and the next. */
-export const THREAD_GAP = 36
-/** Between a card and the titles standing beside it ("keep a distance … just like comments"). */
-export const SIDE_GAP = 44
+/** Between the branch on the thread and the titles of the others, which follow the same card. */
+export const BRANCH_GAP = 14
+/** Between a card and its expansions: further out than branches, so the two read apart (T97). */
+export const EXPANSION_GAP = 28
 /** A title bar standing beside the thread. */
 export const TITLE_WIDTH = 280
 export const TITLE_HEIGHT = COLLAPSED_CARD_HEIGHT
@@ -51,6 +51,21 @@ export interface LinearItem {
   behind?: number
   /** It lies over the card it expands, from the line under its term down. */
   over?: true
+  /** Its corners at a join are square where the card it joins is at least as wide (T97). */
+  square?: SquareEdges
+}
+
+export interface SquareEdges {
+  top?: true
+  bottom?: true
+}
+
+/** The branches of one fork, tied to the join between the card they follow and the one read on. */
+export interface LinearFork {
+  parentId: string
+  /** A line along the join and down each stack, with a stub into every title. */
+  path: string
+  behind?: number
 }
 
 export interface LinearInput {
@@ -73,11 +88,13 @@ export interface LinearLayout {
   /** The thread from its start, as laid out (the draft included, as `LINEAR_DRAFT_ID`). */
   thread: string[]
   draft: CanvasRect | null
+  draftSquare?: SquareEdges
+  forks: LinearFork[]
 }
 
 /** The side of its host an expansion stands on: as chosen, else as it stood on the free canvas. */
 export function expansionSide(card: CanvasCard, host: CanvasCard | undefined): CanvasExpansionSide {
-  if (card.kind === 'expansion' && card.side) return card.side
+  if ((card.kind === 'expansion' || card.kind === 'message') && card.side) return card.side
   if (!host) return 'right'
   const centre = card.rect.x + card.rect.w / 2
   return centre < host.rect.x + host.rect.w / 2 ? 'left' : 'right'
@@ -139,10 +156,59 @@ function layersOf(
   return layers
 }
 
-interface Column {
-  side: CanvasExpansionSide
-  /** The first free height in this column. */
-  cursor: number
+/** Which corners are square where `upper` stands right on `lower`, both centred on the column. */
+function joinEdges(upper: CanvasRect, lower: CanvasRect): { upper: boolean; lower: boolean } {
+  return { upper: lower.w >= upper.w, lower: upper.w >= lower.w }
+}
+
+/** Something to stand beside the flow: where it would like to be, and how tall it is. */
+interface Beside {
+  id: string
+  face: 'full' | 'title'
+  w: number
+  h: number
+  y: number
+  role: LinearRole
+}
+
+/**
+ * One card's expansions on one side, each at its term's height or the first free one after it.
+ * Branches (`blocks`, top to bottom) keep their place by the card they stand beside, so expansions
+ * that would reach the next ones move up instead, and only those with no room go after them.
+ */
+function settle(
+  wanted: Beside[],
+  from: number,
+  hostTop: number,
+  blocks: ReadonlyArray<{ top: number; bottom: number }>
+): number {
+  let cursor = from
+  for (const item of wanted) {
+    item.y = Math.max(item.y, cursor)
+    cursor = item.y + item.h + TITLE_GAP
+  }
+  const first = wanted.at(0)
+  if (!first) return from
+  const hit = blocks.find((block) => block.top < cursor && block.bottom > first.y)
+  if (!hit) return cursor
+  const total = wanted.reduce((sum, item) => sum + item.h + TITLE_GAP, 0)
+  if (hit.top - total >= Math.max(from, hostTop)) {
+    let limit = hit.top
+    for (const item of [...wanted].reverse()) {
+      item.y = Math.min(item.y, limit - TITLE_GAP - item.h)
+      limit = item.y
+    }
+    return hit.top
+  }
+  cursor = from
+  for (const item of wanted) {
+    item.y = Math.max(item.y, cursor)
+    for (const block of blocks) {
+      if (block.top < item.y + item.h + TITLE_GAP && block.bottom > item.y) item.y = block.bottom
+    }
+    cursor = item.y + item.h + TITLE_GAP
+  }
+  return cursor
 }
 
 export function linearLayout(input: LinearInput): LinearLayout {
@@ -151,7 +217,9 @@ export function linearLayout(input: LinearInput): LinearLayout {
   const children = canvasChildren(cards)
   const thread = threadWithDraft(cards, children, input)
   const items = new Map<string, LinearItem>()
+  const forks: LinearFork[] = []
   let draftRect: CanvasRect | null = null
+  let draftSquare: SquareEdges | undefined
   const sizeOf = (id: string): { w: number; h: number } => {
     if (id === LINEAR_DRAFT_ID) return { w: input.draft?.w ?? 0, h: input.draft?.h ?? 0 }
     const card = byId.get(id)
@@ -170,7 +238,8 @@ export function linearLayout(input: LinearInput): LinearLayout {
     for (const [i, id] of layer.ids.entries()) {
       const { w, h } = sizeOf(id)
       const rect = { x: -w / 2, y, w, h }
-      y += h + THREAD_GAP
+      // "Do not leave gap between successive cards" (T97): each stands right on the next.
+      y += h
       rows.push({ id, rect })
       if (id === LINEAR_DRAFT_ID) {
         draftRect = rect
@@ -185,6 +254,18 @@ export function linearLayout(input: LinearInput): LinearLayout {
         ...(host && i === 0 ? { over: true as const } : {})
       })
     }
+    for (const [i, { id, rect }] of rows.entries()) {
+      const above = rows[i - 1]
+      const below = rows[i + 1]
+      const square: SquareEdges = {
+        ...(above && joinEdges(above.rect, rect).lower ? { top: true as const } : {}),
+        ...(below && joinEdges(rect, below.rect).upper ? { bottom: true as const } : {})
+      }
+      if (!square.top && !square.bottom) continue
+      const item = items.get(id)
+      if (item) item.square = square
+      else if (id === LINEAR_DRAFT_ID) draftSquare = square
+    }
     flows.push(rows)
   }
 
@@ -194,62 +275,105 @@ export function linearLayout(input: LinearInput): LinearLayout {
     read: string | null,
     behind: number
   ): void => {
-    const columns: Record<CanvasExpansionSide, Column> = {
-      left: { side: 'left', cursor: -Infinity },
-      right: { side: 'right', cursor: -Infinity }
-    }
-    const place = (
-      id: string,
-      column: Column,
-      row: CanvasRect,
-      desiredY: number,
-      role: LinearRole,
-      whole = false
-    ): void => {
+    const sized = (id: string, y: number, role: LinearRole, whole = false): Beside => {
       const face = whole || opened.has(id) ? 'full' : 'title'
       const size = face === 'full' ? sizeOf(id) : { w: TITLE_WIDTH, h: TITLE_HEIGHT }
-      const x = column.side === 'right' ? row.x + row.w + SIDE_GAP : row.x - SIDE_GAP - size.w
-      const y = Math.max(desiredY, column.cursor)
-      column.cursor = y + size.h + TITLE_GAP
+      return { id, face, ...size, y, role }
+    }
+    /** Clear of every card of the flow it stands beside, however wide the ones it passes are. */
+    const put = (
+      item: Beside,
+      side: CanvasExpansionSide,
+      gap: number,
+      half: number
+    ): CanvasRect => {
+      const { id, face, w, h, y, role } = item
+      const edge = Math.max(
+        half,
+        ...rows
+          .filter(({ rect }) => rect.y < y + h && rect.y + rect.h > y)
+          .map(({ rect }) => rect.w / 2)
+      )
+      const rect = { x: side === 'right' ? edge + gap : -edge - gap - w, y, w, h }
       // The expansion the next layer reads left its place here, which stays free, so the titles
       // around it stand where they stood.
-      if (items.has(id)) return
-      items.set(id, {
-        rect: { x, y, ...size },
-        face,
-        role,
-        hidden: 0,
+      if (!items.has(id)) {
+        items.set(id, { rect, face, role, hidden: 0, ...(behind > 0 ? { behind } : {}) })
+      }
+      return rect
+    }
+
+    /* Branches first: they stand level with the title bar of the one switched on (T97). */
+    const blocks: Record<CanvasExpansionSide, Array<{ top: number; bottom: number }>> = {
+      left: [],
+      right: []
+    }
+    const stack = (
+      ids: readonly string[],
+      side: CanvasExpansionSide,
+      top: number,
+      half: number
+    ): { rects: CanvasRect[]; spine: string } => {
+      let y = Math.max(top, blocks[side].at(-1)?.bottom ?? -Infinity)
+      const from = y
+      const rects = ids.map((id) => {
+        const item = sized(id, y, 'branch')
+        y += item.h + TITLE_GAP
+        return put(item, side, BRANCH_GAP, half)
+      })
+      if (rects.length === 0) return { rects, spine: '' }
+      blocks[side].push({ top: from, bottom: y })
+      const near = (rect: CanvasRect): number => (side === 'left' ? rect.x + rect.w : rect.x)
+      const out = side === 'left' ? 1 : -1
+      const x = near(rects[0]) + (out * BRANCH_GAP) / 2
+      const middle = (rect: CanvasRect): number => rect.y + TITLE_HEIGHT / 2
+      const stubs = rects.map((rect) => `M ${x} ${middle(rect)} H ${near(rect)}`)
+      return { rects, spine: `H ${x} V ${middle(rects[rects.length - 1])} ${stubs.join(' ')}` }
+    }
+    const fork = (
+      parentId: string,
+      older: readonly string[],
+      newer: readonly string[],
+      top: number,
+      half: number
+    ): void => {
+      const left = stack(older, 'left', top, half)
+      const right = stack(newer, 'right', top, half)
+      if (!left.spine && !right.spine) return
+      forks.push({
+        parentId,
+        path: [
+          left.spine ? `M ${half} ${top} ${left.spine}` : '',
+          right.spine ? `M ${-half} ${top} ${right.spine}` : ''
+        ]
+          .filter(Boolean)
+          .join(' '),
         ...(behind > 0 ? { behind } : {})
       })
     }
     for (const [index, row] of rows.entries()) {
-      const nextId = rows[index + 1]?.id
+      const half = row.rect.w / 2
       const card = byId.get(row.id)
-      const parentId = row.id === LINEAR_DRAFT_ID ? input.draft?.parentId : card && upstreamOf(card)
-      const forked =
-        parentId === undefined || (card !== undefined && isSideCard(card))
-          ? []
-          : (children.successors.get(parentId) ?? [])
-      const at = row.id === LINEAR_DRAFT_ID ? forked.length : forked.indexOf(row.id)
-      if (at >= 0) {
+      const isDraft = row.id === LINEAR_DRAFT_ID
+      const parentId = isDraft ? input.draft?.parentId : card && upstreamOf(card)
+      if (parentId !== undefined && !(card && isSideCard(card))) {
+        const forked = children.successors.get(parentId) ?? []
+        const at = isDraft ? forked.length : forked.indexOf(row.id)
         // "The older branches can be in titles and stacked on the left of the current branch and
         // the newer on the right."
-        for (const id of forked.slice(0, at)) {
-          place(id, columns.left, row.rect, row.rect.y, 'branch')
-        }
-        for (const id of forked.slice(at + 1)) {
-          place(id, columns.right, row.rect, row.rect.y, 'branch')
-        }
+        if (at >= 0) fork(parentId, forked.slice(0, at), forked.slice(at + 1), row.rect.y, half)
       }
-      if (row.id === LINEAR_DRAFT_ID) continue
       // Nothing continues the thread from here (only explorations the model added, which wait to
-      // be switched on): its successors stand beside it as branches.
-      if (nextId === undefined) {
-        for (const id of children.successors.get(row.id) ?? []) {
-          place(id, columns.right, row.rect, row.rect.y, 'branch')
-        }
+      // be switched on): they stand where the next card would, beside its place.
+      if (rows[index + 1] === undefined && !isDraft) {
+        fork(row.id, [], children.successors.get(row.id) ?? [], row.rect.y + row.rect.h, half)
       }
-      if (closed.has(row.id)) continue
+    }
+
+    const cursors: Record<CanvasExpansionSide, number> = { left: -Infinity, right: -Infinity }
+    for (const row of rows) {
+      const card = byId.get(row.id)
+      if (!card || closed.has(row.id)) continue
       const sides = (children.sides.get(row.id) ?? [])
         .map((id, order) => ({ id, order, top: anchors.get(id)?.top }))
         .sort((a, b) =>
@@ -257,6 +381,7 @@ export function linearLayout(input: LinearInput): LinearLayout {
             ? (a.top === undefined ? 1 : 0) - (b.top === undefined ? 1 : 0) || a.order - b.order
             : a.top - b.top || a.order - b.order
         )
+      const wanted: Record<CanvasExpansionSide, Beside[]> = { left: [], right: [] }
       for (const { id, top } of sides) {
         const side = byId.get(id)
         if (!side) continue
@@ -264,8 +389,13 @@ export function linearLayout(input: LinearInput): LinearLayout {
         // "Visual cards … can be displayed in full and closer to the main card instead of in
         // titles."
         const whole = visual && row.id === read && !closed.has(id)
-        const column = columns[expansionSide(side, card)]
-        place(id, column, row.rect, row.rect.y + (top ?? 0), visual ? 'visual' : 'expansion', whole)
+        wanted[expansionSide(side, card)].push(
+          sized(id, row.rect.y + (top ?? 0), visual ? 'visual' : 'expansion', whole)
+        )
+      }
+      for (const side of ['left', 'right'] as const) {
+        cursors[side] = settle(wanted[side], cursors[side], row.rect.y, blocks[side])
+        for (const item of wanted[side]) put(item, side, EXPANSION_GAP, 0)
       }
     }
   }
@@ -279,7 +409,82 @@ export function linearLayout(input: LinearInput): LinearLayout {
     const hidden = all.filter((child) => !items.has(child)).length
     if (hidden > 0) items.set(id, { ...item, hidden })
   }
-  return { items, thread, draft: draftRect }
+  return { items, thread, draft: draftRect, ...(draftSquare ? { draftSquare } : {}), forks }
+}
+
+/* ---- Moving what stands beside the thread (T97) ---- */
+
+/**
+ * Where a card can be moved by hand: "we can't drag expansions into specific position however,
+ * they are either left or right", and branches have only an order.
+ */
+export type BesideMove = { side: CanvasExpansionSide } | { index: number }
+
+/** The cards with one of them moved; the same array when that changes nothing. */
+export function movedBeside(
+  cards: readonly CanvasCard[],
+  id: string,
+  to: BesideMove
+): readonly CanvasCard[] {
+  const card = cards.find((item) => item.id === id)
+  if (!card) return cards
+  if ('side' in to) {
+    if (!isSideCard(card)) return cards
+    const host = cards.find((item) => item.id === upstreamOf(card))
+    if (expansionSide(card, host) === to.side) return cards
+    return cards.map((item) => (item === card ? ({ ...card, side: to.side } as CanvasCard) : item))
+  }
+  const fork = forkOf(canvasChildren(cards), cards, id)
+  const others = fork.filter((other) => other !== id)
+  const index = Math.min(Math.max(to.index, 0), others.length)
+  if (fork.length < 2 || fork.indexOf(id) === index) return cards
+  const order = new Map(
+    [...others.slice(0, index), id, ...others.slice(index)].map((x, i) => [x, i])
+  )
+  return cards.map((item) => {
+    const place = order.get(item.id)
+    return place === undefined ? item : ({ ...item, order: place } as CanvasCard)
+  })
+}
+
+/** Shift+←/→: an expansion to that side of its card, a branch one place older or newer. */
+export function besideStep(
+  cards: readonly CanvasCard[],
+  id: string,
+  direction: -1 | 1
+): BesideMove | null {
+  const card = cards.find((item) => item.id === id)
+  if (!card) return null
+  if (isSideCard(card)) return { side: direction < 0 ? 'left' : 'right' }
+  const fork = forkOf(canvasChildren(cards), cards, id)
+  return fork.length < 2 ? null : { index: fork.indexOf(id) + direction }
+}
+
+/** What dropping a title at a point of the plane asks for; the column's middle is x = 0. */
+export function besideMoveAt(
+  cards: readonly CanvasCard[],
+  layout: Pick<LinearLayout, 'items'>,
+  id: string,
+  point: { x: number; y: number }
+): BesideMove | null {
+  const card = cards.find((item) => item.id === id)
+  if (!card) return null
+  if (isSideCard(card)) return { side: point.x < 0 ? 'left' : 'right' }
+  const others = forkOf(canvasChildren(cards), cards, id).filter((other) => other !== id)
+  if (others.length === 0) return null
+  const above = (ids: string[]): number =>
+    ids.filter((other) => {
+      const rect = layout.items.get(other)?.rect
+      return rect !== undefined && rect.y + rect.h / 2 < point.y
+    }).length
+  const on = others.findIndex((other) => {
+    const role = layout.items.get(other)?.role
+    return role === 'main' || role === 'thread'
+  })
+  if (on < 0) return { index: above(others) }
+  return point.x < 0
+    ? { index: above(others.slice(0, on)) }
+    : { index: on + 1 + above(others.slice(on + 1)) }
 }
 
 /* ---- The tree view ---- */

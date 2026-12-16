@@ -16,6 +16,7 @@ import type {
   CanvasViewport,
   CanvasWebChat
 } from '@delta/core/canvas'
+import type { BesideMove } from '@delta/core/linear-canvas'
 import type { MaterialRef } from '@delta/core/materials'
 import { DEFAULT_VIEWPORT } from '@delta/core/canvas'
 import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
@@ -239,7 +240,7 @@ export interface CanvasState {
   undo: () => CanvasHistoryStep | null
   redo: () => CanvasHistoryStep | null
   addNote: (rect: CanvasRect, text: string, parentId?: string) => string
-  setExpansionSide: (id: string, side: CanvasExpansionSide) => void
+  moveBeside: (id: string, to: BesideMove) => void
   updateNote: (id: string, text: string) => void
   addFrame: (rect: CanvasRect, title: string) => string
   renameFrame: (id: string, title: string) => void

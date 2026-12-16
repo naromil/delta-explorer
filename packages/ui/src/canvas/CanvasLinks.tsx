@@ -18,6 +18,7 @@ import {
   sourceCardId,
   termLinkGeometry
 } from '@delta/core/canvas'
+import type { LinearFork } from '@delta/core/linear-canvas'
 import { termPoint } from './board-helpers'
 
 interface CanvasLinksProps {
@@ -51,6 +52,8 @@ interface CanvasLinksProps {
   quietIds?: ReadonlySet<string>
   /** Cards on a layer behind the one being read: their lines are faint and out of reach. */
   behindIds?: ReadonlySet<string>
+  /** The branches of each fork on the board, tied to the card they all follow (T97). */
+  forks?: readonly LinearFork[]
 }
 
 type TermOffsets = Readonly<Record<string, CanvasPoint>>
@@ -205,7 +208,8 @@ function CanvasLinks({
   onEditLink,
   onLabelLink,
   quietIds,
-  behindIds
+  behindIds,
+  forks = []
 }: CanvasLinksProps): React.JSX.Element {
   const [offsets, setOffsets] = useState<TermOffsets>({})
 
@@ -362,6 +366,13 @@ function CanvasLinks({
             <path d="M1 1.5L9 5l-8 3.5z" fill="context-stroke" />
           </marker>
         </defs>
+        {forks.map(({ parentId, path, behind }) => (
+          <path
+            key={`fork ${parentId}`}
+            className={`canvas-fork${behind ? ' is-behind' : ''}`}
+            style={{ d: `path("${path}")` } as React.CSSProperties}
+          />
+        ))}
         {relations.map(({ from, to, d, dim }) => (
           <g key={`${from} ${to}`} className={`canvas-relation${dim}`}>
             <path className="canvas-relation-line" d={d} markerEnd="url(#canvas-arrow)" />
@@ -461,21 +472,6 @@ function CanvasLinks({
           </g>
         ))}
       </svg>
-      {sessionLinks.map(({ id, start, end, dim }) => {
-        const card = cards.find((item) => item.id === id)
-        const relation = card?.kind === 'message' ? card.relation : undefined
-        if (!relation) return null
-        const mid = { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 }
-        return (
-          <div
-            key={`relation-${id}`}
-            className={`canvas-connector-label canvas-relation-label${dim}`}
-            style={{ transform: `translate(${mid.x}px, ${mid.y}px) translate(-50%, -50%)` }}
-          >
-            {relation}
-          </div>
-        )
-      })}
       {connectors.map(({ link, mid, dim }) => {
         const editing = editingLinkId === link.id
         if (!editing && !link.label) return null

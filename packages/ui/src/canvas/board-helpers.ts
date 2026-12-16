@@ -1,4 +1,5 @@
 import { longestLine } from '@delta/core/canvas'
+import type { SquareEdges } from '@delta/core/linear-canvas'
 
 /** DOM and wording helpers for the canvas board; nothing here holds state. */
 
@@ -137,6 +138,11 @@ const LAYER_VEILS = [0, 0.58, 0.76, 0.86]
  * "The layers below are dimmed level by level" (T94): a veil over the card rather than a fade of
  * it, since layers overlap and a see-through card would show the text of the one under it.
  */
+/** The classes of a card joined to the one above or below it: its corners there are square. */
+export function joinClasses(square: SquareEdges | undefined): string {
+  return `${square?.top ? ' is-square-top' : ''}${square?.bottom ? ' is-square-bottom' : ''}`
+}
+
 export function layerStyle(behind: number): Record<string, number> {
   if (behind <= 0) return {}
   return { '--layer-veil': LAYER_VEILS[Math.min(behind, LAYER_VEILS.length - 1)] }

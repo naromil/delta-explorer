@@ -1,3 +1,5 @@
+import type { SquareEdges } from '@delta/core/linear-canvas'
+import { joinClasses } from './board-helpers'
 import type { AnswerLength } from '@delta/core/answer-length'
 import { useEffect, useRef, useState } from 'react'
 import type { CanvasLinkContext, CanvasRect } from '@delta/core/canvas'
@@ -23,6 +25,8 @@ export interface CanvasDraftContext {
 
 interface CanvasDraftProps {
   rect: CanvasRect
+  /** Its corners where it joins the card it continues. */
+  square?: SquareEdges
   /** It, or the card it is kept against, is following the pointer, so it must not ease after it. */
   held: boolean
   /** Cards this rectangle could continue, newest first; empty means a new session. */
@@ -111,6 +115,7 @@ function ContextChip({
 /** A drawn rectangle waiting for its question: the canvas's composer. */
 function CanvasDraft({
   rect,
+  square,
   held,
   sessions,
   parentId,
@@ -171,7 +176,7 @@ function CanvasDraft({
     <article
       className={`canvas-card canvas-card--draft${held ? ' is-held' : ''}${
         linkTarget ? ' is-link-target' : ''
-      }`}
+      }${joinClasses(square)}`}
       data-canvas-draft=""
       style={{ transform: `translate(${rect.x}px, ${rect.y}px)`, width: rect.w, height: rect.h }}
     >
@@ -250,9 +255,7 @@ function CanvasDraft({
           </div>
         ) : null}
         <div className="canvas-draft-actions">
-          <span className="canvas-draft-hint">
-            {linkTarget ? 'Drop to link' : 'Drag a card or note here to link it'}
-          </span>
+          <span className="canvas-draft-hint">{linkTarget ? 'Drop to link' : ''}</span>
           {waiting ? (
             <span className="canvas-draft-waiting" role="status">
               {waiting}
