@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import type {
   CanvasExpansionCard,
   CanvasMessageCard,
@@ -14,9 +14,8 @@ import { OriginalText } from '../conversation/ExpansionFrame'
 import { selectingIn } from '../lib/editable'
 import ToolActivityLine from '../conversation/ToolActivityLine'
 import { useToolActivity } from '../lib/tool-activity'
-import { nextPinned } from '../lib/stick-to-bottom'
 import { safeHref } from '../lib/safe-url'
-import { layerStyle } from './board-helpers'
+import { canScrollBy, layerStyle } from './board-helpers'
 import { cardKeyAction } from './card-keys'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
@@ -213,30 +212,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const copiedTimerRef = useRef<number | null>(null)
   const articleRef = useRef<HTMLElement>(null)
   const bodyRef = useRef<HTMLDivElement>(null)
-  const pinnedRef = useRef(true)
-  const lastTopRef = useRef(0)
-  const lastStatusRef = useRef(status)
-
-  // An answer that outgrows its card while streaming follows its newest line, as a
-  // chat does; scrolling up lets go until the reader returns to the end.
-  useLayoutEffect(() => {
-    const body = bodyRef.current
-    const started = status === 'streaming' && lastStatusRef.current !== 'streaming'
-    lastStatusRef.current = status
-    if (started) pinnedRef.current = true
-    if (!body || status !== 'streaming' || !pinnedRef.current) return
-    body.scrollTop = body.scrollHeight
-    lastTopRef.current = body.scrollTop
-  }, [answer, status])
-
-  const handleBodyScroll = (): void => {
-    const body = bodyRef.current
-    if (!body) return
-    const top = body.scrollTop
-    const distance = Math.max(0, body.scrollHeight - top - body.clientHeight)
-    pinnedRef.current = nextPinned(pinnedRef.current, lastTopRef.current, top, distance)
-    lastTopRef.current = top
-  }
 
   const finishEditing = (): void => {
     setEditing(false)
@@ -375,12 +350,15 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           else if (action === 'regenerate') onRegenerate(card.id, true)
           return
         }
-        // Arrows move between cards, so paging is how a long answer is read.
+        // Paging reads on inside a card with text left to scroll (a page's); a card fitted to its
+        // answer has none, so the board moves the view instead.
         if ((e.key === 'PageDown' || e.key === 'PageUp') && bodyRef.current) {
-          e.preventDefault()
-          const page = bodyRef.current.clientHeight * 0.85
-          bodyRef.current.scrollBy({ top: e.key === 'PageDown' ? page : -page, behavior: 'smooth' })
-          return
+          const page = bodyRef.current.clientHeight * 0.85 * (e.key === 'PageDown' ? 1 : -1)
+          if (canScrollBy(bodyRef.current, 0, page)) {
+            e.preventDefault()
+            bodyRef.current.scrollBy({ top: page, behavior: 'smooth' })
+            return
+          }
         }
         onCardKeyDown(e, card.id)
       }}
@@ -527,7 +505,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           data-turn-id={card.turnId}
           data-expansion-id={expansionId}
           onContextMenu={onContextMenu}
-          onScroll={handleBodyScroll}
         >
           {editing ? (
             <CardQuestionEditor

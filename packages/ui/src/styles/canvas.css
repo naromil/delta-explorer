@@ -131,6 +131,15 @@
     opacity var(--dur-2) var(--ease-out);
 }
 
+/* An answer being written grows line by line at once: easing its height would leave the newest
+   lines outside the card for a moment at every chunk (T96). */
+.canvas-card.is-streaming {
+  transition:
+    transform var(--canvas-settle) var(--canvas-ease),
+    width var(--canvas-settle) var(--canvas-ease),
+    opacity var(--dur-2) var(--ease-out);
+}
+
 .canvas-card.is-dragging {
   z-index: 100002;
   transition: opacity var(--dur-2) var(--ease-out);

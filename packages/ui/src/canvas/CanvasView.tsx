@@ -65,6 +65,8 @@ import { cardMenuItems, historyMenuItems, linkMenuItems, planeMenuItems } from '
 import { useFocusOnPlane, useWheelOnPlane } from './useBoardSurface'
 import { useBoardNavigation } from './useBoardNavigation'
 import { useBoardNotice } from './useBoardNotice'
+import type { ViewAim } from './reading-position'
+import { jumpView, readerShift, revealView, scrolledView, viewFor } from './reading-position'
 import { handleReadingKey, useCanvasKeyboard } from './useCanvasKeyboard'
 import { useLinearView } from './useLinearView'
 import { useUiHost } from '../host'
@@ -103,18 +105,14 @@ interface MenuEvent {
 const MENU_KEY_INSET = 12
 /** The composer's height before it is sent; the answer then sizes the card. */
 const DRAFT_HEIGHT = 220
-/** Above the main card when it is taller than the view, in screen pixels. */
-const READING_TOP = 72
-/** Around a short main card held in the middle of the view. */
-const READING_MARGIN = 48
-/** The newest lines a streaming main card keeps on screen while the view follows it. */
-const FOLLOW_TAIL = 200
 /** Kept clear at either side of the view when the titles beside the thread are shown whole. */
 const SIDE_EDGE = 16
 /** How much of the view PgUp and PgDn move. */
 const PAGE_SHARE = 0.85
 /** The cards whose titles the tree view asks for at once, at most. */
 const TREE_TITLE_LIMIT = 24
+/** The line of an expansion's term, just above where the expansion starts. */
+const TERM_LINE = 60
 /** Cards read before the main card, for Alt+Left. */
 const READ_HISTORY_LIMIT = 50
 
@@ -202,8 +200,9 @@ function CanvasBoard({
   /* The Menu key's handler is made after the keyboard hook, so the hook reaches it through here. */
   const menuFromKeysRef = useRef<() => void>(() => {})
   /**
-   * Like a chat pinned to its bottom: while true, the view keeps the waiting draft, or the
-   * newest lines of the main card's answer, on screen. Moving the view by hand lets go.
+   * While true, the view keeps the open composer on screen as it and the card above it grow.
+   * Moving the view by hand lets go. An answer being written is never followed: its card starts
+   * high enough to have room, and scrolling on is the reader's (T96).
    */
   const followRef = useRef(true)
   const animationTimerRef = useRef<number | null>(null)
@@ -371,39 +370,28 @@ function CanvasBoard({
     return Math.min(Math.max(centre, lowest), highest)
   }, [extents, surfaceSize])
 
-  /**
-   * "The main card is always centered by default": across, the column's middle; down, the card's
-   * middle, or its top near the top of the view when it is taller than the view.
-   */
-  const readingView = useCallback(
-    (rect: CanvasRect): { x: number; y: number } => {
-      const { height } = surfaceSize()
-      const x = columnCentre()
-      const fits = rect.h + READING_MARGIN * 2 <= height
-      return {
-        x,
-        y: fits ? height / 2 - (rect.y + rect.h / 2) : READING_TOP - rect.y
-      }
-    },
-    [columnCentre, surfaceSize]
-  )
-
   /** The smallest move up or down that brings a rectangle on screen; none when it is. */
   const revealOnScreen = useCallback(
-    (rect: CanvasRect): void => {
+    (rect: Pick<CanvasRect, 'y' | 'h'>): void => {
       const { height } = surfaceSize()
-      const view = viewportRef.current
-      const top = rect.y + view.y
-      const bottom = top + rect.h
-      let y = view.y
-      if (rect.h > height - READING_MARGIN * 2 || top < READING_MARGIN) {
-        y = view.y + READING_MARGIN - top
-      } else if (bottom > height - READING_MARGIN) {
-        y = view.y + height - READING_MARGIN - bottom
-      }
-      glideTo({ x: columnCentre(), y })
+      glideTo({ x: columnCentre(), y: revealView(rect, viewportRef.current.y, height) })
     },
     [columnCentre, glideTo, surfaceSize]
+  )
+
+  /** A scroll by hand, held to the cards: an empty canvas, or one end of it, goes no further. */
+  const scrollBy = useCallback(
+    (dy: number): void => {
+      const { height } = surfaceSize()
+      const { items, draft: draftRect } = layoutRef.current
+      const spans = [...items.values()].map((item) => item.rect)
+      if (draftRect) spans.push(draftRect)
+      motionRef.current?.steer((view) => ({
+        ...view,
+        y: scrolledView(view.y, view.y + dy, spans, height)
+      }))
+    },
+    [surfaceSize]
   )
 
   /* ---- Choosing what is read ---- */
@@ -411,9 +399,29 @@ function CanvasBoard({
   const backRef = useRef<string[]>([])
   const forwardRef = useRef<string[]>([])
 
-  /** Selects one card, which becomes the main card; links select without moving anything. */
+  /** What the next main card asks of the view, until the layout has drawn it. */
+  const aimRef = useRef<{ id: string; aim: ViewAim; line?: CanvasRect } | null>(null)
+  const aimAt = useCallback(
+    (id: string, aim: ViewAim, line?: CanvasRect): void => {
+      const item = layoutRef.current.items.get(id)
+      if (id === mainRef.current && item) {
+        const { height } = surfaceSize()
+        const view = viewportRef.current.y
+        const y = line ? revealView(line, view, height) : viewFor(aim, item.rect, view, height)
+        glideTo({ x: columnCentre(), y })
+        return
+      }
+      aimRef.current = { id, aim, ...(line ? { line } : {}) }
+    },
+    [columnCentre, glideTo, surfaceSize]
+  )
+
+  /**
+   * Selects one card, which becomes the main card; links select without moving anything. `aim` is
+   * what the view does about it: a card already open stays where it is unless it was jumped to.
+   */
   const select = useCallback(
-    (ids: Iterable<string>): void => {
+    (ids: Iterable<string>, aim?: ViewAim): void => {
       const next = new Set(ids)
       selectedRef.current = next
       setSelectedIds(next)
@@ -426,9 +434,11 @@ function CanvasBoard({
         backRef.current = [...backRef.current, previous].slice(-READ_HISTORY_LIMIT)
         forwardRef.current = []
       }
+      const title = layoutRef.current.items.get(only)?.face !== 'full'
+      aimAt(only, aim ?? (title ? 'open' : 'stay'))
       setMain(only)
     },
-    [setMain]
+    [aimAt, setMain]
   )
 
   // Undo, a cascade or a canvas load can take away what was selected.
@@ -442,47 +452,43 @@ function CanvasBoard({
   }, [cards, links])
 
   /*
-   * The main card stays where the reader is looking: a new main card is brought to the middle,
-   * and when the layout moves the same one (a card above it grew, a title stepped aside), the view
-   * moves with it, so it never jumps under the reader.
+   * The text under the reader's eyes stays where it is (T96: "moving the view disturbs the flow"):
+   * whatever the layout does around it, the view moves with the card in the middle of the view.
+   * Only then does the main card ask for anything, and one that came on by itself (the card
+   * read was deleted, or undone) asks only not to be off screen.
    */
-  const mainItem = mainId === null ? undefined : layout.items.get(mainId)
-  const placedMainRef = useRef<{ id: string; rect: CanvasRect } | null>(null)
+  const placedRef = useRef<{ mainId: string; layout: typeof layout } | null>(null)
   useLayoutEffect(() => {
-    if (!mainItem || mainId === null || surfaceBox.width === 0 || treeOpen) return
-    const placed = placedMainRef.current
-    placedMainRef.current = { id: mainId, rect: mainItem.rect }
-    if (draft) return
-    if (!placed || placed.id !== mainId) {
-      glideTo(readingView(mainItem.rect))
+    const item = mainId === null ? undefined : layout.items.get(mainId)
+    if (!item || mainId === null || surfaceBox.width === 0 || treeOpen) return
+    const placed = placedRef.current
+    placedRef.current = { mainId, layout }
+    const { height } = surfaceBox
+    if (!placed) {
+      aimRef.current = null
+      glideTo({ x: columnCentre(), y: jumpView(item.rect, height) })
       return
     }
-    const dx = mainItem.rect.x - placed.rect.x
-    const dy = mainItem.rect.y - placed.rect.y
-    if (dx === 0 && dy === 0) return
-    motionRef.current?.settle()
-    const view = viewportRef.current
-    const next = { x: view.x - dx, y: view.y - dy, zoom: 1 }
-    paintViewport(next)
-    setViewport(next)
-  }, [
-    draft,
-    glideTo,
-    mainId,
-    mainItem,
-    paintViewport,
-    readingView,
-    setViewport,
-    surfaceBox.width,
-    treeOpen
-  ])
+    const shift = readerShift(placed.layout.items, layout.items, viewportRef.current.y, height)
+    if (shift !== 0) {
+      motionRef.current?.settle()
+      const next = { ...viewportRef.current, y: viewportRef.current.y - shift }
+      paintViewport(next)
+      setViewport(next)
+    }
+    const asked = aimRef.current?.id === mainId ? aimRef.current : null
+    if (!asked && placed.mainId === mainId) return
+    aimRef.current = null
+    const view = viewportRef.current.y
+    const y = asked?.line
+      ? revealView({ ...asked.line, y: asked.line.y + shift }, view, height)
+      : viewFor(asked?.aim ?? 'stay', item.rect, view, height)
+    glideTo({ x: columnCentre(), y })
+  }, [columnCentre, glideTo, layout, mainId, paintViewport, setViewport, surfaceBox, treeOpen])
 
   const recentre = useCallback((): void => {
-    const item = mainRef.current === null ? undefined : layoutRef.current.items.get(mainRef.current)
-    if (!item) return
-    followRef.current = true
-    glideTo(readingView(item.rect))
-  }, [glideTo, readingView])
+    if (mainRef.current !== null) aimAt(mainRef.current, 'jump')
+  }, [aimAt])
 
   // A width the outline or the window changed: the column moves back to the middle.
   useEffect(() => {
@@ -494,6 +500,15 @@ function CanvasBoard({
 
   /* ---- Navigation ---- */
 
+  /** Back from an expansion: its card stays as it was, with the term's line on screen. */
+  const showTermOf = useCallback(
+    (expansionId: string, hostId: string): void => {
+      const rect = layoutRef.current.items.get(expansionId)?.rect
+      if (rect) aimAt(hostId, 'stay', { ...rect, y: rect.y - TERM_LINE, h: TERM_LINE })
+    },
+    [aimAt]
+  )
+
   const {
     pulseId,
     pulseTerm,
@@ -503,7 +518,14 @@ function CanvasBoard({
     handleFollowLink,
     handleFollowRelation,
     goToItem
-  } = useBoardNavigation({ surfaceRef, cardsRef, viewCardsRef, pointerInWorld, select })
+  } = useBoardNavigation({
+    surfaceRef,
+    cardsRef,
+    viewCardsRef,
+    pointerInWorld,
+    select,
+    showTermOf
+  })
 
   const travelHistory = useCallback(
     (direction: 'back' | 'forward'): void => {
@@ -516,18 +538,22 @@ function CanvasBoard({
       if (mainRef.current !== null) to.current = [...to.current, mainRef.current]
       selectedRef.current = new Set([next])
       setSelectedIds(new Set([next]))
+      aimAt(next, 'jump')
       setMain(next)
     },
-    [setMain]
+    [aimAt, setMain]
   )
 
   const stepThread = useCallback(
     (direction: -1 | 1, far: boolean): void => {
       const thread = layoutRef.current.thread.filter((id) => id !== LINEAR_DRAFT_ID)
       const next = far ? thread.at(direction < 0 ? 0 : -1) : linear.threadStep(direction)
-      if (next !== undefined && next !== mainRef.current) focusCard(next)
+      if (next === undefined) return
+      // Home in the first card goes to the top of the thread, its one beginning.
+      if (next === mainRef.current) aimAt(next, 'jump')
+      else focusCard(next)
     },
-    [focusCard, linear]
+    [aimAt, focusCard, linear]
   )
 
   const switchBranch = useCallback(
@@ -541,19 +567,20 @@ function CanvasBoard({
       if (next !== before && cardsRef.current.some((card) => card.id === next)) {
         selectedRef.current = new Set([next])
         setSelectedIds(new Set([next]))
-        if (mainRef.current === next) focusCard(next)
+        // The branch switched to takes the place of the one read, and is read from its start.
+        if (linear.leadsToMain(next)) aimAt(next, 'open')
       }
     },
-    [focusCard, linear, showNotice]
+    [aimAt, linear, showNotice]
   )
 
   const page = useCallback(
     (direction: -1 | 1): void => {
       followRef.current = false
       const { height } = surfaceSize()
-      motionRef.current?.steer((view) => ({ ...view, y: view.y - direction * height * PAGE_SHARE }))
+      scrollBy(-direction * height * PAGE_SHARE)
     },
-    [surfaceSize]
+    [scrollBy, surfaceSize]
   )
 
   /* ---- The tree view ---- */
@@ -571,7 +598,6 @@ function CanvasBoard({
   const pickInTree = useCallback(
     (id: string): void => {
       setTreeOpen(false)
-      placedMainRef.current = null
       focusCard(id, true)
     },
     [focusCard]
@@ -670,7 +696,7 @@ function CanvasBoard({
       }
       setGuidanceStatus(scope, mark.start, 'expanded')
       // "Every new card … switches on and becomes the main card."
-      if (result.cardId) focusCard(result.cardId)
+      if (result.cardId) focusCard(result.cardId, false, 'open')
     },
     [expandCanvas, focusCard, setGuidanceStatus, showNotice]
   )
@@ -699,7 +725,7 @@ function CanvasBoard({
         },
         answerLength
       )
-      if (result.ok && result.cardId) focusCard(result.cardId)
+      if (result.ok && result.cardId) focusCard(result.cardId, false, 'open')
       return result
     },
     [expandCanvas, focusCard]
@@ -805,7 +831,7 @@ function CanvasBoard({
     return double
   }, [])
 
-  useWheelOnPlane(surfaceRef, followRef, motionRef, openTreeRef)
+  useWheelOnPlane(surfaceRef, followRef, scrollBy, openTreeRef)
 
   /* ---- Card actions ---- */
 
@@ -916,18 +942,20 @@ function CanvasBoard({
         // A card collapsed on the free canvas gets its height back to answer again.
         setCollapsed(new Set([id]), false)
         regenerateCard(id)
+        if (id === mainRef.current) aimAt(id, 'open')
       })
     },
-    [confirmReplacing, regenerateCard, setCollapsed]
+    [aimAt, confirmReplacing, regenerateCard, setCollapsed]
   )
 
   const handleEdit = useCallback(
     async (id: string, question: string): Promise<boolean> => {
       if (!(await confirmReplacing(id))) return false
       editCard(id, question)
+      if (id === mainRef.current) aimAt(id, 'open')
       return true
     },
-    [confirmReplacing, editCard]
+    [aimAt, confirmReplacing, editCard]
   )
 
   const handleUndo = useCallback(
@@ -1133,7 +1161,7 @@ function CanvasBoard({
         // A card on a layer behind is only a way back to it.
         if (e.key === 'Enter') {
           e.preventDefault()
-          focusCard(id)
+          focusCard(id, false, 'stay')
         } else if (e.key === 'Delete' || e.key === 'Backspace') e.preventDefault()
         else handleReadingKey(e, readingKeys)
         return
@@ -1144,7 +1172,7 @@ function CanvasBoard({
       } else if (e.key === 'Enter') {
         e.preventDefault()
         // A title is read first; a card being read is continued.
-        if (item?.face === 'title') focusCard(id)
+        if (item?.face === 'title') focusCard(id, false, 'open')
         else continueCard(id)
       } else if (e.key === 'b' || e.key === 'B') {
         e.preventDefault()
@@ -1173,7 +1201,7 @@ function CanvasBoard({
       ? () => {
           const parentId = draft.parentId
           setDraft(null)
-          if (parentId !== undefined) focusCard(parentId)
+          if (parentId !== undefined) focusCard(parentId, false, 'stay')
         }
       : null,
     clearSelection: () => {
@@ -1223,7 +1251,8 @@ function CanvasBoard({
     currentIdRef,
     followRef,
     select,
-    revealOnScreen
+    revealOnScreen,
+    pointerInWorld
   })
 
   /* ---- Menus ---- */
@@ -1485,27 +1514,14 @@ function CanvasBoard({
   )
   const draftRect = layout.draft
 
-  // The composer, with the card it continues when both fit; else the composer alone.
+  // The composer comes on screen with no more movement than that takes; one that starts a thread
+  // of its own, as on an empty canvas, stands in the middle.
+  const draftAlone = draft !== null && draft.parentId === undefined
   useEffect(() => {
     if (!draftRect || !followRef.current || surfaceBox.width === 0) return
-    const parent = draftParent ? layout.items.get(draftParent.id)?.rect : undefined
-    const both =
-      parent && draftRect.y + draftRect.h - parent.y <= surfaceBox.height - READING_MARGIN * 2
-        ? { ...draftRect, y: parent.y, h: draftRect.y + draftRect.h - parent.y }
-        : draftRect
-    revealOnScreen(both)
-  }, [draftParent, draftRect, layout, revealOnScreen, surfaceBox])
-
-  // While the main card is answering, its newest lines stay on screen until the reader scrolls.
-  const mainStreaming = mainId !== null && streamingIds.has(mainId)
-  useEffect(() => {
-    if (!mainStreaming || !mainItem || draft || !followRef.current || mainItem.face !== 'full') {
-      return
-    }
-    const { rect } = mainItem
-    const tail = Math.min(rect.h, FOLLOW_TAIL)
-    revealOnScreen({ ...rect, y: rect.y + rect.h - tail, h: tail })
-  }, [draft, mainItem, mainStreaming, revealOnScreen])
+    if (draftAlone) glideTo({ x: columnCentre(), y: jumpView(draftRect, surfaceBox.height) })
+    else revealOnScreen(draftRect)
+  }, [columnCentre, draftAlone, draftRect, glideTo, revealOnScreen, surfaceBox])
 
   const submitDraft = (question: string, answerLength?: AnswerLength): void => {
     if (!draft || !draftRect) return
@@ -1524,7 +1540,6 @@ function CanvasBoard({
     )
     currentIdRef.current = id
     setDraft(null)
-    followRef.current = true
     // "Every new card … switches on and becomes the main card."
     select([id])
   }
@@ -1532,7 +1547,7 @@ function CanvasBoard({
   const cancelDraft = (): void => {
     const parentId = draftParent?.id
     setDraft(null)
-    if (parentId !== undefined) focusCard(parentId)
+    if (parentId !== undefined) focusCard(parentId, false, 'stay')
   }
 
   const changeDraftParent = (parentId: string | undefined): void => {

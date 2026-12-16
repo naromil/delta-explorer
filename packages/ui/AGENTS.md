@@ -32,6 +32,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 | Task                                  | File(s)                                                                                                                                                    |
 | ------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Where cards stand (the linear layout) | `shared/linear-canvas.ts` (`linearLayout`), `shared/main-thread.ts` (`mainThread`, `chosenSuccessor`, `choicesThrough`)                                    |
+| Where the view stands                 | `ui/canvas/reading-position.ts`, `aimAt` in `CanvasView.tsx`                                                                                               |
 | What the main card is, folding        | `ui/canvas/useLinearView.ts`, `select` in `CanvasView.tsx`                                                                                                 |
 | The tree view                         | `shared/linear-canvas.ts` (`canvasTree`), `ui/canvas/CanvasTreeView.tsx`, `canvas-tree*` rules in `canvas.css`                                             |
 | Canvas card size                      | `shared/canvas.ts` (`fitCardToAnswer`, `CARD_WIDTHS`), measured by `cardHeightAt` in `board-helpers.ts`                                                    |
@@ -61,10 +62,21 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   every fork above it. The thread (`mainThread`) is every card it hangs from up to its session's start,
   through expansions too, then the switched-on successor of each card after it: the one chosen, else
   the newest the user asked. A branch the model added (`spawned`) waits beside the card until it is
-  switched on (#170). The thread runs down one centred column (`THREAD_GAP`); the main card is held in
-  the middle of the view, or its top near the top when it is taller (`readingView`), and when the
-  layout moves it, the view moves with it. A narrow view shifts the column only as far as it takes to
-  show the titles beside it.
+  switched on (#170). The thread runs down one centred column (`THREAD_GAP`). A narrow view shifts the column
+  only as far as it takes to show the titles beside it. When the main card goes (deleted, or its
+  asking undone), the nearest card above it that is left is read.
+- **The view never moves under the reader (T96).** The thread is one page with one beginning, so
+  nothing recentres on a card's start except a jump the user made. `reading-position.ts` holds every
+  rule, and the board moves down the plane only through it. When the layout changes, the view moves
+  with the card in the middle of it (`readerShift`), so its text stays put. A new main card then asks
+  for one of three things (`ViewAim`, set by `aimAt`): `jump` (↑/↓, Home/End, the outline, a link,
+  the tree, Alt+←/→, 0) goes to the card, below the title bar; `open` (a title clicked or switched to,
+  a new card, an answer asked again) shows its start no lower than a third down the view; `stay`
+  (a click on an open card, a deletion, Esc from the composer, B back to a term) moves only when the
+  card would be off screen. An answer being written is never followed, its body never scrolls inside
+  the card, and its height is not eased, or the text would shift against its title at every chunk.
+  Scrolling is held to the cards (`scrolledView`). A new path that changes the main card names its
+  aim; never glide to a card's top from anywhere else.
 - **Everything off the thread is a title, beside the card it hangs from.** A fork's other branches
   stand as title bars at the height of the branch switched on, older on the left and newer on the
   right; a card's expansions stand on their `side` at the height of their term (`useLinearView`
@@ -200,8 +212,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   card, or a double click on the plane) opens it after the card being read, as wide as that card (a
   branch inherits its width, T87); N opens one alone, a new session; T opens a note draft
   (`Draft.note`). `linearLayout` places it after the card it continues, and that card's other
-  successors step aside as older branches. The view follows it like a pinned chat (`followRef`); a
-  manual scroll lets go. Sending makes the new card the main card. It cannot send while the answer it
+  successors step aside as older branches. The view keeps it on screen, moving no more than that
+  takes (`followRef`), and centres one that starts a thread of its own; a manual scroll lets go. Sending makes the new card the main card. It cannot send while the answer it
   continues is streaming or failed. Alt+←/→ steps its width.
 - **A session shows between the cards of the thread.** `canvasContinuations` draws a line from each
   card of the thread to the next; titles beside the thread get none (`quietIds` in `CanvasLinks`),

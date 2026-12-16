@@ -4,8 +4,7 @@
  */
 import { useEffect } from 'react'
 import type { RefObject } from 'react'
-import type { CanvasCard, CanvasRect } from '@delta/core/canvas'
-import type { ViewportMotion } from '../lib/viewport-motion'
+import type { CanvasCard, CanvasPoint, CanvasRect } from '@delta/core/canvas'
 import { WHEEL_LATCH_MS } from './board-model'
 import { canScrollBy, wheelPanDelta } from './board-helpers'
 
@@ -17,7 +16,8 @@ import { canScrollBy, wheelPanDelta } from './board-helpers'
 export function useWheelOnPlane(
   surfaceRef: RefObject<HTMLDivElement | null>,
   followRef: RefObject<boolean>,
-  motionRef: RefObject<ViewportMotion | null>,
+  /** Moves the plane by that much, as far as the cards go. */
+  scrollBy: (dy: number) => void,
   onZoomOut: RefObject<() => void>
 ): void {
   useEffect(() => {
@@ -48,11 +48,11 @@ export function useWheelOnPlane(
       if (deltaY === 0) return
       followRef.current = false
       latch = { target: 'plane', at: e.timeStamp }
-      motionRef.current?.steer((view) => ({ ...view, y: view.y - deltaY }))
+      scrollBy(-deltaY)
     }
     surface.addEventListener('wheel', handleWheel, { passive: false })
     return () => surface.removeEventListener('wheel', handleWheel)
-  }, [followRef, motionRef, onZoomOut, surfaceRef])
+  }, [followRef, onZoomOut, scrollBy, surfaceRef])
 }
 
 export interface FocusOnPlane {
@@ -62,12 +62,21 @@ export interface FocusOnPlane {
   currentIdRef: RefObject<string | null>
   followRef: RefObject<boolean>
   select: (ids: Iterable<string>) => void
-  revealOnScreen: (rect: CanvasRect) => void
+  revealOnScreen: (rect: Pick<CanvasRect, 'y' | 'h'>) => void
+  pointerInWorld: (e: { clientX: number; clientY: number }) => CanvasPoint
 }
 
 export function useFocusOnPlane(
   surfaceRef: RefObject<HTMLDivElement | null>,
-  { cardsRef, selectedRef, currentIdRef, followRef, select, revealOnScreen }: FocusOnPlane
+  {
+    cardsRef,
+    selectedRef,
+    currentIdRef,
+    followRef,
+    select,
+    revealOnScreen,
+    pointerInWorld
+  }: FocusOnPlane
 ): void {
   useEffect(() => {
     const surface = surfaceRef.current
@@ -77,7 +86,8 @@ export function useFocusOnPlane(
       if (surface.scrollTop !== 0) surface.scrollTop = 0
       if (surface.scrollLeft !== 0) surface.scrollLeft = 0
     }
-    // Tabbing to a card off screen brings it on screen; a click lands where it already is.
+    // Tabbing to a card reads it, and to something inside one brings that line on screen, never
+    // the card's start (T96); a click lands where it already is.
     const handleFocusIn = (e: FocusEvent): void => {
       const target = e.target as HTMLElement
       const cardEl = target.closest<HTMLElement>('[data-canvas-card]')
@@ -87,8 +97,13 @@ export function useFocusOnPlane(
       currentIdRef.current = card.id
       if (!target.matches(':focus-visible')) return
       followRef.current = false
-      if (target === cardEl && !selectedRef.current.has(card.id)) select([card.id])
-      revealOnScreen(card.rect)
+      if (target === cardEl) {
+        if (!selectedRef.current.has(card.id)) select([card.id])
+        return
+      }
+      const box = target.getBoundingClientRect()
+      const { y } = pointerInWorld({ clientX: box.left, clientY: box.top })
+      revealOnScreen({ y, h: box.height })
     }
     surface.addEventListener('scroll', handleScroll)
     surface.addEventListener('focusin', handleFocusIn)
@@ -96,5 +111,14 @@ export function useFocusOnPlane(
       surface.removeEventListener('scroll', handleScroll)
       surface.removeEventListener('focusin', handleFocusIn)
     }
-  }, [cardsRef, currentIdRef, followRef, revealOnScreen, select, selectedRef, surfaceRef])
+  }, [
+    cardsRef,
+    currentIdRef,
+    followRef,
+    pointerInWorld,
+    revealOnScreen,
+    select,
+    selectedRef,
+    surfaceRef
+  ])
 }

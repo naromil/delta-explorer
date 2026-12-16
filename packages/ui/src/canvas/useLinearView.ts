@@ -14,7 +14,8 @@ import {
   choicesThrough,
   forkOf,
   isSideCard,
-  mainThread
+  mainThread,
+  upstreamOf
 } from '@delta/core/main-thread'
 
 export interface LinearView {
@@ -35,6 +36,8 @@ export interface LinearView {
   threadStep: (direction: -1 | 1) => string | undefined
   /** ←/→: the older or newer branch at the main card's fork, or the first fork below it. */
   switchBranch: (direction: -1 | 1) => string | null
+  /** Whether switching to this branch makes it the main card, rather than one further down. */
+  leadsToMain: (id: string) => boolean
 }
 
 const SAME_PX = 1
@@ -45,6 +48,19 @@ function newestMain(cards: readonly CanvasCard[]): string | null {
     cards.findLast((item) => item.kind === 'message' && !item.visual) ??
     cards.findLast((item) => item.kind !== 'expansion')
   return card?.id ?? null
+}
+
+/** The cards a card continues or expands from, nearest first. */
+function cardsAbove(cards: readonly CanvasCard[], id: string): string[] {
+  const chain: string[] = []
+  let card = cards.find((item) => item.id === id)
+  while (card) {
+    const source = upstreamOf(card)
+    if (source === undefined || source === id || chain.includes(source)) break
+    chain.push(source)
+    card = cards.find((item) => item.id === source)
+  }
+  return chain
 }
 
 export function useLinearView(
@@ -59,10 +75,19 @@ export function useLinearView(
   const [anchors, setAnchors] = useState<ReadonlyMap<string, { top: number; bottom: number }>>(
     new Map()
   )
-  const mainId =
-    chosenMain !== null && cards.some((card) => card.id === chosenMain)
-      ? chosenMain
-      : newestMain(cards)
+  /*
+   * Where reading goes on when the card read is taken away (deleted, or its asking undone): the
+   * nearest card above it that is left, as that is what stands around the reader.
+   */
+  const [above, setAbove] = useState<readonly string[]>([])
+  const has = (id: string): boolean => cards.some((card) => card.id === id)
+  const chosenHere = chosenMain !== null && has(chosenMain)
+  const mainId = chosenHere ? chosenMain : (above.find(has) ?? newestMain(cards))
+  const aboveMain = useMemo(
+    () => (mainId === null ? [] : cardsAbove(cards, mainId)),
+    [cards, mainId]
+  )
+  if (chosenHere && aboveMain.join() !== above.join()) setAbove(aboveMain)
 
   // A card made the main card as it was asked is in the list a render later; every fork above it
   // is switched to it from then on, so stepping back up the thread comes down through it again.
@@ -229,7 +254,23 @@ export function useLinearView(
     [setMain]
   )
 
+  const leadsToMain = useCallback((id: string): boolean => {
+    const main = mainRef.current
+    if (main === null) return false
+    return forkOf(canvasChildren(cardsRef.current), cardsRef.current, main).includes(id)
+  }, [])
+
   const itemOf = useCallback((id: string) => layout.items.get(id), [layout])
 
-  return { layout, mainId, viewCards, itemOf, setMain, toggleFold, threadStep, switchBranch }
+  return {
+    layout,
+    mainId,
+    viewCards,
+    itemOf,
+    setMain,
+    toggleFold,
+    threadStep,
+    switchBranch,
+    leadsToMain
+  }
 }
