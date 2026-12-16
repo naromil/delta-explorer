@@ -1,4 +1,12 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'fs'
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +19,8 @@ let base: string
 let file: string
 
 beforeEach(() => {
-  base = mkdtempSync(join(tmpdir(), 'delta-grants-'))
+  // Grants keep real paths, and macOS's temp folder is itself behind a link.
+  base = realpathSync(mkdtempSync(join(tmpdir(), 'delta-grants-')))
   file = join(base, 'config', 'materials.json')
   mkdirSync(join(base, 'notes'))
   writeFileSync(join(base, 'ch3.pdf'), '%PDF')
