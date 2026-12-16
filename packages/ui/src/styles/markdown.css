@@ -1640,6 +1640,11 @@
     background var(--dur-1) var(--ease-out);
 }
 
+/* Its first piece is a button, which the app's own rule makes unselectable; this is text. */
+.md-guidance[role='button'] {
+  user-select: text;
+}
+
 .md-guidance-first {
   margin-inline-start: calc(-1 * var(--guidance-width) - 1px);
   padding-inline-start: 1px;

@@ -119,9 +119,15 @@ export function useGuidanceHover(
       const scrolled = e.target
       if (!root || !(scrolled instanceof Node) || scrolled.contains(root)) hide()
     }
+    // Selecting text in or past the mark: the bar would stand in the way of the pointer.
+    const hideOnSelection = (): void => {
+      if (!(window.getSelection()?.isCollapsed ?? true)) hide()
+    }
+    document.addEventListener('selectionchange', hideOnSelection)
     window.addEventListener('wheel', hide, { capture: true, passive: true })
     window.addEventListener('scroll', hideOnScroll, { capture: true, passive: true })
     return () => {
+      document.removeEventListener('selectionchange', hideOnSelection)
       window.removeEventListener('wheel', hide, { capture: true })
       window.removeEventListener('scroll', hideOnScroll, { capture: true })
     }
@@ -188,6 +194,8 @@ export function useGuidanceHover(
   const onMouseOver = useCallback(
     (e: React.MouseEvent<HTMLElement>): void => {
       if (!onGuidance || !e.currentTarget.contains(e.target as Node)) return
+      // A press on its way across the text is selecting it.
+      if (e.buttons !== 0) return
       const mark = markAt(e.currentTarget, e.target)
       if (!mark) {
         if (hovered) scheduleHide()
