@@ -17,6 +17,7 @@ import {
   expansionSide,
   linearLayout,
   movedBeside,
+  numberedSides,
   treeStep
 } from '../src/linear-canvas'
 import type { CanvasTreeNode, LinearInput, TreeDirection } from '../src/linear-canvas'
@@ -327,6 +328,22 @@ describe('branches and expansions beside the thread (T97)', () => {
     const anchors = new Map([['ax', { top: 90, bottom: 99 }]])
     const { items } = linearLayout(input({ cards: mixed, mainId: 'a', anchors }))
     expect(items.get('ax')!.rect.x).toBe(360 + EXPANSION_GAP)
+  })
+})
+
+describe('the numbers that open expansions (T106)', () => {
+  it('follow the text, along a line and then down, with unmeasured ones last', () => {
+    const all = [...cards, expansion('bz', 'b'), expansion('bw', 'b')]
+    const anchors = new Map([
+      ['bw', { top: 40, x: 300 }],
+      ['by', { top: 40, x: 80 }],
+      ['bx', { top: 10, x: 200 }]
+    ])
+    expect(numberedSides(all, 'b', anchors)).toEqual(['bx', 'by', 'bw', 'bz'])
+  })
+
+  it('count a visual as any other expansion', () => {
+    expect(numberedSides(cards, 'c', new Map())).toEqual(['cv'])
   })
 })
 

@@ -111,6 +111,7 @@ describe('canvas keys', () => {
     ['ArrowLeft', 'switchBranch', [-1]],
     ['ArrowRight', 'switchBranch', [1]],
     ['PageDown', 'page', [1]],
+    ['3', 'openExpansion', [3]],
     ['-', 'openTree', []]
   ] as const)('%s reads the canvas (%s)', (key, action, args) => {
     const actions = actionsWith()

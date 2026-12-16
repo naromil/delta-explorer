@@ -24,7 +24,12 @@ import { contextExcerpts, sessionContextLinks } from '@delta/core/canvas-context
 import { guidanceCardRect } from '@delta/core/canvas-spawn'
 import { estimateTokens } from '@delta/core/context-budget'
 import type { LinearItem } from '@delta/core/linear-canvas'
-import { LINEAR_DRAFT_ID, besideStep, expansionSide } from '@delta/core/linear-canvas'
+import {
+  LINEAR_DRAFT_ID,
+  besideStep,
+  expansionSide,
+  numberedSides
+} from '@delta/core/linear-canvas'
 import { isSideCard, upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
 import { findExpansionInTurns } from '@delta/core/rich-text'
@@ -115,6 +120,8 @@ const PAGE_SHARE = 0.85
 const TREE_TITLE_LIMIT = 24
 /** The line of an expansion's term, just above where the expansion starts. */
 const TERM_LINE = 60
+/** The keys 1 to 9 each open one expansion; later ones are reached with Tab. */
+const EXPANSION_KEYS = 9
 /** How long the tree view takes to ease out (`.canvas-tree` in `canvas.css`). */
 const TREE_LEAVE_MS = 260
 /** Cards read before the main card, for Alt+Left. */
@@ -622,6 +629,28 @@ function CanvasBoard({
       else showNotice('Only expansions and branches can be moved.')
     },
     [moveBeside, showNotice]
+  )
+
+  // The number keys act on the card being read, so only its expansions carry a number.
+  const numbers = useMemo(
+    () =>
+      new Map(
+        mainId === null || draft
+          ? []
+          : numberedSides(cards, mainId, anchors)
+              .slice(0, EXPANSION_KEYS)
+              .map((id, i) => [id, i + 1])
+      ),
+    [anchors, cards, draft, mainId]
+  )
+  const openExpansion = useCallback(
+    (number: number): void => {
+      if (treeOpen) return
+      const id = [...numbers].find(([, at]) => at === number)?.[0]
+      if (id !== undefined) focusCard(id, false, 'open')
+      else if (!draftRef.current) showNotice(`This card has no expansion ${number}.`)
+    },
+    [focusCard, numbers, showNotice, treeOpen]
   )
 
   const page = useCallback(
@@ -1205,8 +1234,8 @@ function CanvasBoard({
   /* ---- Keyboard ---- */
 
   const readingKeys = useMemo(
-    () => ({ stepThread, switchBranch, page }),
-    [page, stepThread, switchBranch]
+    () => ({ stepThread, switchBranch, page, openExpansion }),
+    [openExpansion, page, stepThread, switchBranch]
   )
 
   const handleCardKeyDown = useCallback(
@@ -1296,6 +1325,7 @@ function CanvasBoard({
     stepThread,
     switchBranch,
     page,
+    openExpansion,
     moveBeside: (direction) => {
       if (mainRef.current !== null) stepBeside(mainRef.current, direction)
     },
@@ -1877,6 +1907,7 @@ function CanvasBoard({
                   face={item.face}
                   role={item.role}
                   hidden={item.hidden}
+                  number={numbers.get(card.id)}
                   over={item.over === true}
                   behind={item.behind ?? 0}
                   square={item.square}

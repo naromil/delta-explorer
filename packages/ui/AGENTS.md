@@ -233,7 +233,8 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   fork below it, or switch on a branch the model added), Home/End go to the thread's ends, PgUp/PgDn
   page the view, 0 recentres, − opens the tree view and + or Esc leaves it, Enter continues the main
   card (Enter on a focused title reads it), Ctrl+E expands the selected words, T writes a note, N a new
-  session, B goes back (`sourceCardId`; an expansion returns to its term, flashed), E edits, Delete
+  session, 1–9 read the main card's expansions in the order of its text (`numberedSides`; their
+  titles carry the number, T106), B goes back (`sourceCardId`; an expansion returns to its term, flashed), E edits, Delete
   deletes, Alt+Shift+←/→ steps the width, Alt+←/→ walks the cards read before. A card's own keys go
   through `handleCardKeyDown`, which falls back to `handleReadingKey`. Focus never scrolls the
   plane: drafts and editors focus with `preventScroll`, and the surface resets any scroll a focus causes.

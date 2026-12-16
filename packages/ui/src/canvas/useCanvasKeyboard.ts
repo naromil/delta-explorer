@@ -46,6 +46,8 @@ export interface CanvasKeyboardActions {
   switchBranch: (direction: -1 | 1) => void
   /** PgUp/PgDn: the view a screen up or down. */
   page: (direction: -1 | 1) => void
+  /** 1–9: the main card's first to ninth expansion, in the order of its text (T106). */
+  openExpansion: (number: number) => void
   /** Shift+←/→: an expansion to that side of its card, a branch one place along (T97). */
   moveBeside: (direction: -1 | 1) => void
   undo: () => void
@@ -119,7 +121,10 @@ function handleEnter(actions: CanvasKeyboardActions): void {
 /** The keys that read along the thread, for the board and for a focused card alike. */
 export function handleReadingKey(
   e: Pick<KeyboardEvent, 'key' | 'shiftKey' | 'preventDefault'>,
-  actions: Pick<CanvasKeyboardActions, 'stepThread' | 'switchBranch' | 'page' | 'moveBeside'>
+  actions: Pick<
+    CanvasKeyboardActions,
+    'stepThread' | 'switchBranch' | 'page' | 'moveBeside' | 'openExpansion'
+  >
 ): boolean {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
     actions.stepThread(e.key === 'ArrowUp' ? -1 : 1, false)
@@ -131,6 +136,8 @@ export function handleReadingKey(
     else actions.switchBranch(direction)
   } else if (e.key === 'PageUp' || e.key === 'PageDown') {
     actions.page(e.key === 'PageUp' ? -1 : 1)
+  } else if (/^[1-9]$/.test(e.key)) {
+    actions.openExpansion(Number(e.key))
   } else {
     return false
   }

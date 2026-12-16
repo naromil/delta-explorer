@@ -280,6 +280,23 @@
   font-weight: 600;
 }
 
+/* The key that opens an expansion of the card being read, in place of the word "Expansion". */
+.canvas-card-number {
+  display: inline-block;
+  min-width: 18px;
+  margin-right: 8px;
+  padding: 0 5px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Floats over the caption instead of taking its width. */
 .canvas-card-actions {
   position: absolute;

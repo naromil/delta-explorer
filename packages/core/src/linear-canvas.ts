@@ -420,6 +420,26 @@ export function linearLayout(input: LinearInput): LinearLayout {
   return { items, thread, draft: draftRect, ...(draftSquare ? { draftSquare } : {}), forks }
 }
 
+/**
+ * A card's expansions and visuals in the order their terms stand in its text, which is the order
+ * its number keys open them in (T106); those with no measured term come last, as they were made.
+ */
+export function numberedSides(
+  cards: readonly CanvasCard[],
+  id: string,
+  anchors: ReadonlyMap<string, { top: number; x?: number }>
+): string[] {
+  const place = (side: string): { top: number; x: number } => {
+    const anchor = anchors.get(side)
+    return { top: anchor?.top ?? Infinity, x: anchor?.x ?? 0 }
+  }
+  return [...(canvasChildren(cards).sides.get(id) ?? [])].sort((a, b) => {
+    const [one, other] = [place(a), place(b)]
+    if (one.top === other.top) return one.x - other.x
+    return one.top - other.top
+  })
+}
+
 /* ---- Moving what stands beside the thread (T97) ---- */
 
 /**

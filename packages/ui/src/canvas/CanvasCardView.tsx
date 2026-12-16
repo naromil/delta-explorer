@@ -71,6 +71,8 @@ interface CanvasCardViewProps extends CanvasCardActions {
   role: LinearRole
   /** How many cards hang from it that are not shown. */
   hidden: number
+  /** The key that opens it from the card being read, 1 to 9 (T106). */
+  number?: number
   /** An expansion that lies over the card it expands (#167 A). */
   over: boolean
   /** How many layers down it is from the main card's: dimmed, and only a way back (T94). */
@@ -269,6 +271,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     face,
     role,
     hidden,
+    number,
     over,
     behind,
     continuable,
@@ -472,7 +475,13 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           onPointerDown={movable ? (e) => onDragStart(e, card.id) : undefined}
         >
           <div className="canvas-card-caption">
-            {roleLabel || card.kind !== 'message' ? (
+            {number !== undefined ? (
+              <kbd className="canvas-card-number" title={`Press ${number} to read it`}>
+                {number}
+              </kbd>
+            ) : null}
+            {number !== undefined && role === 'expansion' ? null : roleLabel ||
+              card.kind !== 'message' ? (
               <span className="canvas-card-kind">{roleLabel ?? CARD_KIND_LABEL[card.kind]}</span>
             ) : null}
             <span title={heading}>{heading}</span>

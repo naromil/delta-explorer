@@ -21,6 +21,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       { keys: ['Space'], what: 'Open or close the focused title where it stands' },
       { keys: ['Click'], what: 'On a dimmed card behind: go back to it' },
+      { keys: ['1', '…', '9'], what: 'Read the expansion with that number; B comes back' },
       { keys: ['B'], what: 'Back: from an expansion to its term, or to the previous card' },
       { keys: ['Alt', '←', '→'], what: 'Back and forward through the cards you read' },
       { keys: ['Scroll'], what: 'Move up and down' },
