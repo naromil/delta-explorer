@@ -1,14 +1,15 @@
 /**
  * The tree view (T89 step 5): zooming out of the linear canvas lands here. Every session's cards
- * as a tree of what continues what, expansions as small points beside the card they expand that
- * grow into their titles while that card is hovered, and the main thread and main card marked
- * (*Convenient Interaction of Canvas*, "tree view"). It eases in from the size the cards had, so
- * it reads as zooming out rather than a mode. A click, or Enter on a node, reads that card.
+ * as a tree of what continues what, expansions smaller and in their own colour to the left and right
+ * of the card they expand, and the main thread and main card marked (*Convenient Interaction of
+ * Canvas*, "tree view"). It eases in from the size the cards had, so
+ * it reads as zooming out rather than a mode. A click, or Enter on a node, reads that card; the
+ * arrows go from node to node.
  */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CanvasCard } from '@delta/core/canvas'
-import type { CanvasTreeNode } from '@delta/core/linear-canvas'
-import { TREE_LEVEL, canvasTree } from '@delta/core/linear-canvas'
+import type { CanvasTreeNode, TreeDirection } from '@delta/core/linear-canvas'
+import { TREE_ROW, canvasTree, treeStep } from '@delta/core/linear-canvas'
 
 /** Space around the tree inside the view, in screen pixels. */
 const TREE_MARGIN = 64
@@ -17,10 +18,8 @@ const MAX_TREE_SCALE = 1.25
 const MIN_FIT_SCALE = 0.75
 const MIN_TREE_SCALE = 0.3
 const ZOOM_STEP = 1.15
-const NODE_WIDTH = 168
-/** How far an expansion's point stands from its card's node. */
-const SATELLITE_REACH = 104
-const SATELLITE_STEP = 22
+/** What a node reached by key keeps between itself and the edge of the view. */
+const FOCUS_MARGIN = 24
 
 interface CanvasTreeViewProps {
   cards: CanvasCard[]
@@ -34,11 +33,29 @@ interface CanvasTreeViewProps {
   onClose: () => void
 }
 
-/** Where each point of a card's expansions stands: alternately right and left, stepping down. */
-function satellitePoint(index: number): { x: number; y: number } {
-  const side = index % 2 === 0 ? 1 : -1
-  const row = Math.floor(index / 2)
-  return { x: side * SATELLITE_REACH, y: -SATELLITE_STEP / 2 + row * SATELLITE_STEP }
+/** How far in from its corner the line to an expansion below a card's own row leaves the card. */
+const SIDE_STEM = 18
+const ELBOW = 8
+const ARROWS: Record<string, TreeDirection> = {
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+  ArrowLeft: 'left',
+  ArrowRight: 'right'
+}
+
+/**
+ * The line to an expansion: straight across on its card's row, and out from under the card's
+ * corner for the rows below, so it never runs along the line that reaches the card itself.
+ */
+function sideLine(card: CanvasTreeNode, node: CanvasTreeNode): string {
+  const out = node.side === 'left' ? -1 : 1
+  const end = node.x - (out * node.width) / 2
+  if (node.y === card.y) return `M ${card.x} ${card.y} H ${end}`
+  const stem = card.x + out * (card.width / 2 - SIDE_STEM)
+  return (
+    `M ${stem} ${card.y} V ${node.y - ELBOW} ` +
+    `Q ${stem} ${node.y} ${stem + out * ELBOW} ${node.y} H ${end}`
+  )
 }
 
 export default function CanvasTreeView({
@@ -53,28 +70,23 @@ export default function CanvasTreeView({
   const nodes = useMemo(() => canvasTree(cards), [cards])
   const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards])
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
-  const [hovered, setHovered] = useState<string | null>(null)
   const [shown, setShown] = useState(false)
-  const mainRef = useRef<HTMLButtonElement>(null)
+  const buttonsRef = useRef(new Map<string, HTMLButtonElement>())
+  const mainIdRef = useRef(mainId)
 
   // Eased in on the frame after it mounts, from a little larger, as if the view zoomed out.
   useLayoutEffect(() => {
     const frame = requestAnimationFrame(() => setShown(true))
-    mainRef.current?.focus({ preventScroll: true })
+    buttonsRef.current.get(mainIdRef.current ?? '')?.focus({ preventScroll: true })
     return () => cancelAnimationFrame(frame)
   }, [])
 
   const bounds = useMemo(() => {
     if (nodes.length === 0) return { x: 0, y: 0, w: 1, h: 1 }
-    const xs = nodes.map((node) => node.x)
-    const ys = nodes.map((node) => node.y)
-    const reach = NODE_WIDTH / 2 + SATELLITE_REACH
-    return {
-      x: Math.min(...xs) - reach,
-      y: Math.min(...ys) - TREE_LEVEL / 2,
-      w: Math.max(...xs) - Math.min(...xs) + reach * 2,
-      h: Math.max(...ys) - Math.min(...ys) + TREE_LEVEL
-    }
+    const left = Math.min(...nodes.map((node) => node.x - node.width / 2))
+    const right = Math.max(...nodes.map((node) => node.x + node.width / 2))
+    const bottom = Math.max(...nodes.map((node) => node.y))
+    return { x: left, y: -TREE_ROW, w: right - left, h: bottom + TREE_ROW * 2 }
   }, [nodes])
   const fit = Math.min(
     MAX_TREE_SCALE,
@@ -151,21 +163,44 @@ export default function CanvasTreeView({
       y: drag.from.y + e.clientY - drag.y
     })
   }
-  // A satellite on the thread (the main card is inside an expansion) marks its point.
-  const satelliteOn = (id: string): boolean => thread.has(id)
+  // Focus that lands outside the view brings its node in; the tree itself never scrolls.
+  const handleFocus = (node: CanvasTreeNode): void => {
+    const current = viewRef.current
+    const into = (at: number, half: number, room: number): number =>
+      at - half < 0 ? half - at : at + half > room ? room - half - at : 0
+    const dx = into(
+      current.x + node.x * current.scale,
+      (node.width / 2) * current.scale + FOCUS_MARGIN,
+      size.width
+    )
+    const dy = into(current.y + node.y * current.scale, FOCUS_MARGIN * 2, size.height)
+    if (dx !== 0 || dy !== 0) setView({ ...current, x: current.x + dx, y: current.y + dy })
+  }
+  const handleKeyDown = (e: React.KeyboardEvent, node: CanvasTreeNode): void => {
+    const direction = ARROWS[e.key]
+    if (!direction || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
+    e.preventDefault()
+    e.stopPropagation()
+    const next = treeStep(nodes, node, direction)
+    if (next) buttonsRef.current.get(next.id)?.focus({ preventScroll: true })
+  }
 
   const edge = (node: CanvasTreeNode): React.JSX.Element | null => {
     const parent = node.parentId === undefined ? undefined : nodeById.get(node.parentId)
     if (!parent) return null
-    const midY = (parent.y + node.y) / 2
-    const onThread = thread.has(node.id) && thread.has(parent.id)
-    return (
-      <path
-        key={`e-${node.id}`}
-        className={onThread ? 'canvas-tree-edge is-thread' : 'canvas-tree-edge'}
-        d={`M ${parent.x} ${parent.y} C ${parent.x} ${midY}, ${node.x} ${midY}, ${node.x} ${node.y}`}
-      />
-    )
+    const classes = [
+      'canvas-tree-edge',
+      node.side ? 'is-side' : '',
+      thread.has(node.id) && thread.has(parent.id) ? 'is-thread' : ''
+    ]
+      .filter(Boolean)
+      .join(' ')
+    // A fork spreads only on the way into its row, clear of what stands beside the card.
+    const bend = node.y - TREE_ROW * 1.5
+    const d = node.side
+      ? sideLine(parent, node)
+      : `M ${parent.x} ${parent.y} V ${bend} C ${parent.x} ${bend + TREE_ROW}, ${node.x} ${bend}, ${node.x} ${node.y}`
+    return <path key={node.id} className={classes} d={d} />
   }
 
   return (
@@ -185,75 +220,40 @@ export default function CanvasTreeView({
         style={{ transform: `translate(${offset.x}px, ${offset.y}px) scale(${scale})` }}
       >
         <svg className="canvas-tree-lines" aria-hidden="true">
-          {nodes.map(edge)}
-          {nodes.flatMap((node) =>
-            node.satellites.map((id, index) => {
-              const at = satellitePoint(index)
-              return (
-                <line
-                  key={`s-${id}`}
-                  className="canvas-tree-tether"
-                  x1={node.x}
-                  y1={node.y}
-                  x2={node.x + at.x}
-                  y2={node.y + at.y}
-                />
-              )
-            })
-          )}
+          {/* The thread's line last, so no other crosses over it. */}
+          {nodes.filter((node) => !thread.has(node.id)).map(edge)}
+          {nodes.filter((node) => thread.has(node.id)).map(edge)}
         </svg>
         {nodes.map((node) => {
           const card = byId.get(node.id)
           if (!card) return null
-          const open = hovered === node.id
           const classes = [
             'canvas-tree-node',
             `canvas-tree-node--${card.kind}`,
+            node.side ? 'is-side' : '',
             thread.has(node.id) ? 'is-thread' : '',
             mainId === node.id ? 'is-main' : ''
           ]
             .filter(Boolean)
             .join(' ')
           return (
-            <div
+            <button
               key={node.id}
-              className={`canvas-tree-slot${open ? ' is-open' : ''}`}
-              style={{ transform: `translate(${node.x}px, ${node.y}px)` }}
-              onPointerEnter={() => setHovered(node.id)}
-              onPointerLeave={() => setHovered((current) => (current === node.id ? null : current))}
+              ref={(button) => {
+                if (button) buttonsRef.current.set(node.id, button)
+                else buttonsRef.current.delete(node.id)
+              }}
+              type="button"
+              role="treeitem"
+              className={classes}
+              style={{ width: node.width, transform: `translate(${node.x}px, ${node.y}px)` }}
+              title={labelOf(card)}
+              onFocus={() => handleFocus(node)}
+              onKeyDown={(e) => handleKeyDown(e, node)}
+              onClick={() => onPick(node.id)}
             >
-              <button
-                ref={mainId === node.id ? mainRef : undefined}
-                type="button"
-                role="treeitem"
-                className={classes}
-                style={{ width: NODE_WIDTH }}
-                title={labelOf(card)}
-                onFocus={() => setHovered(node.id)}
-                onClick={() => onPick(node.id)}
-              >
-                {labelOf(card)}
-              </button>
-              {node.satellites.map((id, index) => {
-                const side = byId.get(id)
-                if (!side) return null
-                const at = satellitePoint(index)
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`canvas-tree-point${satelliteOn(id) ? ' is-thread' : ''}${mainId === id ? ' is-main' : ''}${index % 2 === 0 ? '' : ' is-left'}`}
-                    style={{ transform: `translate(${at.x}px, ${at.y}px)` }}
-                    title={labelOf(side)}
-                    aria-label={labelOf(side)}
-                    tabIndex={open ? 0 : -1}
-                    onClick={() => onPick(id)}
-                  >
-                    <span className="canvas-tree-point-label">{labelOf(side)}</span>
-                  </button>
-                )
-              })}
-            </div>
+              {labelOf(card)}
+            </button>
           )
         })}
       </div>

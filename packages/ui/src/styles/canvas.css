@@ -2735,8 +2735,9 @@
 .canvas-tree {
   position: absolute;
   inset: 0;
+  --tree-side: var(--canvas-amber);
   z-index: 100010;
-  overflow: hidden;
+  overflow: clip;
   background: color-mix(in srgb, var(--surface-1) 92%, transparent);
   opacity: 0;
   transform: scale(1.35);
@@ -2769,7 +2770,7 @@
 
 .canvas-tree-edge {
   fill: none;
-  stroke: var(--border-strong);
+  stroke: color-mix(in srgb, var(--text-3) 60%, var(--surface-1));
   stroke-width: calc(1.5px / var(--tree-scale));
 }
 
@@ -2778,18 +2779,8 @@
   stroke-width: calc(2.5px / var(--tree-scale));
 }
 
-.canvas-tree-tether {
-  stroke: var(--border);
-  stroke-width: calc(1px / var(--tree-scale));
-  stroke-dasharray: calc(3px / var(--tree-scale));
-}
-
-.canvas-tree-slot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 0;
-  height: 0;
+.canvas-tree-edge.is-side:not(.is-thread) {
+  stroke: color-mix(in srgb, var(--tree-side) 55%, var(--border));
 }
 
 .canvas-tree-node {
@@ -2817,6 +2808,17 @@
   background: var(--note-paper, var(--surface-2));
 }
 
+/* An expansion: smaller, round like its title on the board, and in a colour of its own. */
+.canvas-tree-node.is-side {
+  padding: 3px 11px;
+  border-color: color-mix(in srgb, var(--tree-side) 50%, var(--surface-2));
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tree-side) 16%, var(--surface-1));
+  box-shadow: none;
+  font-size: 11px;
+  line-height: 16px;
+}
+
 .canvas-tree-node.is-thread {
   border-color: var(--accent);
 }
@@ -2835,70 +2837,8 @@
   outline: none;
 }
 
-/* An expansion is a small point beside its card, grown into its title while the card is hovered. */
-.canvas-tree-point {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 10px;
-  height: 10px;
-  margin: -5px 0 0 -5px;
-  padding: 0;
-  border: 1px solid var(--accent);
-  border-radius: 50%;
-  background: var(--surface-1);
-  cursor: pointer;
-  transition:
-    width var(--dur-2) var(--ease-out),
-    height var(--dur-2) var(--ease-out),
-    border-radius var(--dur-2) var(--ease-out);
-}
-
-.canvas-tree-point.is-thread {
-  background: var(--accent);
-}
-
-.canvas-tree-point.is-main {
-  box-shadow: 0 0 0 3px var(--accent-ring);
-}
-
-.canvas-tree-point-label {
-  position: absolute;
-  top: 50%;
-  left: 14px;
-  max-width: 200px;
-  overflow: hidden;
-  translate: 0 -50%;
-  padding: 3px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-3);
-  color: var(--text-1);
-  font-size: 11.5px;
-  line-height: 15px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-1) var(--ease-out);
-}
-
-.canvas-tree-point.is-left .canvas-tree-point-label {
-  right: 14px;
-  left: auto;
-}
-
-.canvas-tree-slot.is-open {
-  z-index: 1;
-}
-
-.canvas-tree-slot.is-open .canvas-tree-point-label {
-  opacity: 1;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .canvas-tree,
-  .canvas-tree-point,
   .canvas-surface.is-tree .canvas-world {
     transition: none;
   }

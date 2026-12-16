@@ -16,7 +16,7 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 | `ui/canvas/useCanvasLayout.ts`         | Layout edits: widths, raising, notes, an expansion's side, links, colour, collapsing, duplicating                        |
 | `ui/canvas/CanvasView.tsx`             | `CanvasBoard`: the linear canvas: reading, the composer, card actions, menus and what is on screen                       |
 | `ui/canvas/useLinearView.ts`           | The main card, the branch on at each fork, unfolded and folded levels, measured term heights; `linearLayout` around them |
-| `ui/canvas/CanvasTreeView.tsx`         | The tree view: every card as a tree, expansions as points beside their card (`canvasTree`)                               |
+| `ui/canvas/CanvasTreeView.tsx`         | The tree view: every card as a tree, expansions smaller beside their card (`canvasTree`)                                 |
 | `ui/canvas/board-model.ts`             | The board's types (`Draft`, `CanvasNotice`) and its limits and wording                                                   |
 | `ui/canvas/useBoardNavigation.ts`      | Jumps between cards: each makes its card the main card, back to a term, links, flashes                                   |
 | `ui/canvas/useBoardSurface.ts`         | The wheel on the plane (`useWheelOnPlane`: up and down, Ctrl out to the tree) and focus that never scrolls it            |
@@ -93,9 +93,12 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   stacked, except the card where the expansion is from").
 - **Zooming out is the tree view, not a mode** (`CanvasTreeView`, `canvasTree`). − , the Tree button
   or Ctrl+wheel out ease it in from a larger size: every session's cards as a tree of what continues
-  what, expansions as points beside their card that grow into their titles while it is hovered, the
-  thread's edges and the main card marked. It fits the view when it can be read so (scale ≥ 0.75),
-  else it centres on the main card and pans (wheel, drag; Ctrl+wheel zooms, and zooming in past the
+  what. An expansion (or visual) stands at its card's level, on the side it has on the board, smaller
+  and in its own colour (`--tree-side`); what continues an expansion is an ordinary tree under it.
+  `canvasTree` places everything on rows (`TREE_ROW`) so that no line between two cards runs through
+  a third; the thread's edges and the main card are marked. The arrows go from node to node
+  (`treeStep`: ↑/↓ along the tree). It fits the view when it can be read so (scale ≥ 0.75), else it
+  centres on the main card and pans (wheel, drag, or focus; Ctrl+wheel zooms, and zooming in past the
   largest size goes back). A click or Enter on a node reads it. Titles it lacks are asked for then
   (`titleCards`, at most `TREE_TITLE_LIMIT` at once), as for titles shown beside the thread.
 - **A card is fitted the first time it is shown whole.** Every card shown with `face: 'full'` asks

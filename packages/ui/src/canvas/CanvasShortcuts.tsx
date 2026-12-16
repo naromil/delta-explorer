@@ -27,6 +27,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['PgUp', 'PgDn'], what: 'A screen up or down' },
       { keys: ['0'], what: 'The card you read back in the middle' },
       { keys: ['−'], what: 'Tree view: every card; + or Esc comes back' },
+      { keys: ['↑', '↓', '←', '→'], what: 'In the tree view: from card to card; Enter reads it' },
       { keys: ['Ctrl', 'Scroll'], what: 'Out to the tree view' },
       { keys: ['Tab'], what: 'Next card, term or button' }
     ]

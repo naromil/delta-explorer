@@ -8,13 +8,18 @@ import {
   TITLE_HEIGHT,
   MIN_TITLE_WIDTH,
   TITLE_WIDTH,
+  TREE_NODE_WIDTH,
+  TREE_ROW,
+  TREE_SIDE_WIDTH,
   besideMoveAt,
   besideStep,
   canvasTree,
+  expansionSide,
   linearLayout,
-  movedBeside
+  movedBeside,
+  treeStep
 } from '../src/linear-canvas'
-import type { LinearInput } from '../src/linear-canvas'
+import type { CanvasTreeNode, LinearInput, TreeDirection } from '../src/linear-canvas'
 import { canvasChildren, choicesThrough, forkOf, mainThread } from '../src/main-thread'
 
 const rect = (x: number, y: number, w = 560, h = 400): CanvasRect => ({ x, y, w, h })
@@ -400,15 +405,135 @@ describe('explorations the model added', () => {
 })
 
 describe('the tree view', () => {
-  it('draws continuations as children and expansions as points beside their card', () => {
-    const nodes = canvasTree(cards)
-    expect(nodes.map((node) => node.id)).toEqual(['a', 'b', 'c', 'd', 'e'])
-    const byId = new Map(nodes.map((node) => [node.id, node]))
-    expect(byId.get('b')?.satellites).toEqual(['bx', 'by'])
-    expect(byId.get('c')?.satellites).toEqual(['cv'])
-    expect(byId.get('b')?.x).toBe((byId.get('c')!.x + byId.get('d')!.x) / 2)
-    expect(byId.get('d')!.depth).toBe(2)
-    expect(byId.get('e')!.x).toBeGreaterThan(byId.get('d')!.x)
+  const treeOf = (all: CanvasCard[]): Map<string, CanvasTreeNode> =>
+    new Map(canvasTree(all).map((node) => [node.id, node]))
+  /** No two nodes on one row overlap. */
+  const expectClear = (nodes: Iterable<CanvasTreeNode>): void => {
+    const all = [...nodes]
+    for (const [i, a] of all.entries()) {
+      for (const b of all.slice(i + 1)) {
+        if (a.y !== b.y) continue
+        expect(Math.abs(a.x - b.x), `${a.id} and ${b.id}`).toBeGreaterThan((a.width + b.width) / 2)
+      }
+    }
+  }
+
+  it('draws continuations as children and expansions at the level of their card', () => {
+    const nodes = treeOf(cards)
+    expect([...nodes.keys()].sort()).toEqual(cards.map((card) => card.id).sort())
+    const at = (id: string): CanvasTreeNode => nodes.get(id)!
+    expect(at('b').x).toBeCloseTo((at('c').x + at('d').x) / 2)
+    expect(at('c').y).toBe(at('d').y)
+    expect(at('c').y).toBeGreaterThan(at('b').y)
+    for (const id of ['bx', 'by']) {
+      const host = cards.find((card) => card.id === 'b')
+      const side = expansionSide(
+        cards.find((card) => card.id === id)!,
+        host
+      )
+      expect(at(id)).toMatchObject({ side, parentId: 'b', width: TREE_SIDE_WIDTH })
+      expect(at(id).x < at('b').x).toBe(side === 'left')
+      expect(at(id).y).toBeLessThan(at('c').y)
+    }
+    expect(at('b').side).toBeUndefined()
+    expectClear(nodes.values())
+  })
+
+  it('stands each expansion on the side it has on the board, one a row', () => {
+    const nodes = treeOf([
+      message('a'),
+      message('b', { parentId: 'a' }),
+      expansion('l', 'a', { side: 'left' }),
+      expansion('r1', 'a', { side: 'right' }),
+      expansion('r2', 'a', { side: 'right' })
+    ])
+    const a = nodes.get('a')!
+    expect(nodes.get('l')).toMatchObject({ x: -nodes.get('r1')!.x + 2 * a.x, y: a.y })
+    expect(nodes.get('r1')!.y).toBe(a.y)
+    expect(nodes.get('r2')).toMatchObject({ x: nodes.get('r1')!.x, y: a.y + TREE_ROW })
+    expect(nodes.get('b')!.x).toBe(a.x)
+  })
+
+  it('makes room for many expansions before the next level', () => {
+    const many = Array.from({ length: 6 }, (_, i) => expansion(`x${i}`, 'a', { side: 'right' }))
+    const nodes = treeOf([message('a'), ...many, message('b', { parentId: 'a' })])
+    expect(nodes.get('b')!.y).toBe(6 * TREE_ROW + TREE_ROW)
+  })
+
+  it('draws what continues an expansion as a tree of its own, clear of the thread', () => {
+    const all: CanvasCard[] = [
+      message('a'),
+      expansion('deep1', 'a', { side: 'right' }),
+      message('d1', { parentId: 'deep1' }),
+      message('d2', { parentId: 'd1' }),
+      expansion('deep2', 'a', { side: 'right' }),
+      message('e1', { parentId: 'deep2' }),
+      expansion('leaf', 'a', { side: 'right' }),
+      expansion('inner', 'deep1', { side: 'left' }),
+      message('b', { parentId: 'a' }),
+      message('b2', { parentId: 'a' }),
+      expansion('bx', 'b2', { side: 'right' })
+    ]
+    const nodes = treeOf(all)
+    const at = (id: string): CanvasTreeNode => nodes.get(id)!
+    expect(nodes.size).toBe(all.length)
+    // A card that continues an expansion is an ordinary node under it.
+    expect(at('d1')).toMatchObject({ x: at('deep1').x, width: TREE_NODE_WIDTH })
+    expect(at('d1').side).toBeUndefined()
+    // The one nothing hangs from is nearest; the line to the farther tree passes above the other.
+    expect(at('leaf').y).toBe(at('a').y)
+    expect(at('deep1').y).toBeLessThan(at('deep2').y)
+    expect(at('deep1').x).toBeGreaterThan(at('deep2').x)
+    // The line from the card runs into the expansion's inner side, so nothing stands on it.
+    expect(at('inner').y).toBeGreaterThan(at('deep1').y)
+    expectClear(nodes.values())
+  })
+
+  it('steps with the arrows to the nearest node that way', () => {
+    const all = canvasTree([
+      message('a'),
+      expansion('r', 'a', { side: 'right' }),
+      message('b', { parentId: 'a' })
+    ])
+    const step = (id: string, to: TreeDirection): string | undefined =>
+      treeStep(
+        all,
+        all.find((node) => node.id === id)!,
+        to
+      )?.id
+    expect(step('a', 'down')).toBe('b')
+    expect(step('a', 'right')).toBe('r')
+    expect(step('r', 'left')).toBe('a')
+    expect(step('b', 'up')).toBe('a')
+    expect(step('a', 'up')).toBeUndefined()
+    expect(step('r', 'down')).toBe('b')
+  })
+
+  it('goes up and down along the tree, not to whatever stands nearer', () => {
+    const all = canvasTree([
+      message('a'),
+      expansion('x', 'a', { side: 'right' }),
+      message('x1', { parentId: 'x' }),
+      message('x2', { parentId: 'x' }),
+      message('b', { parentId: 'a' }),
+      message('c', { parentId: 'b' })
+    ])
+    const step = (id: string, to: TreeDirection): string | undefined =>
+      treeStep(
+        all,
+        all.find((node) => node.id === id)!,
+        to
+      )?.id
+    expect(step('x1', 'up')).toBe('x')
+    expect(step('x', 'down')).toBe('x1')
+    expect(step('c', 'up')).toBe('b')
+  })
+
+  it('stands sessions side by side', () => {
+    const nodes = treeOf([message('a'), expansion('ax', 'a', { side: 'right' }), message('z')])
+    expect(nodes.get('z')!.x - TREE_NODE_WIDTH / 2).toBeGreaterThan(
+      nodes.get('ax')!.x + TREE_SIDE_WIDTH / 2
+    )
   })
 })
 

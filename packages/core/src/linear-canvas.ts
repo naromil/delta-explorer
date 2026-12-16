@@ -497,61 +497,179 @@ export function besideMoveAt(
 
 /* ---- The tree view ---- */
 
-/** Between neighbouring nodes of the tree view, centre to centre. */
-export const TREE_SLOT = 200
-/** Between one level of the tree and the next. */
-export const TREE_LEVEL = 96
+/** A node of the tree view: a card that continues the one above it, or starts a session. */
+export const TREE_NODE_WIDTH = 192
+/** An expansion's node: smaller, since it stands beside the card it expands. */
+export const TREE_SIDE_WIDTH = 152
+/** The tree stands on rows: an expansion takes one, a level of the tree at least three. */
+export const TREE_ROW = 36
+const TREE_LEVEL_ROWS = 3
+/** Between nodes standing next to each other. */
+const TREE_GAP = 32
 
 export interface CanvasTreeNode {
   id: string
+  /** Its middle. */
   x: number
   y: number
-  depth: number
-  /** The node it continues; none for the start of a session. */
+  width: number
+  /** The node it continues or expands; none for the start of a session. */
   parentId?: string
-  /** Its expansions and visuals, drawn as small points beside it. */
-  satellites: string[]
+  /** Set on an expansion or a visual: the side of the card above that it stands on. */
+  side?: CanvasExpansionSide
+}
+
+/** A part of the tree around its own root at 0, 0, with how far it reaches on each row. */
+interface TreePart {
+  nodes: CanvasTreeNode[]
+  reach: Map<number, { left: number; right: number }>
+}
+
+function reachOver(part: TreePart, row: number, left: number, right: number): void {
+  const at = part.reach.get(row)
+  part.reach.set(row, {
+    left: Math.min(at?.left ?? left, left),
+    right: Math.max(at?.right ?? right, right)
+  })
+}
+
+function addPart(into: TreePart, part: TreePart, x: number, row: number): void {
+  for (const node of part.nodes) {
+    into.nodes.push({ ...node, x: node.x + x, y: node.y + row * TREE_ROW })
+  }
+  for (const [at, { left, right }] of part.reach) reachOver(into, at + row, left + x, right + x)
+}
+
+/** How far out on `side` a part must stand, its root on `row`, to be clear of what is there. */
+function clearOf(placed: TreePart, part: TreePart, row: number, side: CanvasExpansionSide): number {
+  let x = side === 'right' ? -Infinity : Infinity
+  for (const [at, { left, right }] of part.reach) {
+    const there = placed.reach.get(at + row)
+    if (!there) continue
+    x =
+      side === 'right'
+        ? Math.max(x, there.right + TREE_GAP - left)
+        : Math.min(x, there.left - TREE_GAP - right)
+  }
+  return Number.isFinite(x) ? x : 0
 }
 
 /**
- * The tree view ("which displays all node titles on a tree-like structure"): every session's
- * cards as a tree of what continues what, sessions side by side; branches are children, and
- * expansions are points beside the card they expand ("we place branches like normal children
- * nodes and expansions as smaller surrounding points at the same level"). An expansion's own
- * continuations are not drawn; they are reached through it.
+ * The tree view (*Convenient Interaction of Canvas*, "tree view"): every session's cards as a
+ * tree of what continues what, sessions side by side. Branches are children on the next level.
+ * An expansion stands at its card's level, to the left or right as on the board, and what
+ * continues the expansion is a tree of its own under it ("only the direct expansions themselves
+ * display in such way"). Expansions nothing hangs from stand nearest their card, one a row;
+ * those with a tree stand below them and as far out as that tree needs, so no line between two
+ * cards runs through a third.
  */
 export function canvasTree(cards: readonly CanvasCard[]): CanvasTreeNode[] {
   const children = canvasChildren(cards)
   const byId = new Map(cards.map((card) => [card.id, card]))
-  const roots = cards.filter((card) => {
+
+  const partOf = (card: CanvasCard, on?: CanvasExpansionSide): TreePart => {
+    const width = on ? TREE_SIDE_WIDTH : TREE_NODE_WIDTH
+    const part: TreePart = {
+      nodes: [{ id: card.id, x: 0, y: 0, width, ...(on ? { side: on } : {}) }],
+      reach: new Map([[0, { left: -width / 2, right: width / 2 }]])
+    }
+    const childPart = (id: string, side?: CanvasExpansionSide): TreePart => {
+      const child = partOf(byId.get(id) as CanvasCard, side)
+      child.nodes[0].parentId = card.id
+      return child
+    }
+
+    const sides = { left: [] as TreePart[], right: [] as TreePart[] }
+    for (const id of children.sides.get(card.id) ?? []) {
+      const side = expansionSide(byId.get(id) as CanvasCard, card)
+      sides[side].push(childPart(id, side))
+    }
+    // The row under the last expansion on either side: where what follows the card may begin.
+    let below = 0
+    const trees: { tree: TreePart; row: number; side: CanvasExpansionSide }[] = []
+    for (const side of ['left', 'right'] as const) {
+      // The line from its own card reaches an expansion on its inner side, so that row is taken.
+      let row = on && side !== on ? 1 : 0
+      const out = (width + TREE_SIDE_WIDTH) / 2 + TREE_GAP
+      for (const leaf of sides[side].filter((item) => item.nodes.length === 1)) {
+        addPart(part, leaf, side === 'right' ? out : -out, row++)
+      }
+      for (const tree of sides[side].filter((item) => item.nodes.length > 1)) {
+        trees.push({ tree, row: row++, side })
+      }
+      below = Math.max(below, row)
+    }
+
+    const next = (children.successors.get(card.id) ?? []).map((id) => childPart(id))
+    if (next.length > 0) {
+      const row: TreePart = { nodes: [], reach: new Map() }
+      const xs = next.map((child) => {
+        const x = row.nodes.length === 0 ? 0 : clearOf(row, child, 0, 'right')
+        addPart(row, child, x, 0)
+        return x
+      })
+      // Lines to a fork spread over the last row above it, so that one is kept free.
+      const start = Math.max(TREE_LEVEL_ROWS, below + (next.length > 1 ? 2 : 1))
+      const middle = (xs[0] + xs[xs.length - 1]) / 2
+      for (let at = 0; at < start; at++) reachOver(part, at, 0, 0)
+      reachOver(part, start - 1, xs[0] - middle, xs[xs.length - 1] - middle)
+      addPart(part, row, -middle, start)
+    }
+
+    // The last one stands nearest, so the line to one above it passes over its tree.
+    for (const { tree, row, side } of trees.reverse()) {
+      const out = (width + TREE_SIDE_WIDTH) / 2 + TREE_GAP
+      const x = clearOf(part, tree, row, side)
+      addPart(part, tree, side === 'right' ? Math.max(x, out) : Math.min(x, -out), row)
+      // The line to it runs along its row.
+      reachOver(part, row, 0, 0)
+    }
+    return part
+  }
+
+  const all: CanvasTreeNode[] = []
+  let edge = 0
+  for (const card of cards) {
     const up = upstreamOf(card)
-    return up === undefined || !byId.has(up)
-  })
-  const nodes: CanvasTreeNode[] = []
-  let slot = 0
-  const visit = (id: string, depth: number, parentId: string | undefined): number => {
-    const next = children.successors.get(id) ?? []
-    const node: CanvasTreeNode = {
-      id,
-      x: 0,
-      y: depth * TREE_LEVEL,
-      depth,
-      ...(parentId !== undefined ? { parentId } : {}),
-      satellites: [...(children.sides.get(id) ?? [])]
-    }
-    nodes.push(node)
-    if (next.length === 0 || depth > 200) {
-      node.x = slot * TREE_SLOT
-      slot += 1
-      return node.x
-    }
-    const xs = next.map((child) => visit(child, depth + 1, id))
-    node.x = (xs[0] + xs[xs.length - 1]) / 2
-    return node.x
+    if (up !== undefined && byId.has(up)) continue
+    const part = partOf(card)
+    const reaches = [...part.reach.values()]
+    const x = edge - Math.min(...reaches.map(({ left }) => left))
+    all.push(...part.nodes.map((node) => ({ ...node, x: node.x + x })))
+    edge = x + Math.max(...reaches.map(({ right }) => right)) + TREE_GAP * 2
   }
-  for (const root of roots) {
-    visit(root.id, 0, undefined)
-    slot += 0.5
+  return all
+}
+
+export type TreeDirection = 'up' | 'down' | 'left' | 'right'
+
+/**
+ * The node an arrow key goes to: ↑ the card a node continues, ↓ one that continues it, and else
+ * the nearest that way, one straight ahead before one aside.
+ */
+export function treeStep(
+  nodes: readonly CanvasTreeNode[],
+  from: CanvasTreeNode,
+  direction: TreeDirection
+): CanvasTreeNode | undefined {
+  if (direction === 'up' && !from.side && from.parentId !== undefined) {
+    return nodes.find((node) => node.id === from.parentId)
   }
-  return nodes
+  const next =
+    direction === 'down' ? nodes.filter((node) => node.parentId === from.id && !node.side) : []
+  const upright = direction === 'up' || direction === 'down'
+  const sign = direction === 'down' || direction === 'right' ? 1 : -1
+  let best: CanvasTreeNode | undefined
+  let least = Infinity
+  for (const node of next.length > 0 ? next : nodes) {
+    const along = sign * (upright ? node.y - from.y : node.x - from.x)
+    if (along <= 0) continue
+    const aside = Math.abs(upright ? node.x - from.x : node.y - from.y)
+    const cost = along + aside * 2
+    if (cost < least) {
+      best = node
+      least = cost
+    }
+  }
+  return best
 }
