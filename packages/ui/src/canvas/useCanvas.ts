@@ -62,7 +62,11 @@ import {
 } from '@delta/core/rich-text'
 import type { MaterialRef } from '@delta/core/materials'
 import type { PendingTransform, TransformReply } from '@delta/core/transform'
-import { transformInTurns, transformRequest } from '@delta/core/transform'
+import {
+  TRANSFORM_NOTHING_CHANGED,
+  transformInTurns,
+  transformRequest
+} from '@delta/core/transform'
 import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
 import { guidanceAnchor, guidanceTarget, titleOf } from '../lib/guidance'
@@ -969,6 +973,10 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (!reply.ok) {
         refitScope(scope)
         return { ok: false, reason: `Could not transform it: ${reply.error}` }
+      }
+      if (reply.text === passage) {
+        refitScope(scope)
+        return { ok: false, reason: TRANSFORM_NOTHING_CHANGED }
       }
       if (guidanceTarget(docRef.current.turns, scope)?.source !== source) {
         return { ok: false, reason: 'The answer changed while it was being transformed.' }

@@ -33,7 +33,7 @@ export type HighlightRequest = (
   parentExpansionId?: number
 ) => void
 
-/** How a Transform went; a failure says why, for the notice. */
+/** How a Transform went; when nothing was changed, why, for the notice. */
 export type TransformOutcome = { ok: true } | { ok: false; reason: string }
 
 /**

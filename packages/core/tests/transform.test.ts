@@ -9,6 +9,7 @@ import {
   partialTransformText,
   previewTransforms,
   redoTransformInTurns,
+  removalRange,
   transformInTurns,
   transformLosses,
   transformNotesIn,
@@ -86,7 +87,7 @@ describe('transformInTurns', () => {
 
   it('removes a passage with an empty replacement', () => {
     const applied = transformInTurns([answer()], middle, 'Four five six.', '', 'remove it')
-    expect(applied!.turns[0].content).toBe('One two three.\n\n\n\nSeven eight nine.')
+    expect(applied!.turns[0].content).toBe('One two three.\n\n\nSeven eight nine.')
   })
 
   it('works inside an expansion answer', () => {
@@ -157,7 +158,50 @@ describe('undoTransformInTurns and redoTransformInTurns', () => {
   })
 })
 
+describe('removalRange (T110)', () => {
+  const without = (source: string, passage: string): string => {
+    const start = source.indexOf(passage)
+    const range = removalRange(source, { start, end: start + passage.length })
+    return source.slice(0, range.start) + source.slice(range.end)
+  }
+
+  it('leaves no marker, emphasis or gap where the passage was all they held', () => {
+    expect(without('- a\n- b\n- c', 'b')).toBe('- a\n- c')
+    expect(without('- a\n- b\n- c', '- b')).toBe('- a\n- c')
+    expect(without('- **Term**\n- c', 'Term')).toBe('- c')
+    expect(without('1. a\n2. [ ] b', 'b')).toBe('1. a\n')
+    expect(without('One.\n\n## Title\n\nTwo.', 'Title')).toBe('One.\n\n\nTwo.')
+    expect(without('|h|\n|-|\n|a|\n|b|', '|a|')).toBe('|h|\n|-|\n|b|')
+    expect(without('A **bold** word', 'bold')).toBe('A  word')
+  })
+
+  it('takes only the passage when something else stands on its line or hangs from it', () => {
+    expect(without('- a and b\n- c', 'and b')).toBe('- a \n- c')
+    expect(without('- a\n  - b', 'a')).toBe('- \n  - b')
+    expect(without('|a|b|', 'a')).toBe('||b|')
+  })
+
+  it('is taken back and done again exactly', () => {
+    const content = '- a\n- b\n\n- c'
+    const turns = [answer({ content, expansions: [node({ start: 11, end: 12 })] })]
+    const applied = transformInTurns(turns, { turnId: 2, start: 6, end: 7 }, 'b', '', 'remove')!
+    expect(applied.turns[0].content).toBe('- a\n\n- c')
+    expect(applied.turns[0].expansions[0].start).toBe(7)
+    const undone = undoTransformInTurns(applied.turns, applied.record)!
+    expect(undone[0].content).toBe(content)
+    expect(undone[0].expansions).toEqual(turns[0].expansions)
+    const redone = redoTransformInTurns(undone, applied.record)!
+    expect(redone.turns[0].content).toBe('- a\n\n- c')
+  })
+})
+
 describe('parseTransformReply', () => {
+  it('gives the passage back when the model leaves it as it is (T110)', () => {
+    expect(parseTransformReply('[[unchanged]]\n', ' Text.\n')).toBe(' Text.\n')
+    expect(partialTransformText('[[unch', 'Text.')).toBeNull()
+    expect(partialTransformText('[[unchanged]]', 'Text.')).toBeNull()
+  })
+
   it('keeps the passage whitespace, unwraps a fence and reads a removal', () => {
     expect(parseTransformReply('  Shorter.  ', ' Long text.\n')).toBe(' Shorter.\n')
     expect(parseTransformReply('```markdown\n- a\n- b\n```', '- one\n- two')).toBe('- a\n- b')

@@ -6,7 +6,7 @@
  */
 
 import type { ProviderMessage } from './messages'
-import { TRANSFORM_REMOVED } from './prompts'
+import { TRANSFORM_REMOVED, TRANSFORM_UNCHANGED } from './prompts'
 import { flattenMarkdown, soundHighlights } from './rich-text'
 import type {
   ExpansionNode,
@@ -28,7 +28,7 @@ export interface TransformRequest {
   after?: string
 }
 
-/** The passage's replacement, '' when the instruction removed it. */
+/** The passage's replacement: '' when it is removed, the passage itself when nothing changes. */
 export type TransformReply = { ok: true; text: string } | { ok: false; error: string }
 
 /** A passage in a turn's content, or in the answer of `parentExpansionId` inside it. */
@@ -277,23 +277,66 @@ export function soundTurnTransforms<T extends RichTextTurn>(turns: T[]): T[] {
 
 /* ---- Applying and taking back ---- */
 
+/** Emphasis or code marks that would be left around nothing, longest first. */
+const WRAPPERS = ['***', '___', '**', '__', '~~', '``', '*', '_', '`']
+/** What a line holds before its text: quote, list and heading markers, and a task's box. */
+const LINE_MARKERS =
+  /^[ \t]*(?:>[ \t]?)*[ \t]*(?:(?:[-*+]|\d+[.)]|#{1,6})[ \t]+(?:\[[ xX]\][ \t]+)?)?$/
+
+const indentOf = (line: string): number => /^[ \t]*/.exec(line)?.[0].length ?? 0
+
 /**
- * Replaces the passage at `target` with `replacement` ('' removes it). Expansions and marks that
+ * What a removal takes, so that nothing is left of the passage (T110): the marks around it when
+ * it was all they held, and its whole line when only a list, quote or heading marker would stay.
+ * Without that a removed item leaves its bullet, and a removed table row a gap that ends the
+ * table. A marker with deeper lines under it stays, since they hang from it.
+ */
+export function removalRange(source: string, range: ExpansionRange): ExpansionRange {
+  let { start, end } = range
+  const around = (): string | undefined =>
+    WRAPPERS.find((mark) => source.endsWith(mark, start) && source.startsWith(mark, end))
+  for (let mark = around(); mark !== undefined; mark = around()) {
+    start -= mark.length
+    end += mark.length
+  }
+  // It ends with its line already: a removal done again.
+  if (source[end - 1] === '\n') return { start, end }
+  const lineStart = source.lastIndexOf('\n', start - 1) + 1
+  const newline = source.indexOf('\n', end)
+  const lineEnd = newline < 0 ? source.length : newline
+  const before = source.slice(lineStart, start)
+  if (!LINE_MARKERS.test(before) || source.slice(end, lineEnd).trim() !== '') return { start, end }
+  if (before.trim() !== '') {
+    const below = source
+      .slice(lineEnd)
+      .split('\n')
+      .find((line) => line.trim() !== '')
+    if (below !== undefined && indentOf(below) > indentOf(before)) return { start, end }
+  }
+  return { start: lineStart, end: newline < 0 ? lineEnd : newline + 1 }
+}
+
+/**
+ * Replaces the passage at `target` with `replacement` ('' removes it, with what `removalRange`
+ * adds). Expansions and marks that
  * overlap the passage go with it (their nested answers too), highlights are cut at its edges,
  * and everything after it shifts. `passage` is the text the request was made with: `null` when
  * the answer no longer holds it there, or the turn or expansion is gone.
  */
 export function transformInTurns<T extends RichTextTurn>(
   turns: T[],
-  target: TransformTarget,
+  asked: TransformTarget,
   passage: string,
   replacement: string,
   instruction: string
 ): TransformApplied<T> | null {
-  const scope = scopeIn(turns, target)
-  if (!scope || target.start >= target.end) return null
-  if (scope.source.slice(target.start, target.end) !== passage) return null
-  const delta = replacement.length - passage.length
+  const scope = scopeIn(turns, asked)
+  if (!scope || asked.start >= asked.end) return null
+  if (scope.source.slice(asked.start, asked.end) !== passage) return null
+  const target: TransformTarget =
+    replacement === '' ? { ...asked, ...removalRange(scope.source, asked) } : asked
+  const original = scope.source.slice(target.start, target.end)
+  const delta = replacement.length - original.length
   const removedNodes = scope.nodes.filter((node) => overlaps(node, target))
   const removedMarks = (scope.marks ?? []).filter((mark) => overlaps(mark, target))
   const { outside, inside } = cutHighlights(scope.highlights ?? [], target)
@@ -327,7 +370,7 @@ export function transformInTurns<T extends RichTextTurn>(
       ...(parentExpansionId !== undefined ? { parentExpansionId } : {}),
       start,
       end,
-      original: passage,
+      original,
       replacement,
       removedNodes,
       removedMarks,
@@ -409,19 +452,24 @@ export function redoTransformInTurns<T extends RichTextTurn>(
 
 /* ---- The model's reply ---- */
 
+/** Shown when the model left the passage as it was: no edit, no undo step and no note is made. */
+export const TRANSFORM_NOTHING_CHANGED = 'Nothing to change here: the passage stays as it is.'
+
 const WRAPPING_FENCE = /^```[\w-]*\n([\s\S]*?)\n```$/
 
 /**
  * The replacement for `passage` from the model's reply: a fence around the whole reply is taken
  * off (unless the passage was one), and the passage's own leading and trailing whitespace is
  * kept, so the text around it joins as before. `null` for an empty reply, which is a failure,
- * never a removal: removal is `TRANSFORM_REMOVED`, giving ''.
+ * never a removal: removal is `TRANSFORM_REMOVED`, giving ''. `TRANSFORM_UNCHANGED` gives the
+ * passage back.
  */
 export function parseTransformReply(reply: string, passage: string): string | null {
   let text = reply.trim()
   const fenced = WRAPPING_FENCE.exec(text)
   if (fenced && !passage.trim().startsWith('```')) text = fenced[1].trim()
   if (text === TRANSFORM_REMOVED) return ''
+  if (text === TRANSFORM_UNCHANGED) return passage
   if (text === '') return null
   const lead = /^\s*/.exec(passage)?.[0] ?? ''
   const trail = /\s*$/.exec(passage)?.[0] ?? ''
@@ -441,12 +489,13 @@ export interface PendingTransform {
 
 /**
  * The rewrite to show for a reply still being written, or `null` while there is nothing fit to
- * show: no words yet, the start of `TRANSFORM_REMOVED`, or a fence around the whole reply, which
+ * show: no words yet, the start of a reply that is no rewrite, or a fence around the whole reply, which
  * only its end tells from a code block.
  */
 export function partialTransformText(reply: string, passage: string): string | null {
   const text = reply.trim()
-  if (text === '' || TRANSFORM_REMOVED.startsWith(text)) return null
+  if (text === '') return null
+  if ([TRANSFORM_REMOVED, TRANSFORM_UNCHANGED].some((reply) => reply.startsWith(text))) return null
   if (text.startsWith('`') && !passage.trim().startsWith('`')) {
     if (text.startsWith('```') || '```'.startsWith(text)) return null
   }

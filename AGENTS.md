@@ -837,7 +837,10 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   hangs from one, T95). The request is `chat-transform`: the conversation as a follow-up would send it,
   ending with the answer, plus the passage, ~200 characters either side and the instruction
   (`buildTransformInstruction`, with the auto-loaded notes); the model replies with the new
-  markdown only, or `TRANSFORM_REMOVED` to delete it. The passage is tinted
+  markdown only, or with `TRANSFORM_REMOVED` to delete it, when asked to or when nothing in it is
+  worth keeping, or with `TRANSFORM_UNCHANGED` when it already is what was asked (T110). A removal takes what
+  would be left around nothing (`removalRange`: a bullet, a heading's marks, a table row's line);
+  an unchanged passage makes no undo step and no note, only a notice. The passage is tinted
   through the CSS Custom Highlight API (`::highlight(delta-transform)`), and the rewrite shows in its
   place as it is written (T98): main sends the whole text so far on `chat-transform-text`, and
   `previewTransforms` puts it in the turns a card or turn **shows**, never in the document, with the
