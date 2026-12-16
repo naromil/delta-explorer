@@ -125,6 +125,8 @@ const FRAME_SELECTOR = '[data-expansion-id]'
 const ATOM_SELECTOR = '[data-atom-start]'
 const PILL_SELECTOR = '.queried[data-expansion-id]'
 const OVERLAY_SELECTOR = '.expand-selection-bar, #expandPrompt, #ctxMenu'
+/** What one selection may reach across: a message of the chat, or a card. */
+const SELECTION_HOME = '[data-canvas-card], [data-turn-id]'
 const NOTICE_TIMEOUT_MS = 4000
 const ANSWER_PREVIEW_LENGTH = 70
 
@@ -336,6 +338,49 @@ function textRange(range: Range): Range {
   trimmed.setStart(first, first === range.startContainer ? range.startOffset : 0)
   trimmed.setEnd(last, last === range.endContainer ? range.endOffset : last.length)
   return trimmed
+}
+
+/** The message or card the whole selection stands in, if it stands in one. */
+function selectionHome(range: Range): Element | null {
+  const container = range.commonAncestorContainer
+  const element = container instanceof Element ? container : container.parentElement
+  return element?.closest(SELECTION_HOME) ?? null
+}
+
+/**
+ * ←/→ with text selected move the selection's end by a letter (Ctrl: a word), with or without
+ * Shift, and Shift+↑/↓ move it by a line. The selection never leaves its card and never closes up,
+ * so a key held too long does not turn into switching branches. Returns whether the key was taken.
+ */
+function moveSelectionEnd(e: KeyboardEvent): boolean {
+  if (e.altKey || e.metaKey || isEditableTarget(e.target)) return false
+  const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+  const across = e.key === 'ArrowLeft' || e.key === 'ArrowRight'
+  if (!across && e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return false
+  if (!across && (!e.shiftKey || e.ctrlKey)) return false
+  const selection = window.getSelection()
+  if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
+  const range = textRange(selection.getRangeAt(0))
+  const home = selectionHome(range)
+  if (!home || !selection.anchorNode || !selection.focusNode) return false
+
+  const order = document.createRange()
+  order.setStart(selection.anchorNode, selection.anchorOffset)
+  order.collapse(true)
+  const backwards = order.comparePoint(selection.focusNode, selection.focusOffset) < 0
+  const start = [range.startContainer, range.startOffset] as const
+  const end = [range.endContainer, range.endOffset] as const
+  const [anchor, focus] = backwards ? [end, start] : [start, end]
+  selection.setBaseAndExtent(...anchor, ...focus)
+  selection.modify(
+    'extend',
+    across ? (back ? 'left' : 'right') : back ? 'backward' : 'forward',
+    across ? (e.ctrlKey ? 'word' : 'character') : 'line'
+  )
+  if (selection.isCollapsed || !home.contains(selection.focusNode)) {
+    selection.setBaseAndExtent(...anchor, ...focus)
+  }
+  return true
 }
 
 function selectionBarPosition(range: Range): { x: number; y: number; bottom: number } | null {
@@ -1007,6 +1052,14 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       return true
     }
 
+    /** Before the board's own keys: with text selected, the arrows are the selection's. */
+    const handleSelectionKey = (e: KeyboardEvent): void => {
+      if (e.defaultPrevented || e.isComposing || !moveSelectionEnd(e)) return
+      e.preventDefault()
+      e.stopPropagation()
+      refreshSelectionBar()
+    }
+
     const handleKeyDown = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey) return
       const key = e.key.toLowerCase()
@@ -1020,11 +1073,13 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     document.addEventListener('mouseup', handleMouseUp)
     document.addEventListener('keyup', handleKeyUp)
     document.addEventListener('selectionchange', handleSelectionChange)
+    window.addEventListener('keydown', handleSelectionKey, true)
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('mouseup', handleMouseUp)
       document.removeEventListener('keyup', handleKeyUp)
       document.removeEventListener('selectionchange', handleSelectionChange)
+      window.removeEventListener('keydown', handleSelectionKey, true)
       window.removeEventListener('keydown', handleKeyDown)
       stopShortcuts?.()
     }
