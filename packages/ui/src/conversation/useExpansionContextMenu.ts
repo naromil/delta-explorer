@@ -473,12 +473,14 @@ function passageNow(turns: Turn[], target: TransformTarget): string | null {
 
 const plural = (count: number, word: string): string => `${count} ${word}${count === 1 ? '' : 's'}`
 
-/** What a Transform takes with it, as words for the confirmation; '' when nothing. */
+/**
+ * What a Transform takes with it that the user made, as words for the confirmation; '' when
+ * nothing. Guidance marks go without a word: they are the model's, and no card hangs from one.
+ */
 function lossesText(turns: Turn[], target: TransformTarget): string {
-  const { expansions, marks, highlights } = transformLosses(turns, target)
+  const { expansions, highlights } = transformLosses(turns, target)
   const parts = [
     ...(expansions > 0 ? [plural(expansions, 'expansion')] : []),
-    ...(marks > 0 ? [plural(marks, 'guidance mark')] : []),
     ...(highlights > 0 ? [plural(highlights, 'highlight')] : [])
   ]
   if (parts.length === 0) return ''

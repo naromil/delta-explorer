@@ -830,8 +830,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   take it and widens one across blocks to the whole blocks it touches (paragraphs, list items,
   table rows), so the new markdown never starts inside a marker, fence or emphasis. Expansions
   and marks overlapping the passage go with it (their cards too on the canvas), highlights are
-  cut at its edges, and what follows shifts (`transformInTurns`); the hook asks first when any
-  would go. The request is `chat-transform`: the conversation as a follow-up would send it,
+  cut at its edges, and what follows shifts (`transformInTurns`); the hook asks first when an
+  expansion or a highlight would go, never for marks alone (they are the model's, and no card
+  hangs from one, T95). The request is `chat-transform`: the conversation as a follow-up would send it,
   ending with the answer, plus the passage, ~200 characters either side and the instruction
   (`buildTransformInstruction`, with the auto-loaded notes); the model replies with the new
   markdown only, or `TRANSFORM_REMOVED` to delete it. It is not streamed: the passage is tinted
@@ -840,6 +841,14 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   stack holds a `TransformRecord`; the canvas records a patch), and each answer keeps
   `transforms` (`TransformNote`: an excerpt and the instruction), which `buildSingleMaterial`
   lists for the curator as evidence of how the user likes things explained.
+- **A selection in an answer owns the arrow keys, and what is about it stays on it (T95).** With
+  text selected, ←/→ move the selection's end (Ctrl: by a word) and Shift+↑/↓ move it by a line;
+  `moveSelectionEnd` runs in the capture phase, before the canvas's ←/→, and never closes the
+  selection or leaves its card. The selection bar and the Expand/Transform field follow their
+  passage frame by frame, since the canvas moves its plane with a transform and sends no scroll
+  event. A field takes the text's focus, so its passage is painted (`::highlight(delta-passage)`)
+  until it closes. Three clicks end a range at the start of whatever comes next, so every
+  selection is read through `textRange`.
 - **Sends are context-budgeted.** `applyContextBudget(messages, role)` drops the oldest non-system messages until the estimate
   fits 85% of the model's context window minus its output reserve. It is fail-open: an unassigned
   role, unknown model, missing `contextWindow`, or any error returns the messages untouched.
