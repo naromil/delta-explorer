@@ -864,19 +864,23 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     }
     const pending = pendingFromLive(live)
     barRangeRef.current = live.range
+    /** Under the passage where it stands now, which may be elsewhere since the bar appeared. */
+    const below = (): FramePopupAt => {
+      const now = selectionBarPosition(live.range) ?? position
+      return { x: now.x, y: now.bottom + 6 }
+    }
     const { turnId, text } = live
     const frameId = live.anchors?.frameId ?? null
     setSelectionBar({
       ...position,
       ...(live.resolved.ok
         ? {
-            onExpand: () => openPrompt(pending, { x: position.x, y: position.bottom + 6 })
+            onExpand: () => openPrompt(pending, below())
           }
         : {}),
       ...(transform
         ? {
-            onTransform: () =>
-              openTransform(transform, live.range, { x: position.x, y: position.bottom + 6 })
+            onTransform: () => openTransform(transform, live.range, below())
           }
         : {}),
       ...(highlight && onHighlight
@@ -895,8 +899,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
                 turnId,
                 ...(frameId !== null ? { parentExpansionId: frameId } : {}),
                 text,
-                x: position.x,
-                y: position.bottom
+                ...below()
               })
               closeSelection()
             }
@@ -929,12 +932,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
     const handleSelectionChange = (): void => {
       if (window.getSelection()?.isCollapsed ?? true) setSelectionBar(null)
-    }
-
-    const handleScroll = (): void => {
-      const range = barRangeRef.current
-      const position = range ? selectionBarPosition(range) : null
-      setSelectionBar((prev) => (prev && position ? { ...prev, ...position } : null))
     }
 
     /** Ctrl/Cmd+E opens the expand field on the selection (T84). Returns whether it acted. */
@@ -981,13 +978,11 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     document.addEventListener('mouseup', handleMouseUp)
     document.addEventListener('keyup', handleKeyUp)
     document.addEventListener('selectionchange', handleSelectionChange)
-    document.addEventListener('scroll', handleScroll, true)
     window.addEventListener('keydown', handleKeyDown)
     return () => {
       document.removeEventListener('mouseup', handleMouseUp)
       document.removeEventListener('keyup', handleKeyUp)
       document.removeEventListener('selectionchange', handleSelectionChange)
-      document.removeEventListener('scroll', handleScroll, true)
       window.removeEventListener('keydown', handleKeyDown)
       stopShortcuts?.()
     }
@@ -1000,6 +995,26 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     onTransform,
     showNotice
   ])
+
+  // The bar stays on its passage however that moves: the chat scrolls, but the canvas moves its
+  // plane, which sends no scroll event, and text above may still be growing.
+  const barShown = selectionBar !== null
+  useEffect(() => {
+    if (!barShown) return
+    let frame = 0
+    const follow = (): void => {
+      const range = barRangeRef.current
+      const now = range ? selectionBarPosition(range) : null
+      setSelectionBar((prev) => {
+        if (!prev || !now) return null
+        const still = prev.x === now.x && prev.y === now.y && prev.bottom === now.bottom
+        return still ? prev : { ...prev, ...now }
+      })
+      frame = requestAnimationFrame(follow)
+    }
+    frame = requestAnimationFrame(follow)
+    return () => cancelAnimationFrame(frame)
+  }, [barShown])
 
   /* ---- Frame actions ---- */
 
