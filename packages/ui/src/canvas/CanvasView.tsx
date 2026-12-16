@@ -1613,13 +1613,23 @@ function CanvasBoard({
   const draftRect = layout.draft
 
   // The composer comes on screen with no more movement than that takes; one that starts a thread
-  // of its own, as on an empty canvas, stands in the middle.
-  const draftAlone = draft !== null && draft.parentId === undefined
-  useEffect(() => {
-    if (!draftRect || !followRef.current || surfaceBox.width === 0) return
-    if (draftAlone) glideTo({ x: columnCentre(), y: jumpView(draftRect, surfaceBox.height) })
-    else revealOnScreen(draftRect)
-  }, [columnCentre, draftAlone, draftRect, glideTo, revealOnScreen, surfaceBox])
+  // of its own, as on an empty canvas, stands in the middle. Nothing else is on the plane then, so
+  // it is there from its first frame (T109) and only eases once it is open and the view changes.
+  const aloneKey = draft !== null && draft.parentId === undefined ? draft.key : null
+  const placedAloneRef = useRef<number | null>(null)
+  useLayoutEffect(() => {
+    if (surfaceBox.width === 0) return
+    const opened = aloneKey !== placedAloneRef.current
+    placedAloneRef.current = aloneKey
+    if (!draftRect || !followRef.current) return
+    if (aloneKey === null) {
+      revealOnScreen(draftRect)
+      return
+    }
+    const at = { x: columnCentre(), y: jumpView(draftRect, surfaceBox.height) }
+    if (opened) placeAt(at)
+    else glideTo(at)
+  }, [aloneKey, columnCentre, draftRect, glideTo, placeAt, revealOnScreen, surfaceBox])
 
   const submitDraft = (question: string, answerLength?: AnswerLength): void => {
     if (!draft || !draftRect) return
