@@ -32,6 +32,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
     items: [
       { keys: ['Enter'], what: 'Continue the card you read (a new branch if it has one)' },
       { keys: ['Ctrl', 'E'], what: 'Expand the selected words beside the card' },
+      { keys: ['←', '→'], what: 'With text selected: move its end; with Ctrl, by a word' },
       {
         keys: ['Alt', '← →'],
         what: 'While expanding: which side it stands on; with Shift, its width'
