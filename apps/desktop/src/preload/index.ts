@@ -106,7 +106,8 @@ const api = {
       role: string
       content: string
       images?: Array<{ mediaType: string; data: string }>
-    }>
+    }>,
+    requestId: string
   ): Promise<{
     title?: string
     proposals: Array<{
@@ -115,21 +116,40 @@ const api = {
       question: string
       belief?: { ref: string; quote: string; date: string; kind: 'said' | 'predicted' }
     }>
-  }> => ipcRenderer.invoke('chat-guidance', messages),
+  }> => ipcRenderer.invoke('chat-guidance', messages, requestId),
+  chatOnNotes: (cb: (data: { requestId: string; label: string | null }) => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      data: { requestId: string; label: string | null }
+    ): void => cb(data)
+    ipcRenderer.on('chat-notes', handler)
+    return () => ipcRenderer.removeListener('chat-notes', handler)
+  },
   chatAnswerTitle: (answer: string): Promise<string> =>
     ipcRenderer.invoke('chat-answer-title', answer),
-  chatTransform: (request: {
-    messages: Array<{
-      role: string
-      content: string
-      images?: Array<{ mediaType: string; data: string }>
-    }>
-    passage: string
-    instruction: string
-    before?: string
-    after?: string
-  }): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
-    ipcRenderer.invoke('chat-transform', request),
+  chatTransform: (
+    request: {
+      messages: Array<{
+        role: string
+        content: string
+        images?: Array<{ mediaType: string; data: string }>
+      }>
+      passage: string
+      instruction: string
+      before?: string
+      after?: string
+    },
+    requestId: string
+  ): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
+    ipcRenderer.invoke('chat-transform', request, requestId),
+  chatOnTransformText: (cb: (data: { requestId: string; text: string }) => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      data: { requestId: string; text: string }
+    ): void => cb(data)
+    ipcRenderer.on('chat-transform-text', handler)
+    return () => ipcRenderer.removeListener('chat-transform-text', handler)
+  },
   beliefFeedback: (payload: {
     ref: string
     outcome: 'expanded' | 'silenced'

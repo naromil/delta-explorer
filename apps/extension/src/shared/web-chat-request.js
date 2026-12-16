@@ -26,8 +26,8 @@ import {
 } from './prompts.js';
 import { expansionMessageInput, findExpansionInTurns, flattenMarkdown } from './rich-text.js';
 
-/** A chat answer is read on the canvas, so its card starts wider than one drawn by hand. */
-export const WEB_CHAT_CARD_SIZE = { w: 560, h: DEFAULT_MESSAGE_SIZE.h };
+/** A chat answer is read on the canvas, so its card takes the full width. */
+export const WEB_CHAT_CARD_SIZE = { ...DEFAULT_MESSAGE_SIZE };
 const COLUMN_GAP = 80;
 
 function turnText(turns, id) {

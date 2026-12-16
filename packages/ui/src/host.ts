@@ -81,8 +81,12 @@ export interface UiHost {
    * Passages of the answer that ends `messages` worth exploring (gray areas and conflicts), and
    * its title in about ten words (T83); no proposals and no title when guidance is off or
    * failed. A host without it shows no guidance marks, and its cards show their question.
+   * `onNotes` hears what the note-taking that may follow is doing (T98), `null` once it is over.
    */
-  guidance?: (messages: ProviderMessage[]) => Promise<GuidanceResult>
+  guidance?: (
+    messages: ProviderMessage[],
+    onNotes?: (label: string | null) => void
+  ) => Promise<GuidanceResult>
   /**
    * A title of about ten words for `answer` alone, '' on failure: for a card whose guidance pass
    * gave none (marks switched off, #156) and for cards answered before titles, the first time
@@ -92,9 +96,13 @@ export interface UiHost {
   titleAnswer?: (answer: string) => Promise<string>
   /**
    * Transform (T90): the passage of the answer ending `request.messages` rewritten by the
-   * instruction, '' when it asked for a removal. A host without it offers no Transform.
+   * instruction, '' when it asked for a removal. `onText` hears the whole rewrite so far while it
+   * is written (T98). A host without it offers no Transform.
    */
-  transform?: (request: TransformRequest) => Promise<TransformReply>
+  transform?: (
+    request: TransformRequest,
+    onText?: (text: string) => void
+  ) => Promise<TransformReply>
   /**
    * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to
    * that belief note. A host without it keeps no belief notes.

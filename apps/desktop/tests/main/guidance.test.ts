@@ -45,7 +45,7 @@ describe('generateGuidance', () => {
     settings.guidanceMarks = true
     settings.beliefNotes = false
     notes.possible = false
-    notes.takeNotes.mockReset()
+    notes.takeNotes.mockReset().mockResolvedValue(undefined)
     vi.spyOn(console, 'warn').mockImplementation(() => {})
   })
 
@@ -93,8 +93,25 @@ describe('generateGuidance', () => {
     callProviderStream.mockReturnValueOnce(
       streamOf('{"title": "Enzymes", "marks": [], "notes": false}')
     )
-    await generateGuidance(conversation)
+    const onNotes = vi.fn()
+    await generateGuidance(conversation, onNotes)
     expect(notes.takeNotes).toHaveBeenCalledTimes(1)
+    // No pass follows, so whoever listens is told at once that there is nothing to wait for.
+    expect(onNotes.mock.calls).toEqual([[null]])
+  })
+
+  it('says when the notes pass is over, not before', async () => {
+    notes.possible = true
+    callProviderStream.mockReturnValueOnce(
+      streamOf('{"title": "Enzymes", "marks": [], "notes": true}')
+    )
+    const pass = Promise.withResolvers<void>()
+    notes.takeNotes.mockReturnValueOnce(pass.promise)
+    const onNotes = vi.fn()
+    await generateGuidance(conversation, onNotes)
+    expect(onNotes).not.toHaveBeenCalled()
+    pass.resolve()
+    await vi.waitFor(() => expect(onNotes.mock.calls).toEqual([[null]]))
   })
 
   it('still names the answer and asks about notes with marks off, without marks (T91)', async () => {

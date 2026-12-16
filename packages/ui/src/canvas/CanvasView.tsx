@@ -237,7 +237,11 @@ function CanvasBoard({
   )
   const { moveBeside } = canvas
   const drag = useBesideDrag(cards, viewportRef, surfaceRef, moveBeside)
-  const linear = useLinearView(drag.cards, draftShape, surfaceRef)
+  const room =
+    surfaceBox.width > 0
+      ? surfaceBox.width - (outlineOpen ? OUTLINE_WIDTH : 0) - SIDE_EDGE * 2
+      : undefined
+  const linear = useLinearView(drag.cards, draftShape, surfaceRef, room)
   const { layout, mainId, viewCards, setMain, toggleFold } = linear
   const { trackLayout, dragEnded, start: startDrag } = drag
   useLayoutEffect(() => trackLayout(layout), [layout, trackLayout])
@@ -658,6 +662,15 @@ function CanvasBoard({
       if (card.kind === 'message' || card.kind === 'expansion') requestFit(card.id)
     }
   }, [cards, layout, requestFit])
+
+  // A formula's fonts arrive after its card was fitted, and lines in them stand a little taller.
+  useEffect(() => {
+    const refit = (): void => {
+      for (const [id, item] of layoutRef.current.items) if (item.face === 'full') requestFit(id)
+    }
+    document.fonts.addEventListener('loadingdone', refit)
+    return () => document.fonts.removeEventListener('loadingdone', refit)
+  }, [requestFit])
 
   // Before paint, so the card eases to its size from the frame the text settled in. Only a card
   // shown whole can be measured; one standing as a title waits until it is read.
@@ -1720,7 +1733,7 @@ function CanvasBoard({
       onContinue: continueCard,
       onContextMenu: selection.handleContextMenu,
       onOpenExpansion: handleOpenExpansion,
-      onGoToSource: goToSource,
+      onRefit: requestFit,
       onCardKeyDown: handleCardKeyDown,
       onCardClick: handleCardClick,
       onCardMenu: handleCardMenu,
@@ -1730,7 +1743,7 @@ function CanvasBoard({
     [
       continueCard,
       startDrag,
-      goToSource,
+      requestFit,
       handleCardClick,
       handleCardKeyDown,
       handleCardMenu,
@@ -1767,6 +1780,8 @@ function CanvasBoard({
           .filter(
             ([, item]) =>
               item.role === 'branch' ||
+              // A visual shown whole stands beside its card; a line would cross the titles between.
+              item.role === 'visual' ||
               (item.face === 'title' && item.role !== 'expansion') ||
               // A card joined to the one above says it continues it by standing there (T97).
               ((item.role === 'main' || item.role === 'thread') && !item.over)

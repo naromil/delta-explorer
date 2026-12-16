@@ -61,7 +61,7 @@ import {
   updateExpansion
 } from '@delta/core/rich-text'
 import type { MaterialRef } from '@delta/core/materials'
-import type { TransformReply } from '@delta/core/transform'
+import type { PendingTransform, TransformReply } from '@delta/core/transform'
 import { transformInTurns, transformRequest } from '@delta/core/transform'
 import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
@@ -129,6 +129,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   const [startedPageId, setStartedPageId] = useState<string | null>(null)
   const [opening, setOpening] = useState<CanvasOpening | null>(null)
   const [activityLabels, setActivityLabels] = useState<ActivityLabels>(NO_ACTIVITY_LABELS)
+  const [noteLabels, setNoteLabels] = useState<ActivityLabels>(NO_ACTIVITY_LABELS)
+  const [rewriting, setRewriting] = useState<readonly PendingTransform[]>([])
 
   // Requests start from event handlers and must see the newest state at once.
   const docRef = useRef(doc)
@@ -278,8 +280,15 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       from.current = from.current.slice(0, -1)
       to.current = [...to.current, patch]
       const { turns, cards, frames, links } = result.snapshot
+      const turnsBefore = docRef.current.turns
       updateDoc((prev) => ({ turns, layout: { ...prev.layout, cards, frames, links } }))
       requestSave(patch.turns.length > 0)
+      // An answer whose text went back is fitted to it again: a Transform changed its height.
+      const changed = new Set(
+        turns.filter((turn) => !turnsBefore.includes(turn)).map((turn) => turn.id)
+      )
+      const refit = cards.filter((card) => card.kind !== 'note' && changed.has(card.turnId))
+      if (refit.length > 0) setFitCardIds((prev) => new Set([...prev, ...refit.map((c) => c.id)]))
       syncHistory()
       return { ok: true, label: patch.label }
     },
@@ -303,8 +312,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   }, [])
 
   const toolActivity = useMemo(
-    (): ToolActivity => resolveToolActivity(activityLabels),
-    [activityLabels]
+    (): ToolActivity => resolveToolActivity(activityLabels, noteLabels),
+    [activityLabels, noteLabels]
   )
 
   const cancelStream = useCallback(
@@ -588,10 +597,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
    */
   const guidancePendingRef = useRef(new Set<string>())
 
-  /**
-   * Fits the card that shows the answer in `scope` again: a title moves its question into the
-   * body (T83), so the body gains a line after the answer was fitted.
-   */
+  /** Fits the card that shows the answer in `scope` again, after its text changed. */
   const refitScope = useCallback((scope: GuidanceScope): void => {
     const card = docRef.current.layout.cards.find((item) =>
       scope.expansionId === undefined
@@ -664,12 +670,26 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (!messages) return
       const pending = scopeKey(scope)
       guidancePendingRef.current.add(pending)
-      void guidance(messages).then(
+      const notesId = generateRequestId()
+      const canvasId = metaRef.current.id
+      const onNotes = (label: string | null): void => {
+        // A pass still running for a canvas left since must not show on this one's cards.
+        const here = label !== null && metaRef.current.id === canvasId
+        const of =
+          scope.expansionId !== undefined
+            ? { expansionId: scope.expansionId }
+            : { turnId: scope.turnId }
+        setNoteLabels((prev) =>
+          here ? withActivityLabel(prev, notesId, label, of) : withoutActivityLabel(prev, notesId)
+        )
+      }
+      void guidance(messages, onNotes).then(
         ({ title: answerTitle, proposals }) => {
           guidancePendingRef.current.delete(pending)
           const current = guidanceTarget(docRef.current.turns, scope)
           if (current?.source !== source) return
           if (!answerTitle) askTitle(scope)
+          const titled = answerTitle && !titleOf(docRef.current.turns, scope)
           const marks = placeGuidanceMarks(
             source,
             current.expansions,
@@ -678,11 +698,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
             guidanceAnchor(source)
           )
           if (marks.length === 0 && !answerTitle) return
-          const titled = answerTitle && !titleOf(docRef.current.turns, scope)
           updateDoc((prev) => ({
             ...prev,
             turns: setGuidanceInTurns(prev.turns, scope, marks, answerTitle)
           }))
+          // On a narrow card a title may take a second line of the bar.
           if (titled) refitScope(scope)
           requestSave(false)
         },
@@ -915,7 +935,9 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
    * Transform (T90): the host's model rewrites the passage, and the new text goes in only if the
    * answer is still the text it was asked on. Expansions inside the passage go with it, their
    * cards (and what continues them) too. One undo step; content for the curator, which reads
-   * the instruction from the answer's `transforms`.
+   * the instruction from the answer's `transforms`. The rewrite shows in place as it is written
+   * (`rewriting`, T98), over the document and never in it, so an undo or a save meanwhile sees
+   * the answer as it was.
    */
   const transform = useCallback<TransformHandler>(
     async (target, passage, instruction) => {
@@ -929,13 +951,25 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const messages = source ? guidanceMessages(scope, source, false) : null
       if (!source || !messages)
         return { ok: false, reason: 'This answer cannot be transformed yet.' }
+      const id = generateRequestId()
+      setRewriting((prev) => [...prev, { id, target, passage, instruction, text: null }])
+      const onText = (text: string): void => {
+        setRewriting((prev) => prev.map((item) => (item.id === id ? { ...item, text } : item)))
+        // Only to make room: shrinking with the first words would pull up the cards below, and
+        // the finished rewrite is fitted anyway.
+        if (text.length > passage.length) refitScope(scope)
+      }
       let reply: TransformReply
       try {
-        reply = await request(transformRequest(messages, source, target, instruction))
+        reply = await request(transformRequest(messages, source, target, instruction), onText)
       } catch (err) {
         reply = { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
-      if (!reply.ok) return { ok: false, reason: `Could not transform it: ${reply.error}` }
+      setRewriting((prev) => prev.filter((item) => item.id !== id))
+      if (!reply.ok) {
+        refitScope(scope)
+        return { ok: false, reason: `Could not transform it: ${reply.error}` }
+      }
       if (guidanceTarget(docRef.current.turns, scope)?.source !== source) {
         return { ok: false, reason: 'The answer changed while it was being transformed.' }
       }
@@ -1158,6 +1192,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (saveTimerRef.current !== null) void flushSave()
       cancelRequests(() => true)
       setFitCardIds(new Set())
+      setNoteLabels(NO_ACTIVITY_LABELS)
+      setRewriting([])
       undoStackRef.current = []
       redoStackRef.current = []
       syncHistory()
@@ -1478,6 +1514,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     redoLabel: historyLabels.redo,
     streamingTurnIds,
     toolActivity,
+    rewriting,
     fitCardIds,
     startedPageId,
     opening,

@@ -11,6 +11,11 @@ interface TurnProps {
   loading: boolean
   onFold: (id: number) => void
   onUnfold: (id: number) => void
+  /**
+   * A passage shows as it is being rewritten (T98). Offsets in the shown text are not the
+   * answer's then, so nothing in it can be selected, expanded or marked.
+   */
+  rewriting?: boolean
   onRetry?: (turnId: number) => void
   onRegenerate?: (turnId: number) => void
   /** Returns `false` when the edit was not sent (e.g. the user cancelled a confirm). */
@@ -30,6 +35,7 @@ interface TurnProps {
 
 function Turn({
   turn,
+  rewriting = false,
   loading,
   onFold,
   onUnfold,
@@ -239,7 +245,7 @@ function Turn({
             </div>
           </div>
         ) : turn.content === '' && hasAttachments ? null : (
-          <div className={`message-content${turn.error ? ' error' : ''}`}>
+          <div className={`message-content${turn.error ? ' error' : ''}`} inert={rewriting}>
             <Markdown
               source={turn.content}
               expansions={turn.expansions}

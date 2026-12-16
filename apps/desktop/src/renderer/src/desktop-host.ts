@@ -3,7 +3,41 @@
  * bridge. Stream events arrive on IPC channels for the whole window, so a listener
  * receives every request's events and keeps only the ids it holds.
  */
+import type { GuidanceResult } from '@delta/core/guidance'
+import type { ProviderMessage } from '@delta/core/messages'
+import type { TransformReply, TransformRequest } from '@delta/core/transform'
 import type { UiHost } from '@delta/ui/host'
+import { generateRequestId } from '@delta/ui/lib/request-id'
+
+/** The guidance pass, and what the notes pass after it is doing, as `UiHost.guidance`. */
+export function askGuidance(
+  messages: ProviderMessage[],
+  onNotes?: (label: string | null) => void
+): Promise<GuidanceResult> {
+  const requestId = generateRequestId()
+  // Main ends every answered request with a `null` label, so the listener never outlives it.
+  const unsubscribe = window.api.chatOnNotes((data) => {
+    if (data.requestId !== requestId) return
+    if (data.label === null) unsubscribe()
+    onNotes?.(data.label)
+  })
+  return window.api.chatGuidance(messages, requestId).catch((err: unknown) => {
+    unsubscribe()
+    throw err
+  })
+}
+
+/** Transform, with the rewrite as it is written, as `UiHost.transform`. */
+export function askTransform(
+  request: TransformRequest,
+  onText?: (text: string) => void
+): Promise<TransformReply> {
+  const requestId = generateRequestId()
+  const unsubscribe = window.api.chatOnTransformText((data) => {
+    if (data.requestId === requestId) onText?.(data.text)
+  })
+  return window.api.chatTransform(request, requestId).finally(unsubscribe)
+}
 
 export const desktopHost: UiHost = {
   listConversations: () => window.api.listConversations(),
@@ -14,9 +48,9 @@ export const desktopHost: UiHost = {
   openConversation: (target) => window.api.openConversation(target),
   generateTitle: (firstMessage) => window.api.generateConversationTitle(firstMessage),
   imageSupport: (role) => window.api.chatImageSupport(role),
-  guidance: (messages) => window.api.chatGuidance(messages),
+  guidance: askGuidance,
   titleAnswer: (answer) => window.api.chatAnswerTitle(answer),
-  transform: (request) => window.api.chatTransform(request),
+  transform: askTransform,
   beliefFeedback: (feedback) => window.api.beliefFeedback(feedback),
   canvasTools: true,
   dropMaterials: (file) => window.api.dropMaterials(file),

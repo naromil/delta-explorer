@@ -606,6 +606,17 @@ describe('the load boundary', () => {
     expect(layout.cards[1]).toEqual(expansion('i', 'a', rect(5, 5, 50, 50)))
   })
 
+  it('opens a card stored at the dropped 320 width at 400, and leaves a note alone (T98)', () => {
+    const layout = normalizeCanvasLayout(
+      {
+        cards: [message('a', 1, rect(0, 0, 320, 200)), { ...note('n', rect(400, 0, 320, 100)) }],
+        viewport: { x: 0, y: 0, zoom: 1 }
+      },
+      turnsFor(1)
+    )
+    expect(layout.cards.map((card) => card.rect.w)).toEqual([400, 320])
+  })
+
   it('keeps sound notes, frames and links, and drops what cannot be used', () => {
     const layout = normalizeCanvasLayout(
       {

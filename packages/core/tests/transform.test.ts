@@ -6,6 +6,8 @@ import { buildTransformInstruction, TRANSFORM_DEFAULT_INSTRUCTION } from '../src
 import type { ExpansionNode, GuidanceMark } from '../src/rich-text'
 import {
   parseTransformReply,
+  partialTransformText,
+  previewTransforms,
   redoTransformInTurns,
   transformInTurns,
   transformLosses,
@@ -162,6 +164,36 @@ describe('parseTransformReply', () => {
     expect(parseTransformReply('```js\nx()\n```', '```js\nf()\n```')).toBe('```js\nx()\n```')
     expect(parseTransformReply('[[removed]]', 'Text.')).toBe('')
     expect(parseTransformReply('   ', 'Text.')).toBeNull()
+  })
+})
+
+describe('a rewrite while it is written (T98)', () => {
+  it('shows words as they come, and waits on a removal or a fence around the reply', () => {
+    expect(partialTransformText('Short', ' Long text.\n')).toBe(' Short\n')
+    expect(partialTransformText('', 'Text.')).toBeNull()
+    expect(partialTransformText('[[rem', 'Text.')).toBeNull()
+    expect(partialTransformText('[[removed]]', 'Text.')).toBeNull()
+    expect(partialTransformText('``', 'Text.')).toBeNull()
+    expect(partialTransformText('```markdown\n- a', '- one')).toBeNull()
+    expect(partialTransformText('`x` is', 'Text.')).toBe('`x` is')
+    expect(partialTransformText('```js\nx(', '```js\nf()\n```')).toBe('```js\nx(')
+  })
+
+  it('stands in the answer without changing it, and only where the passage still is', () => {
+    const turns = [answer()]
+    const pending = {
+      id: 'r',
+      target: { turnId: turns[0].id, start: 16, end: 30 },
+      passage: 'Four five six.',
+      instruction: '',
+      text: 'Four'
+    }
+    expect(previewTransforms(turns, [pending])[0].content).toBe(
+      'One two three.\n\nFour\n\nSeven eight nine.'
+    )
+    expect(turns[0].content).toBe(SOURCE)
+    expect(previewTransforms(turns, [{ ...pending, text: null }])).toBe(turns)
+    expect(previewTransforms(turns, [{ ...pending, passage: 'Gone.' }])).toBe(turns)
   })
 })
 

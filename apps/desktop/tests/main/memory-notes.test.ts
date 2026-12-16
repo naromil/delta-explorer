@@ -53,6 +53,18 @@ describe('takeNotes (T91)', () => {
     expect(kind).toBe('notes')
   })
 
+  it('says what it is doing while it runs', async () => {
+    const memory_edit = { execute: vi.fn(async () => 'ok') }
+    memoryAgentFor.mockReturnValue({ ...agent, tools: { memory_edit } })
+    callProvider.mockImplementationOnce(async (_messages, _role, _signal, used) => {
+      await used.tools.memory_edit.execute({ path: 'recursion.md' }, {})
+      return ''
+    })
+    const said: string[] = []
+    await takeNotes(request, '{}', (label) => said.push(label))
+    expect(said).toEqual(['Taking notes', 'Updating a note: recursion.md'])
+  })
+
   it('takes one pass at a time and never throws', async () => {
     const order: string[] = []
     const first = Promise.withResolvers<string>()

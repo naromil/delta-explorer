@@ -28,6 +28,7 @@ import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/cor
 import type { TransformHandler } from '../conversation/useExpansionContextMenu'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import type { ExportResult } from '../host'
+import type { PendingTransform } from '@delta/core/transform'
 import type { ToolActivity } from '../lib/tool-activity'
 
 export const SAVE_DELAY_MS = 300
@@ -197,6 +198,8 @@ export interface CanvasState {
   streamingTurnIds: ReadonlySet<number>
   /** What each streaming card's model is doing with its tools, until it answers. */
   toolActivity: ToolActivity
+  /** Passages being rewritten now, shown in place by `cardContent` (T98). */
+  rewriting: readonly PendingTransform[]
   /** Cards whose height should be fitted to their answer the next time they are on screen. */
   fitCardIds: ReadonlySet<string>
   /** The page `startFromPage` just put down, until the board has opened a question beside it. */

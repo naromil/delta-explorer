@@ -31,6 +31,13 @@ describe('tool activity labels', () => {
     expect(resolveToolActivity(NO_ACTIVITY_LABELS)).toBe(NO_TOOL_ACTIVITY)
   })
 
+  it('keeps the note-taking after an answer apart from the answer', () => {
+    const notes = withActivityLabel(NO_ACTIVITY_LABELS, 'notes', 'Taking notes', { turnId: 4 })
+    const activity = resolveToolActivity(NO_ACTIVITY_LABELS, notes)
+    expect(activity.notes.turns.get(4)).toBe('Taking notes')
+    expect(activity.turns.has(4)).toBe(false)
+  })
+
   it('forgets the labels of dropped requests', () => {
     let labels = withActivityLabel(NO_ACTIVITY_LABELS, 'old', 'Reading', { turnId: 1 })
     labels = withActivityLabel(labels, 'new', 'Writing', { turnId: 2 })

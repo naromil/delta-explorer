@@ -92,7 +92,8 @@ declare global {
           role: string
           content: string
           images?: Array<{ mediaType: string; data: string }>
-        }>
+        }>,
+        requestId: string
       ) => Promise<{
         /** The answer's title in about ten words (T83). */
         title?: string
@@ -105,6 +106,11 @@ declare global {
         }>
       }>
       /**
+       * What the notes pass after that guidance request is doing (T98); `null` ends it, and comes
+       * at once when no pass follows.
+       */
+      chatOnNotes: (cb: (data: { requestId: string; label: string | null }) => void) => () => void
+      /**
        * A title of about ten words for `answer` on its own, for a card the guidance pass did
        * not name (#156 marks off, #157 older cards); '' on any failure.
        */
@@ -113,17 +119,22 @@ declare global {
        * Transform (T90): the passage of the answer ending `messages` rewritten by `instruction`
        * (blank simplifies); `text` is '' when the instruction removed it.
        */
-      chatTransform: (request: {
-        messages: Array<{
-          role: string
-          content: string
-          images?: Array<{ mediaType: string; data: string }>
-        }>
-        passage: string
-        instruction: string
-        before?: string
-        after?: string
-      }) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
+      chatTransform: (
+        request: {
+          messages: Array<{
+            role: string
+            content: string
+            images?: Array<{ mediaType: string; data: string }>
+          }>
+          passage: string
+          instruction: string
+          before?: string
+          after?: string
+        },
+        requestId: string
+      ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
+      /** The whole rewrite so far, while a `chatTransform` is being answered (T98). */
+      chatOnTransformText: (cb: (data: { requestId: string; text: string }) => void) => () => void
       /**
        * Expand or Silence on a Delta mark that named a belief: main adds a dated line to that
        * belief note. `false` when belief notes are off or the belief is gone.

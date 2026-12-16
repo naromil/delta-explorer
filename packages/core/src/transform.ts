@@ -428,6 +428,45 @@ export function parseTransformReply(reply: string, passage: string): string | nu
   return lead + text + trail
 }
 
+/* ---- A rewrite while it is written ---- */
+
+/** A transform still being answered: `text` is the rewrite so far, null before its first words. */
+export interface PendingTransform {
+  id: string
+  target: TransformTarget
+  passage: string
+  instruction: string
+  text: string | null
+}
+
+/**
+ * The rewrite to show for a reply still being written, or `null` while there is nothing fit to
+ * show: no words yet, the start of `TRANSFORM_REMOVED`, or a fence around the whole reply, which
+ * only its end tells from a code block.
+ */
+export function partialTransformText(reply: string, passage: string): string | null {
+  const text = reply.trim()
+  if (text === '' || TRANSFORM_REMOVED.startsWith(text)) return null
+  if (text.startsWith('`') && !passage.trim().startsWith('`')) {
+    if (text.startsWith('```') || '```'.startsWith(text)) return null
+  }
+  return parseTransformReply(text, passage)
+}
+
+/**
+ * `turns` as they read with the rewrites written so far in place, for display only. The same list
+ * comes back when none has words yet, or its answer changed since it was asked.
+ */
+export function previewTransforms<T extends RichTextTurn>(
+  turns: T[],
+  pending: readonly PendingTransform[]
+): T[] {
+  return pending.reduce((shown, { target, passage, text, instruction }) => {
+    if (text === null) return shown
+    return transformInTurns(shown, target, passage, text, instruction)?.turns ?? shown
+  }, turns)
+}
+
 /* ---- For the curator ---- */
 
 /** The transforms on one answer and its expansions' answers, in order. */

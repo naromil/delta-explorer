@@ -19,11 +19,23 @@ export type ActivityLabels = ReadonlyMap<string, ActivityEntry>
 export interface ToolActivity {
   turns: ReadonlyMap<number, string>
   expansions: ReadonlyMap<number, string>
+  /**
+   * What the note-taking after a finished answer is doing (T98). Apart from the labels above:
+   * it may still run while the same answer is asked again.
+   */
+  notes: {
+    turns: ReadonlyMap<number, string>
+    expansions: ReadonlyMap<number, string>
+  }
 }
 
 export const NO_ACTIVITY_LABELS: ActivityLabels = new Map()
 
-export const NO_TOOL_ACTIVITY: ToolActivity = { turns: new Map(), expansions: new Map() }
+export const NO_TOOL_ACTIVITY: ToolActivity = {
+  turns: new Map(),
+  expansions: new Map(),
+  notes: { turns: new Map(), expansions: new Map() }
+}
 
 export function withActivityLabel(
   labels: ActivityLabels,
@@ -56,8 +68,7 @@ export function liveActivityLabels(
   return next
 }
 
-export function resolveToolActivity(labels: ActivityLabels): ToolActivity {
-  if (labels.size === 0) return NO_TOOL_ACTIVITY
+function byTarget(labels: ActivityLabels): ToolActivity['notes'] {
   const turns = new Map<number, string>()
   const expansions = new Map<number, string>()
   for (const { label, target } of labels.values()) {
@@ -65,6 +76,14 @@ export function resolveToolActivity(labels: ActivityLabels): ToolActivity {
     else turns.set(target.turnId, label)
   }
   return { turns, expansions }
+}
+
+export function resolveToolActivity(
+  labels: ActivityLabels,
+  notes: ActivityLabels = NO_ACTIVITY_LABELS
+): ToolActivity {
+  if (labels.size === 0 && notes.size === 0) return NO_TOOL_ACTIVITY
+  return { ...byTarget(labels), notes: byTarget(notes) }
 }
 
 export const ToolActivityContext = createContext<ToolActivity>(NO_TOOL_ACTIVITY)

@@ -154,9 +154,17 @@ if (!hasSingleInstanceLock) {
     ipcMain.handle('chat-image-support', () => modelImageSupport(ASSISTANT_ROLE))
 
     /* Passages of the answer that ends `messages` worth exploring; `[]` when off or failed. */
-    ipcMain.handle('chat-guidance', (_event, messages: unknown) => generateGuidance(messages))
+    ipcMain.handle('chat-guidance', (event, messages: unknown, requestId: unknown) =>
+      generateGuidance(messages, (label) =>
+        safeSend(event.sender, 'chat-notes', { requestId, label })
+      )
+    )
     ipcMain.handle('chat-answer-title', (_event, answer: unknown) => generateAnswerTitle(answer))
-    ipcMain.handle('chat-transform', (_event, request: unknown) => generateTransform(request))
+    ipcMain.handle('chat-transform', (event, request: unknown, requestId: unknown) =>
+      generateTransform(request, (text) =>
+        safeSend(event.sender, 'chat-transform-text', { requestId, text })
+      )
+    )
 
     /* Expand or Silence on a Delta mark that named a belief; `false` when belief notes are off. */
     ipcMain.handle('belief-feedback', (_event, payload: unknown) => recordBeliefFeedback(payload))

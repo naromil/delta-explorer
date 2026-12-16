@@ -133,7 +133,8 @@
 
 /* An answer being written grows line by line at once: easing its height would leave the newest
    lines outside the card for a moment at every chunk (T96). */
-.canvas-card.is-streaming {
+.canvas-card.is-streaming,
+.canvas-card.is-rewriting {
   transition:
     transform var(--canvas-settle) var(--canvas-ease),
     width var(--canvas-settle) var(--canvas-ease),
@@ -264,6 +265,13 @@
   line-clamp: 2;
 }
 
+/* Until the title comes the bar holds the question, which the body shows in full: one line of it,
+   as most titles take, so the title moves nothing (T98). */
+.canvas-card.is-untitled .canvas-card-caption {
+  -webkit-line-clamp: 1;
+  line-clamp: 1;
+}
+
 .canvas-card-kind {
   margin-right: 6px;
   color: var(--accent);
@@ -331,7 +339,7 @@
 /*
  * A narrow card shows fewer buttons, so they leave its title readable (T55). The least needed
  * go first, each still reachable another way: copy (menu, Ctrl+C), regenerate (Shift+R), edit
- * (E), then back (B) and the page link. Stop, Retry, collapse and delete always stay.
+ * (E), then the page link. Stop, Retry, collapse and delete always stay.
  */
 @container canvas-card (max-width: 420px) {
   .canvas-card-actions [data-drop='4'] {
@@ -375,7 +383,8 @@
   pointer-events: none;
 }
 
-.canvas-card.is-streaming .canvas-card-progress::before {
+.canvas-card.is-streaming .canvas-card-progress::before,
+.canvas-card.is-rewriting .canvas-card-progress::before {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -387,7 +396,8 @@
 .canvas-card-body {
   flex: 1;
   min-height: 0;
-  padding: 12px 8px 12px 16px;
+  /* The foot is always there, so the line about the notes (`.canvas-card-noting`) moves nothing. */
+  padding: 12px 8px 24px 16px;
   overflow: auto;
   /*
    * Reserved, so a scrollbar never changes how the text wraps. Otherwise an answer fitted
@@ -399,7 +409,10 @@
   user-select: text;
 }
 
-/* A titled card's question (T83): the title bar names the answer, so what was asked opens it. */
+/*
+ * What was asked opens the answer (T83), in two lines at most; a click shows the rest (T98). The
+ * clamp is on the inner box: lines past it would still be painted in a padding of its own.
+ */
 .canvas-card-question {
   margin: 0 0 10px;
   padding-bottom: 8px;
@@ -407,6 +420,26 @@
   color: var(--text-2);
   font-weight: 500;
   overflow-wrap: anywhere;
+}
+
+.canvas-card-question > span {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.canvas-card-question.is-open > span {
+  display: block;
+  white-space: pre-line;
+}
+
+.canvas-card-question.is-cut {
+  cursor: pointer;
+}
+
+.canvas-card-question.is-cut:hover {
+  color: var(--text-1);
 }
 
 .canvas-card-body .message-content {
@@ -639,6 +672,29 @@
 /* A tool call during an answer, under the text so far */
 .canvas-card-activity {
   margin-top: 8px;
+}
+
+/* What the note-taking after the answer is doing (T98), in the body's foot. */
+.canvas-card-noting {
+  position: absolute;
+  left: 16px;
+  right: 16px;
+  bottom: 4px;
+  display: flex;
+  pointer-events: none;
+  animation: canvas-text-in 260ms var(--ease-out) both;
+}
+
+.canvas-card-noting .tool-activity {
+  gap: 6px;
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.canvas-card-noting .tool-activity-spinner {
+  width: 8px;
+  height: 8px;
+  border-width: 1.5px;
 }
 
 .canvas-skeleton + .tool-activity,

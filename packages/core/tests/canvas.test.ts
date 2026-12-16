@@ -7,7 +7,7 @@ import type {
   CanvasMoveUpdate,
   CanvasRect
 } from '../src/canvas'
-import { DEFAULT_MESSAGE_SIZE, successorSize } from '../src/canvas'
+import { CARD_WIDTHS, DEFAULT_MESSAGE_SIZE, successorSize } from '../src/canvas'
 import {
   adjacentSlot,
   cardStackRanks,
@@ -1334,15 +1334,21 @@ describe('width presets (T87)', () => {
   it('step to the next preset, from between presets too, and stop at either end', () => {
     expect(steppedCardWidth(560, 'narrower')).toBe(480)
     expect(steppedCardWidth(480, 'wider')).toBe(560)
-    expect(steppedCardWidth(320, 'narrower')).toBe(320)
-    expect(steppedCardWidth(560, 'wider')).toBe(560)
+    expect(steppedCardWidth(400, 'narrower')).toBe(400)
+    expect(steppedCardWidth(560, 'wider')).toBe(720)
+    expect(steppedCardWidth(720, 'wider')).toBe(720)
     expect(steppedCardWidth(430, 'wider')).toBe(480)
     expect(steppedCardWidth(430, 'narrower')).toBe(400)
     expect(steppedCardWidth(700, 'narrower')).toBe(560)
   })
 
-  it('carry a default length: none at the widest, standard at 480, brief below', () => {
-    expect(defaultAnswerLengthForWidth(560)).toBeUndefined()
+  it('start a message at the full width', () => {
+    expect(CARD_WIDTHS[0]).toBe(DEFAULT_MESSAGE_SIZE.w)
+  })
+
+  it('carry a default length: none at the full width, then detailed, standard, brief', () => {
+    expect(defaultAnswerLengthForWidth(720)).toBeUndefined()
+    expect(defaultAnswerLengthForWidth(560)).toBe('detailed')
     expect(defaultAnswerLengthForWidth(480)).toBe('standard')
     expect(defaultAnswerLengthForWidth(400)).toBe('brief')
     expect(defaultAnswerLengthForWidth(320)).toBe('brief')

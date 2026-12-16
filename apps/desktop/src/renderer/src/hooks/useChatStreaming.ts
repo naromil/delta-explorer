@@ -13,7 +13,7 @@ import {
 import type { ImageAttachment } from '@delta/core/attachments'
 import type { ExpansionTarget, GuidanceMark, RemovedExpansion } from '@delta/core/rich-text'
 import type { GuidanceScope } from '@delta/core/guidance'
-import type { TransformRecord } from '@delta/core/transform'
+import type { PendingTransform, TransformRecord, TransformReply } from '@delta/core/transform'
 import {
   redoTransformInTurns,
   transformInTurns,
@@ -64,6 +64,7 @@ import {
   registerExpand,
   registerSend
 } from './chat/requests'
+import { askGuidance, askTransform } from '../desktop-host'
 import type { RequestBookkeeping } from './chat/requests'
 import { saveConversationState, useConversationPersistence } from './chat/persistence'
 import type { ConversationMeta } from './chat/persistence'
@@ -149,6 +150,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   state: ConversationState
   /** What the model is doing with its tools, per waiting turn and expansion. */
   toolActivity: ToolActivity
+  /** Passages being rewritten now, shown in place but not in `state` until they are whole (T98). */
+  rewriting: readonly PendingTransform[]
   loading: boolean
   contextReady: boolean
   conversationId: string | null
@@ -203,6 +206,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   const [conversationId, setConversationId] = useState<string | null>(null)
   const [conversationTitle, setConversationTitle] = useState('')
   const [activityLabels, setActivityLabels] = useState<ActivityLabels>(NO_ACTIVITY_LABELS)
+  const [rewriting, setRewriting] = useState<readonly PendingTransform[]>([])
   const requestsRef = useRef<RequestBookkeeping>(createRequests())
   const expansionIdCounterRef = useRef(1)
   const hasSentRef = useRef(false)
@@ -759,14 +763,19 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       const scope = { turnId: target.turnId, expansionId: target.parentExpansionId }
       const request = answerRequest(stateRef.current, scope, role)
       if (!request) return { ok: false, reason: 'This answer cannot be transformed yet.' }
-      let reply: Awaited<ReturnType<typeof window.api.chatTransform>>
+      const id = generateRequestId()
+      setRewriting((prev) => [...prev, { id, target, passage, instruction, text: null }])
+      let reply: TransformReply
       try {
-        reply = await window.api.chatTransform(
-          transformRequest(request.messages, request.source, target, instruction)
+        reply = await askTransform(
+          transformRequest(request.messages, request.source, target, instruction),
+          (text) =>
+            setRewriting((prev) => prev.map((item) => (item.id === id ? { ...item, text } : item)))
         )
       } catch (err) {
         reply = { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
+      setRewriting((prev) => prev.filter((item) => item.id !== id))
       if (!reply.ok) return { ok: false, reason: `Could not transform it: ${reply.error}` }
       if (answerRequest(stateRef.current, scope, role)?.source !== request.source) {
         return { ok: false, reason: 'The answer changed while it was being transformed.' }
@@ -808,7 +817,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       const request = guidanceRequest(state, scope, role)
       if (!request) continue
       const { source, messages } = request
-      void window.api.chatGuidance(messages).then(
+      void askGuidance(messages).then(
         ({ title, proposals }) => {
           if (proposals.length === 0 && !title) return
           setState((prev) => {
@@ -978,6 +987,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   return {
     state,
     toolActivity,
+    rewriting,
     loading,
     contextReady,
     conversationId,

@@ -32,24 +32,21 @@ export function autoLoadedNotes(): ReturnType<typeof readAutoLoadedMemories> {
 
 const NONE: GuidanceResult = { proposals: [] }
 
-/**
- * The pass after an answer: `raw` is the conversation ending with that answer, as a follow-up
- * would send it. The assistant's model, without tools, names a few passages worth exploring and
- * gives the answer a title (T83); the user's auto-loaded notes let it skip what they know. It
- * also says whether the exchange is worth a note (T91), and if so the notes pass follows in the
- * background, after this has answered. With guidance marks off it still runs for the title and
- * the notes, unless notes cannot be taken either. Never throws: a failure, a timeout or both
- * being off is simply no marks and no title.
- */
-export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
+interface GuidancePass {
+  result: GuidanceResult
+  /** The exchange is worth a note: what the notes pass goes on from. */
+  notes?: { request: ProviderMessage[]; reply: string }
+}
+
+async function runGuidancePass(raw: unknown): Promise<GuidancePass> {
   const settings = loadAppSettings()
   const marksOn = settings.guidanceMarks
   const notesOn = canTakeNotes()
-  if (!marksOn && !notesOn) return NONE
+  if (!marksOn && !notesOn) return { result: NONE }
   const messages = parseProviderMessages(raw)
-  if (!messages || messages.at(-1)?.role !== 'assistant') return NONE
+  if (!messages || messages.at(-1)?.role !== 'assistant') return { result: NONE }
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
-  if (!fitted) return NONE
+  if (!fitted) return { result: NONE }
   const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '')
   // Belief notes (#129): what this user said on the answer's subjects, so a Delta mark can
   // push against it. Switched off, or with none on these subjects, the request is as before.
@@ -81,17 +78,41 @@ export async function generateGuidance(raw: unknown): Promise<GuidanceResult> {
       reply += chunk
     }
     const { title, proposals, notes } = parseGuidanceReply(reply)
-    if (notesOn && notes) void takeNotes(request, reply)
     return {
-      ...(title ? { title } : {}),
-      proposals: marksOn
-        ? resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
-        : []
+      result: {
+        ...(title ? { title } : {}),
+        proposals: marksOn
+          ? resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
+          : []
+      },
+      ...(notesOn && notes ? { notes: { request, reply } } : {})
     }
   } catch (err) {
     console.warn('Could not mark guidance:', err)
-    return NONE
+    return { result: NONE }
   }
+}
+
+/**
+ * The pass after an answer: `raw` is the conversation ending with that answer, as a follow-up
+ * would send it. The assistant's model, without tools, names a few passages worth exploring and
+ * gives the answer a title (T83); the user's auto-loaded notes let it skip what they know. It
+ * also says whether the exchange is worth a note (T91), and if so the notes pass follows in the
+ * background, after this has answered. With guidance marks off it still runs for the title and
+ * the notes, unless notes cannot be taken either. Never throws: a failure, a timeout or both
+ * being off is simply no marks and no title.
+ *
+ * `onNotes` hears what the notes pass is doing while it runs (T98), and always ends with `null`,
+ * at once when no pass follows.
+ */
+export async function generateGuidance(
+  raw: unknown,
+  onNotes: (label: string | null) => void = () => {}
+): Promise<GuidanceResult> {
+  const { result, notes } = await runGuidancePass(raw)
+  if (notes) void takeNotes(notes.request, notes.reply, onNotes).then(() => onNotes(null))
+  else onNotes(null)
+  return result
 }
 
 /** The longest answer sent whole to the title-only call; a longer one is cut there. */

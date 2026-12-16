@@ -29,6 +29,8 @@ export const BRANCH_GAP = 14
 export const EXPANSION_GAP = 28
 /** A title bar standing beside the thread. */
 export const TITLE_WIDTH = 280
+/** How far a title gives way so that a full-width card keeps its titles on screen (T98). */
+export const MIN_TITLE_WIDTH = 160
 export const TITLE_HEIGHT = COLLAPSED_CARD_HEIGHT
 /** Between titles in one column. */
 const TITLE_GAP = 8
@@ -81,6 +83,8 @@ export interface LinearInput {
   anchors: ReadonlyMap<string, { top: number; bottom: number }>
   /** The composer, which stands in the thread after the card it continues. */
   draft?: { parentId?: string; w: number; h: number } | null
+  /** How wide the view is; titles narrow to fit beside the widest card in it. Unset, they do not. */
+  room?: number
 }
 
 export interface LinearLayout {
@@ -269,6 +273,10 @@ export function linearLayout(input: LinearInput): LinearLayout {
     flows.push(rows)
   }
 
+  const widest = Math.max(0, ...flows.flat().map(({ rect }) => rect.w))
+  const beside = Math.floor(((input.room ?? Infinity) - widest) / 2) - EXPANSION_GAP
+  const titleWidth = Math.min(TITLE_WIDTH, Math.max(MIN_TITLE_WIDTH, beside))
+
   /* Beside each card of a flow: its fork's other branches and its own expansions. */
   const placeBeside = (
     rows: ReadonlyArray<{ id: string; rect: CanvasRect }>,
@@ -277,7 +285,7 @@ export function linearLayout(input: LinearInput): LinearLayout {
   ): void => {
     const sized = (id: string, y: number, role: LinearRole, whole = false): Beside => {
       const face = whole || opened.has(id) ? 'full' : 'title'
-      const size = face === 'full' ? sizeOf(id) : { w: TITLE_WIDTH, h: TITLE_HEIGHT }
+      const size = face === 'full' ? sizeOf(id) : { w: titleWidth, h: TITLE_HEIGHT }
       return { id, face, ...size, y, role }
     }
     /** Clear of every card of the flow it stands beside, however wide the ones it passes are. */

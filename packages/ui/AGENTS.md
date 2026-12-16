@@ -182,22 +182,26 @@ desktop's main process. A change here ships in both apps, so test it in both (se
   height follows the answer while it streams (a fit per batch of chunks) and once it finishes (first,
   regenerate, edit), taller or shorter, whatever size the card was drawn or resized to. The width is
   the one the card was given: drawn, a default or `successorSize`; nothing widens it. Widths come in
-  presets (T87, `CARD_WIDTHS` 560/480/400/320): new cards start on one (messages 560, expansions 480,
+  presets (T87, `CARD_WIDTHS` 720/560/480/400, T98): new cards start on one (messages 720, expansions 480,
   guidance cards 400/480/560 by size), a branch inherits its parent's width (`successorSize`), and
   Alt+Shift+←/→ steps a selected answer to the next preset (`steppedCardWidth`, from between presets
   too) and refits its height; answers and the draft have no resize handle (#166), notes still do.
-  Each preset carries a default length (`defaultAnswerLengthForWidth`: 560 none, 480 standard, 400
-  and 320 brief), which the draft, the canvas's expand field (`defaultAnswerLength`) and a guidance
+  Each preset carries a default length (`defaultAnswerLengthForWidth`: 720 none, 560 detailed, 480
+  standard, 400 brief), which the draft, the canvas's expand field (`defaultAnswerLength`) and a guidance
   card start with; Alt+0–3 still changes it. `unfixed`
   now only marks a card not fitted yet, so a card put down `centred` keeps its centre on its first fit
   (`withSizeFixed` drops both).
+- **The question opens the card's body from the start** (T98), two lines at most with the rest on a
+  click or Enter (`CardQuestion`), so nothing is pushed down when the title arrives. Until then the
+  title bar holds one line of it (`is-untitled`). Titles beside the thread narrow from 280 down to
+  160 px (`room` in `linearLayout`) so a full-width card keeps them on screen.
 - **What lies over what is the layout's, not the pile's.** `layout.stack` is still kept and saved,
   but the linear canvas ranks cards itself: an expansion lying over its host above it, the main card
   above the titles beside it (`stackRanks` in `CanvasView`). `layout.cards` keeps its order, which
   means age (the newest successor is the one a fork switches on by default).
 - **An answer sizes its card's height as it streams and when it finishes.** `useCanvas` marks a card
   on each chunk batch and when its answer completes normally (not stopped, not failed), and when a
-  title moves its question into the body (`refitScope`); `CanvasBoard` measures it on screen
+  title arrives, as it may take a second line of the bar (`refitScope`); `CanvasBoard` measures it on screen
   (`cardHeightAt(surface, id)(width)` sets the card to a trial width and reads the scroll height of a
   body squeezed to nothing, so margins and tall formulas that escape the text's box are counted, then
   puts it back before paint). `fittedCardSize` keeps the width and fits the height (never under the

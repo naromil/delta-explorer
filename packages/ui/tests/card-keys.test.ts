@@ -90,7 +90,7 @@ describe('the Regenerate button', () => {
       'onContinue',
       'onContextMenu',
       'onOpenExpansion',
-      'onGoToSource',
+      'onRefit',
       'onCardKeyDown',
       'onCardClick',
       'onCardMenu',
@@ -135,10 +135,15 @@ describe('the Regenerate button', () => {
   }
 
   it('names its key, as the other card buttons do', () => {
-    expect(render('done')).toContain('title="Regenerate at this size (Shift+R)"')
+    expect(render('done')).toContain('title="Regenerate (Shift+R)"')
   })
 
   it('is not offered while the answer is written', () => {
     expect(render('streaming')).not.toContain('Regenerate')
+  })
+
+  // T98: the body opens with the question before there is a title, so nothing is pushed down later.
+  it.each(['done', 'streaming'] as const)('shows the question in the body (%s)', (status) => {
+    expect(render(status)).toMatch(/canvas-card-question[^>]*><span>What is entropy\?/)
   })
 })

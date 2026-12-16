@@ -6,6 +6,7 @@ import {
   EXPANSION_GAP,
   LINEAR_DRAFT_ID,
   TITLE_HEIGHT,
+  MIN_TITLE_WIDTH,
   TITLE_WIDTH,
   besideMoveAt,
   besideStep,
@@ -78,6 +79,15 @@ describe('the main thread', () => {
 })
 
 describe('the linear layout', () => {
+  it('narrows titles so they fit beside the thread, down to a floor (T98)', () => {
+    const titleAt = (room?: number): number | undefined =>
+      linearLayout(input({ room })).items.get('bx')?.rect.w
+    expect(titleAt()).toBe(TITLE_WIDTH)
+    expect(titleAt(2000)).toBe(TITLE_WIDTH)
+    expect(titleAt(560 + 2 * (EXPANSION_GAP + 200))).toBe(200)
+    expect(titleAt(600)).toBe(MIN_TITLE_WIDTH)
+  })
+
   it('stacks the thread in one centred column, whatever the stored places', () => {
     const { items, thread } = linearLayout(input())
     expect(thread).toEqual(['a', 'b', 'd'])

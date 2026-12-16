@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type {
   CanvasExpansionCard,
   CanvasMessageCard,
@@ -33,7 +33,8 @@ export interface CanvasCardActions {
   onContextMenu: (e: React.MouseEvent) => void
   onOpenExpansion: (expansionId: number) => void
   /** Back along the session: an expansion's term, or the card a message continues. */
-  onGoToSource: (id: string) => void
+  /** The card's content changed height by itself (its question opened): fit it again. */
+  onRefit: (id: string) => void
   /** Keys pressed while the card itself has focus (not a button or field inside it). */
   onCardKeyDown: (e: React.KeyboardEvent, id: string) => void
   /** A click that reached the card rather than a control inside it. */
@@ -56,13 +57,15 @@ interface CanvasCardViewProps extends CanvasCardActions {
   highlights?: TextHighlight[]
   marks?: GuidanceMark[]
   /**
-   * The answer's title in about ten words (T83): the title bar and the face far out show it
-   * instead of the question, which moves to the top of the body.
+   * The answer's title in about ten words (T83): the title bar shows it instead of the
+   * question, which always opens the body.
    */
   title?: string
   status: CanvasCardStatus
   /** Why the card has no answer, when `status` is `failed`. */
   failure?: string
+  /** A passage of the answer is being rewritten (T98), and shows so far once `writing`. */
+  rewriting?: 'waiting' | 'writing'
   /** The whole card, or its title bar alone (T89: cards off the main thread). */
   face: 'full' | 'title'
   /** How it takes part in the linear canvas: on a thread, or beside one. */
@@ -190,8 +193,74 @@ function CardQuestionEditor({
   )
 }
 
+/**
+ * What was asked, as the body's first lines: two at most, and the rest on a click or Enter. Only
+ * a question that was cut is a button.
+ */
+function CardQuestion({
+  text,
+  onResize
+}: {
+  text: string
+  onResize: () => void
+}): React.JSX.Element {
+  const textRef = useRef<HTMLSpanElement>(null)
+  const [open, setOpen] = useState(false)
+  const [cut, setCut] = useState(false)
+
+  useLayoutEffect(() => {
+    const element = textRef.current
+    if (!element || open) return
+    const measure = (): void => setCut(element.scrollHeight > element.clientHeight + 1)
+    measure()
+    const observer = new ResizeObserver(measure)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [open, text])
+
+  const toggle = (): void => {
+    setOpen(!open)
+    onResize()
+  }
+
+  return (
+    <p
+      className={`canvas-card-question${open ? ' is-open' : ''}${cut ? ' is-cut' : ''}`}
+      {...(cut
+        ? {
+            role: 'button',
+            tabIndex: 0,
+            'aria-expanded': open,
+            title: open ? 'Show two lines' : 'Show the whole question',
+            onClick: (e: React.MouseEvent<HTMLElement>) => {
+              if (!selectingIn(e.currentTarget)) toggle()
+            },
+            onKeyDown: (e: React.KeyboardEvent) => {
+              if (e.key !== 'Enter' && e.key !== ' ') return
+              e.preventDefault()
+              toggle()
+            }
+          }
+        : {})}
+    >
+      <span ref={textRef}>{text}</span>
+    </p>
+  )
+}
+
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
-  const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
+  const {
+    card,
+    rect,
+    caption,
+    question,
+    answer,
+    expansions,
+    highlights,
+    status,
+    failure,
+    rewriting
+  } = props
   const { marks, title, onGuidance } = props
   const {
     face,
@@ -209,12 +278,13 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { square, movable, dragging, onDragStart } = props
   const { continued, pulseTermId, onCardClick, onCardMenu } = props
   const { onStop, onRegenerate, onEdit, onDelete, onContinue } = props
-  const { onContextMenu, onOpenExpansion, onGoToSource, onCardKeyDown } = props
+  const { onContextMenu, onOpenExpansion, onRefit, onCardKeyDown } = props
   const cardId = card.id
   const handleGuidance = useCallback(
     (mark: GuidanceMark, action: GuidanceAction) => onGuidance(cardId, mark, action),
     [onGuidance, cardId]
   )
+  const refit = useCallback(() => onRefit(cardId), [onRefit, cardId])
   const [editing, setEditing] = useState(false)
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -287,7 +357,9 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     hidden > 0 ? 'has-folded' : '',
     selected ? 'is-selected' : '',
     onPath ? 'is-on-path' : '',
+    title ? '' : 'is-untitled',
     status === 'streaming' ? 'is-streaming' : '',
+    rewriting ? 'is-rewriting' : '',
     status === 'failed' ? 'is-failed' : '',
     pulsing ? 'is-pulsing' : '',
     dimmed ? 'is-dimmed' : '',
@@ -307,14 +379,24 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
         : card.kind === 'expansion'
           ? toolActivity.expansions.get(card.expansionId)
           : undefined
+  const noting =
+    status !== 'done' || collapsed
+      ? undefined
+      : card.kind === 'message'
+        ? toolActivity.notes.turns.get(card.turnId)
+        : card.kind === 'expansion'
+          ? toolActivity.notes.expansions.get(card.expansionId)
+          : undefined
   const expansionId = card.kind === 'expansion' ? card.expansionId : undefined
   // A page is the text it was opened on: nothing to edit or answer again.
   const answered = card.kind !== 'page'
   const pageUrl = card.kind === 'page' ? safeHref(card.url) : undefined
   const copyLabel = answered ? 'Copy answer' : 'Copy the page text'
   const label = question ? `${caption}: ${question}` : caption
-  // A titled answer names itself in the title bar; the question is then the body's first line.
+  // The title bar names the answer once it has a title; the question opens the body from the
+  // start, so nothing moves down when the title comes. A visual's question is only its title.
   const heading = title || label
+  const asked = answered && !(card.kind === 'message' && card.visual) ? label : ''
   // Behind, a card of the thread is the way back to it and everything beside it is out of reach.
   const onThread = role === 'thread' || role === 'main'
   // A card the model added says how it relates to the one it continues (`relation`), on the thread
@@ -337,7 +419,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       inert={behind > 0 && !onThread}
       title={behind > 0 ? 'Click to go back to this card' : undefined}
       aria-label={`${CARD_KIND_LABEL[card.kind]}: ${heading.slice(0, 120)}`}
-      aria-busy={status === 'streaming'}
+      aria-busy={status === 'streaming' || rewriting !== undefined}
       style={
         {
           transform: `translate(${rect.x}px, ${rect.y}px)`,
@@ -399,21 +481,6 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             </span>
           ) : null}
           <div className="canvas-card-actions">
-            {card.kind === 'message' && card.parentId !== undefined ? (
-              <button
-                type="button"
-                className="canvas-icon-btn"
-                data-drop="1"
-                aria-label="Previous card (B)"
-                title="Previous card (B)"
-                onClick={() => onGoToSource(card.id)}
-              >
-                <ActionIcon>
-                  <path d="M9 14L4 9l5-5" />
-                  <path d="M4 9h10.5a5.5 5.5 0 010 11H11" />
-                </ActionIcon>
-              </button>
-            ) : null}
             {status === 'streaming' ? (
               <button
                 type="button"
@@ -492,8 +559,8 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                 type="button"
                 className="canvas-icon-btn"
                 data-drop="3"
-                aria-label="Regenerate at this size (Shift+R)"
-                title="Regenerate at this size (Shift+R)"
+                aria-label="Regenerate (Shift+R)"
+                title="Regenerate (Shift+R)"
                 onClick={() => onRegenerate(card.id)}
               >
                 <ActionIcon>
@@ -519,7 +586,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           className="canvas-card-body"
           data-turn-id={card.turnId}
           data-expansion-id={expansionId}
-          onContextMenu={onContextMenu}
+          onContextMenu={rewriting === 'writing' ? undefined : onContextMenu}
         >
           {editing ? (
             <CardQuestionEditor
@@ -537,8 +604,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               }}
             />
           ) : (
-            <div className="message-content">
-              {title && label ? <p className="canvas-card-question">{label}</p> : null}
+            // While a rewrite is written, offsets in the shown text are not the answer's, so nothing
+            // in it can be selected, expanded or marked.
+            <div className="message-content" inert={rewriting === 'writing'}>
+              {asked ? <CardQuestion text={asked} onResize={refit} /> : null}
               {waiting ? (
                 activity ? (
                   <>
@@ -570,6 +639,11 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             </div>
           )}
         </div>
+        {noting ? (
+          <div className="canvas-card-noting">
+            <ToolActivityLine label={noting} />
+          </div>
+        ) : null}
       </div>
       {canContinue ? (
         <button

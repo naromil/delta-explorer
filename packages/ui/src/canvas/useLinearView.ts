@@ -66,7 +66,8 @@ function cardsAbove(cards: readonly CanvasCard[], id: string): string[] {
 export function useLinearView(
   cards: CanvasCard[],
   draft: { parentId?: string; w: number; h: number } | null,
-  surfaceRef: RefObject<HTMLDivElement | null>
+  surfaceRef: RefObject<HTMLDivElement | null>,
+  room?: number
 ): LinearView {
   const [chosenMain, setChosenMain] = useState<string | null>(null)
   const [storedChoices, setChoices] = useState<Readonly<Record<string, string>>>({})
@@ -100,8 +101,8 @@ export function useLinearView(
   )
 
   const layout = useMemo(
-    () => linearLayout({ cards, mainId, choices, opened, closed, anchors, draft }),
-    [anchors, cards, choices, closed, draft, mainId, opened]
+    () => linearLayout({ cards, mainId, choices, opened, closed, anchors, draft, room }),
+    [anchors, cards, choices, closed, draft, mainId, opened, room]
   )
 
   const viewCards = useMemo(

@@ -24,6 +24,8 @@ import {
 } from '@delta/ui/conversation'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
+import { previewTransforms } from '@delta/core/transform'
+import type { PendingTransform } from '@delta/core/transform'
 import Turn from './Turn'
 import type { GuidanceHandler } from '../../hooks/useChatStreaming'
 import { useUndoKeys } from '../../hooks/useUndoKeys'
@@ -63,6 +65,8 @@ interface ConversationProps {
   onHighlight?: HighlightRequest
   /** Offers Transform on an answer's selection (T90); the look-up popup has none. */
   onTransform?: TransformHandler
+  /** Passages being rewritten now; the ones with words so far show in place (T98). */
+  rewriting?: readonly PendingTransform[]
   onGuidance?: GuidanceHandler
   hideToolbar?: boolean
   transferKey?: number
@@ -77,6 +81,8 @@ interface ConversationProps {
   onMaterialRemove?: (id: string) => void
 }
 
+const NO_REWRITES: readonly PendingTransform[] = []
+
 const SUGGESTIONS = [
   'What have I been learning recently?',
   'Map out a field that is new to me',
@@ -85,6 +91,7 @@ const SUGGESTIONS = [
 
 function Conversation({
   state,
+  rewriting = NO_REWRITES,
   loading,
   onSend,
   onStop,
@@ -471,7 +478,8 @@ function Conversation({
   )
 
   const lastUserId = lastUserTurnId(state.turns)
-  const visibleTurns = state.turns.filter(
+  const shownTurns = previewTransforms(state.turns, rewriting)
+  const visibleTurns = shownTurns.filter(
     (t) => t.content !== '' || (t.role === 'assistant' && loading)
   )
 
@@ -662,6 +670,10 @@ function Conversation({
               >
                 <Turn
                   turn={turn}
+                  rewriting={
+                    shownTurns !== state.turns &&
+                    rewriting.some((item) => item.text !== null && item.target.turnId === turn.id)
+                  }
                   loading={loading}
                   onFold={onFold}
                   onUnfold={onUnfold}

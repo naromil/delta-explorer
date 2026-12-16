@@ -188,10 +188,10 @@ export const DEFAULT_VIEWPORT: CanvasViewport = { x: 0, y: 0, zoom: 1 }
 
 export const MIN_MESSAGE_SIZE = { w: 200, h: 120 }
 export const MIN_EXPANSION_SIZE = { w: 140, h: 84 }
-/** About 2.5x what cards held before (review #89, option B): sparser cards, fewer expansions. */
-export const DEFAULT_MESSAGE_SIZE = { w: 560, h: 440 }
+/** The full width (T98), what a chat or a document viewer gives its text: the first of `CARD_WIDTHS`. */
+export const DEFAULT_MESSAGE_SIZE = { w: 720, h: 440 }
 export const DEFAULT_EXPANSION_SIZE = { w: 480, h: 280 }
-export const DEFAULT_PAGE_SIZE = { w: 560, h: 640 }
+export const DEFAULT_PAGE_SIZE = { w: 720, h: 640 }
 export const MIN_NOTE_SIZE = { w: 100, h: 60 }
 export const DEFAULT_NOTE_SIZE = { w: 240, h: 150 }
 export const MIN_FRAME_SIZE = { w: 160, h: 100 }
@@ -1149,10 +1149,13 @@ export function successorSize(
 /**
  * The widths a card may have, widest first (*Convenient Interaction of Canvas*: "The largest width
  * is similar to what AI chats and document viewers have and is the initial one … There are also
- * three other presets that are usually for expansions"). 560 is today's message width and 480
- * today's expansion width (#165: the sizes stay until v1.0.0).
+ * three other presets that are usually for expansions"). The full width is a message's and 480 an
+ * expansion's (T98).
  */
-export const CARD_WIDTHS = [560, 480, 400, 320] as const
+export const CARD_WIDTHS = [DEFAULT_MESSAGE_SIZE.w, 560, 480, 400] as const
+
+/** The narrowest preset before T98; a card stored at it opens at the narrowest of today. */
+const DROPPED_CARD_WIDTH = 320
 
 /** The preset nearest `w`, the wider one on a tie. */
 export function nearestCardWidth(w: number): number {
@@ -1175,11 +1178,13 @@ export function steppedCardWidth(w: number, direction: 'wider' | 'narrower'): nu
 
 /**
  * The length a new card of width `w` asks for unless the user picks another (T87, T86): the
- * widest none, so the model chooses; 480 standard; 400 and 320 brief. Shorter cards are narrower.
+ * full width none, so the model chooses; 560 detailed; 480 standard; 400 brief. Shorter cards are
+ * narrower.
  */
 export function defaultAnswerLengthForWidth(w: number): AnswerLength | undefined {
   const preset = nearestCardWidth(w)
-  return preset >= 560 ? undefined : preset >= 480 ? 'standard' : 'brief'
+  if (preset > 560) return undefined
+  return preset === 560 ? 'detailed' : preset === 480 ? 'standard' : 'brief'
 }
 
 /** The size a card has when open, whether or not it is collapsed now. */
@@ -1787,6 +1792,9 @@ function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
           }
         : {}
     next = axes.w || axes.h ? { ...next, unfixed: axes } : withoutField(next, 'unfixed')
+  }
+  if (next.kind !== 'page' && next.rect.w === DROPPED_CARD_WIDTH) {
+    next = { ...next, rect: { ...next.rect, w: CARD_WIDTHS[CARD_WIDTHS.length - 1] } }
   }
   // Older canvases marked an expansion drawn inside its host; that no longer means anything.
   if (next.kind === 'expansion' && 'inset' in next) {

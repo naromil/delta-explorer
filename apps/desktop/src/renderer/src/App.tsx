@@ -163,6 +163,7 @@ function App(): React.JSX.Element {
   const {
     state,
     toolActivity,
+    rewriting,
     loading,
     send,
     stop,
@@ -394,6 +395,7 @@ function App(): React.JSX.Element {
             <ExpansionHistoryContext.Provider value={expansionHistory}>
               <Conversation
                 state={state}
+                rewriting={rewriting}
                 loading={loading}
                 onSend={send}
                 onStop={stop}

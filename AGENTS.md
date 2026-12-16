@@ -789,7 +789,7 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   (`setGuidanceInTurns`, once per answer, with or without marks; cleared with a regenerated
   expansion's answer; plain text through `soundTitle`). It replaced T80's 40–80-word `summary`,
   which the essay discards: a stored one is no longer read and drops on the next save (`withTitle`).
-  A canvas card's title bar shows the title instead of the question, which then opens the body
+  A canvas card's title bar shows the title instead of the question, which opens the body
   (`.canvas-card-question`), and so does a card standing as a title beside the thread and a node of
   the tree view (see `packages/ui/AGENTS.md`). An answer the pass did not name gets a title on its own
   (`chat-answer-title` → `generateAnswerTitle`, only the answer and `buildTitleInstruction`, read by
@@ -835,9 +835,12 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   hangs from one, T95). The request is `chat-transform`: the conversation as a follow-up would send it,
   ending with the answer, plus the passage, ~200 characters either side and the instruction
   (`buildTransformInstruction`, with the auto-loaded notes); the model replies with the new
-  markdown only, or `TRANSFORM_REMOVED` to delete it. It is not streamed: the passage is tinted
-  through the CSS Custom Highlight API (`::highlight(delta-transform)`) until the reply, which goes
-  in only if the answer is still the text it was asked on. It is an undo step (the chat's history
+  markdown only, or `TRANSFORM_REMOVED` to delete it. The passage is tinted
+  through the CSS Custom Highlight API (`::highlight(delta-transform)`), and the rewrite shows in its
+  place as it is written (T98): main sends the whole text so far on `chat-transform-text`, and
+  `previewTransforms` puts it in the turns a card or turn **shows**, never in the document, with the
+  text `inert` meanwhile since its offsets are not the answer's. The finished reply goes in only if
+  the answer is still the text it was asked on. It is an undo step (the chat's history
   stack holds a `TransformRecord`; the canvas records a patch), and each answer keeps
   `transforms` (`TransformNote`: an excerpt and the instruction), which `buildSingleMaterial`
   lists for the curator as evidence of how the user likes things explained.
@@ -918,6 +921,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   turn, expansion frame and canvas card show `ToolActivityLine` in place of their placeholder, or under
   the partial text. A dropped request's label is forgotten when the next request registers (chat) or
   the book syncs (canvas). The extension's host never reports activity.
+  The notes pass after an answer reports too (T98): `chat-notes` carries its labels by the guidance
+  request's id and always ends with `null`; the canvas shows them in the card's foot
+  (`.canvas-card-noting`, room the body always keeps), from `ToolActivity.notes`, so nothing moves.
 - **Auto-scroll is a pin, not a proximity check.** `ui/lib/stick-to-bottom.ts` follows new
   chunks only while the reader is at the bottom. Scrolling up unpins the view immediately, so
   streaming can never drag the reader back down; returning to the bottom, clicking Latest, or

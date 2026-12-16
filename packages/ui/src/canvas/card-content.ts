@@ -1,10 +1,15 @@
 import type { CanvasCard } from '@delta/core/canvas'
+import type { Turn } from '@delta/core/conversation'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { findExpansionInTurns, flattenMarkdown } from '@delta/core/rich-text'
+import { previewTransforms } from '@delta/core/transform'
+import type { PendingTransform } from '@delta/core/transform'
 import type { useCanvas } from './useCanvas'
 import type { CanvasCardStatus } from './CanvasCardView'
 
-type CanvasContentSource = Pick<ReturnType<typeof useCanvas>, 'turns' | 'streamingTurnIds'>
+type CanvasContentSource = Pick<ReturnType<typeof useCanvas>, 'turns' | 'streamingTurnIds'> & {
+  rewriting?: readonly PendingTransform[]
+}
 
 export interface CanvasCardContent {
   caption: string
@@ -17,6 +22,22 @@ export interface CanvasCardContent {
   title?: string
   status: CanvasCardStatus
   failure?: string
+  /** A passage is being rewritten: `waiting` for its first words, then `writing` them in place. */
+  rewriting?: 'waiting' | 'writing'
+}
+
+/** The turns with this answer's rewrites so far in place, and how far they are. */
+function rewritten(
+  canvas: CanvasContentSource,
+  turnId: number,
+  expansionId?: number
+): { turns: Turn[]; state: Pick<CanvasCardContent, 'rewriting'> } {
+  const own = (canvas.rewriting ?? []).filter(
+    ({ target }) => target.turnId === turnId && target.parentExpansionId === expansionId
+  )
+  if (own.length === 0) return { turns: canvas.turns, state: {} }
+  const turns = previewTransforms(canvas.turns, own)
+  return { turns, state: { rewriting: turns === canvas.turns ? 'waiting' : 'writing' } }
 }
 
 /** Reads the status and text a card should show from its turn or expansion. */
@@ -35,7 +56,8 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
   }
   if (card.kind === 'message') {
     const user = canvas.turns.find((turn) => turn.id === card.userTurnId)
-    const turn = canvas.turns.find((item) => item.id === card.turnId)
+    const { turns, state } = rewritten(canvas, card.turnId)
+    const turn = turns.find((item) => item.id === card.turnId)
     const content = turn?.content ?? ''
     const streaming = canvas.streamingTurnIds.has(card.turnId)
     const blank = content.trim() === ''
@@ -48,10 +70,12 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
       marks: turn?.marks,
       title: turn?.title,
       status: streaming ? 'streaming' : failed ? 'failed' : 'done',
+      ...state,
       ...(failed ? { failure: blank ? 'Stopped before an answer.' : content } : {})
     }
   }
-  const node = findExpansionInTurns(canvas.turns, card.expansionId)?.node
+  const { turns, state } = rewritten(canvas, card.turnId, card.expansionId)
+  const node = findExpansionInTurns(turns, card.expansionId)?.node
   return {
     caption: flattenMarkdown(node?.originalText ?? ''),
     ...(node?.prompt?.trim() ? { question: node.prompt.trim() } : {}),
@@ -61,6 +85,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
     marks: node?.marks,
     title: node?.title,
     status: node?.status === 'loading' ? 'streaming' : node?.status === 'error' ? 'failed' : 'done',
+    ...state,
     ...(node?.status === 'error' ? { failure: node.error ?? 'The answer failed.' } : {})
   }
 }
