@@ -304,7 +304,7 @@ if (!hasSingleInstanceLock) {
     })
     onConversationListChanged(broadcastConversationListChanged)
     ipcMain.on('conversation-open', (_event, target: unknown) => {
-      if (isConversationTarget(target)) openConversationWindow(target)
+      if (isConversationTarget(target)) void openConversationWindow(target)
     })
     ipcMain.handle('conversation-search', async (_event, query: string) => {
       return await searchConversations(typeof query === 'string' ? query : '')
@@ -654,14 +654,18 @@ function sendToMainWindow(channel: string, payload: unknown): void {
  * A look-up with its popup still open is raised rather than opened a second time:
  * two windows writing one record would overwrite each other's turns.
  */
-function openConversationWindow(target: ConversationTarget): void {
+async function openConversationWindow(target: ConversationTarget): Promise<void> {
   const holder = lookupHolding(target.id)
   if (holder) {
     holder.window.show()
     holder.window.focus()
     return
   }
-  sendToMainWindow('conversation-open', target)
+  const { id, source } = target
+  // Callers know a canvas by its id alone; the board it opens on is the record's (T100).
+  const record = source === 'canvas' ? await loadConversation(id) : null
+  const board = record?.source === 'canvas' ? record.canvas.board : undefined
+  sendToMainWindow('conversation-open', { id, source, ...(board ? { board } : {}) })
 }
 
 interface ConversationDelivery {

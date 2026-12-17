@@ -6,8 +6,11 @@
  * side its role belongs to, and tidies them once the answer and its cards have settled. The
  * expansion card of a guidance mark is placed the same way, on the side the mark names.
  */
+import type { CanvasArrangeResult } from './canvas-arrange'
 import type { CanvasCard, CanvasRect } from './canvas'
-import { rectClearOf } from './canvas'
+import { cardRects, rectClearOf, rectsOverlap } from './canvas'
+import { tidySelection } from './canvas-tidy'
+import type { TidyItems } from './canvas-tidy'
 import type { GuidanceMark, GuidanceSide, GuidanceSize } from './rich-text'
 import type { Turn } from './conversation'
 
@@ -199,6 +202,41 @@ export function untouchedSpawns(
     }
   }
   return found
+}
+
+/**
+ * The tidy for an answer whose cards have settled: the answer and the cards the agent placed
+ * under it that nobody moved, laid out as a tree that keeps each card on its side. The answer
+ * itself stays exactly where it is, since the user is reading it; when the tree would then land
+ * on anything else, nothing moves.
+ */
+export function settleSpawns(
+  items: TidyItems,
+  rootId: string,
+  placed: ReadonlySet<string>
+): CanvasArrangeResult {
+  const root = items.cards.find((card) => card.id === rootId)
+  const spawns = untouchedSpawns(items.cards, rootId, placed)
+  if (!root || spawns.length === 0) return { ok: false }
+  const tidied = tidySelection(items, new Set([rootId, ...spawns]))
+  if (!tidied.ok) return tidied
+  const rootMove = tidied.cards.find((update) => update.id === rootId)
+  const dx = rootMove ? root.rect.x - rootMove.rect.x : 0
+  const dy = rootMove ? root.rect.y - rootMove.rect.y : 0
+  const shift = (rect: CanvasRect): CanvasRect => ({ ...rect, x: rect.x + dx, y: rect.y + dy })
+  const cards = tidied.cards.map((update) => ({ ...update, rect: shift(update.rect) }))
+  const frames = tidied.frames.map((update) => ({ ...update, rect: shift(update.rect) }))
+  const moving = new Set(cards.map((update) => update.id))
+  const others = cardRects(items.cards, moving)
+  if (cards.some((update) => others.some((rect) => rectsOverlap(update.rect, rect)))) {
+    return { ok: false }
+  }
+  const before = new Map(items.cards.map((card) => [card.id, card.rect]))
+  const changed = cards.filter((update) => {
+    const old = before.get(update.id)
+    return !old || old.x !== update.rect.x || old.y !== update.rect.y
+  })
+  return changed.length > 0 ? { ok: true, cards: changed, frames } : { ok: false }
 }
 
 /**

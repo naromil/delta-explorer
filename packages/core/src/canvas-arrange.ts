@@ -1,6 +1,10 @@
 /**
- * Duplicating cards and frames: copies beside the originals, clear of everything. (Aligning,
- * spacing and tidying went with the free canvas, T89.) Everything is pure.
+ * Moving several things at once: alignment, distribution and duplication (tidying builds on
+ * these blocks in `canvas-tidy.ts`).
+ *
+ * The unit is a block: a selected card with what is joined to it, or a frame with what
+ * it holds. Blocks move rigidly, so joined cards stay joined and nothing leaves a frame.
+ * Arranging spaces out what it moves and may land it over what stays. Everything is pure.
  */
 import type {
   CanvasCard,
@@ -8,22 +12,175 @@ import type {
   CanvasLayout,
   CanvasLink,
   CanvasMessageCard,
+  CanvasMoveUpdate,
   CanvasNoteCard,
   CanvasRect
 } from './canvas'
-import { cardRects, rectClearOf } from './canvas'
-import { boundsOf, movingForSelection } from './canvas-selection'
+import { cardRects, rectClearOf, rectsOverlap } from './canvas'
+import type { CanvasMoving } from './canvas-selection'
+import { boundsOf, movingBounds, movingForSelection } from './canvas-selection'
 import type { Turn } from './conversation'
+
+type CanvasItems = Pick<CanvasLayout, 'cards' | 'frames'>
+
+export type CanvasAlignEdge = 'left' | 'center' | 'right' | 'top' | 'middle' | 'bottom'
+export type CanvasAxis = 'x' | 'y'
 
 export interface CanvasFrameUpdate {
   id: string
   rect: CanvasRect
 }
 
-/** Space kept between a copy and anything else. */
+export type CanvasArrangeResult =
+  { ok: true; cards: CanvasMoveUpdate[]; frames: CanvasFrameUpdate[] } | { ok: false }
+
+export interface CanvasBlock extends CanvasMoving {
+  rect: CanvasRect
+}
+
+export interface PlacedBlock {
+  block: CanvasBlock
+  x: number
+  y: number
+}
+
+const LENGTH: Readonly<Record<CanvasAxis, 'w' | 'h'>> = { x: 'w', y: 'h' }
+/** Space between blocks that an arrangement had to separate. */
 const ARRANGE_GAP = 24
 /** Between a copy and its original. */
 const DUPLICATE_GAP = 48
+
+function sharesAny(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
+  for (const id of a) {
+    if (b.has(id)) return true
+  }
+  return false
+}
+
+/** One block per selected item, with blocks that share anything merged. */
+export function blocksFor(items: CanvasItems, selected: ReadonlySet<string>): CanvasBlock[] {
+  const merged: CanvasMoving[] = []
+  for (const id of selected) {
+    let moving = movingForSelection(items, new Set([id]))
+    if (moving.cards.size === 0 && moving.frames.size === 0) continue
+    for (let i = merged.length - 1; i >= 0; i--) {
+      const other = merged[i]
+      if (sharesAny(moving.cards, other.cards) || sharesAny(moving.frames, other.frames)) {
+        moving = {
+          cards: new Set([...moving.cards, ...other.cards]),
+          frames: new Set([...moving.frames, ...other.frames])
+        }
+        merged.splice(i, 1)
+      }
+    }
+    merged.push(moving)
+  }
+  return merged.flatMap((moving) => {
+    const rect = movingBounds(items, moving)
+    return rect ? [{ ...moving, rect }] : []
+  })
+}
+
+/** How many things in a selection can move independently: arranging needs at least two. */
+export function selectionBlockCount(items: CanvasItems, selected: ReadonlySet<string>): number {
+  return blocksFor(items, selected).length
+}
+
+export function placedRect({ block, x, y }: PlacedBlock): CanvasRect {
+  return { ...block.rect, x, y }
+}
+
+/** Turns where each block lands into moves. */
+export function settleBlocks(items: CanvasItems, placed: PlacedBlock[]): CanvasArrangeResult {
+  const cardDelta = new Map<string, { dx: number; dy: number }>()
+  const frameDelta = new Map<string, { dx: number; dy: number }>()
+  for (const { block, x, y } of placed) {
+    const delta = { dx: x - block.rect.x, dy: y - block.rect.y }
+    for (const id of block.cards) cardDelta.set(id, delta)
+    for (const id of block.frames) frameDelta.set(id, delta)
+  }
+  const shifted = (id: string, rect: CanvasRect, deltas: typeof cardDelta): CanvasRect => {
+    const delta = deltas.get(id)
+    return delta ? { ...rect, x: rect.x + delta.dx, y: rect.y + delta.dy } : rect
+  }
+  return {
+    ok: true,
+    cards: items.cards
+      .filter((card) => cardDelta.has(card.id))
+      .map((card) => ({ id: card.id, rect: shifted(card.id, card.rect, cardDelta) })),
+    frames: items.frames
+      .filter((frame) => frameDelta.has(frame.id))
+      .map((frame) => ({ id: frame.id, rect: shifted(frame.id, frame.rect, frameDelta) }))
+  }
+}
+
+/** Slides blocks along `axis`, in order, until none overlaps one placed before it. */
+function separateAlong(placed: PlacedBlock[], axis: CanvasAxis): PlacedBlock[] {
+  const sorted = [...placed].sort((a, b) => a[axis] - b[axis])
+  const done: PlacedBlock[] = []
+  for (const item of sorted) {
+    let current = item
+    let hit = done.find((other) => rectsOverlap(placedRect(current), placedRect(other)))
+    while (hit) {
+      const pushed: number = hit[axis] + hit.block.rect[LENGTH[axis]] + ARRANGE_GAP
+      current = { ...current, [axis]: pushed }
+      hit = done.find((other) => rectsOverlap(placedRect(current), placedRect(other)))
+    }
+    done.push(current)
+  }
+  return done
+}
+
+/**
+ * Lines the selection up along one edge or centre. Blocks that would then collide are
+ * spaced out across the other axis, so aligning a row's left edges makes a column.
+ */
+export function alignSelection(
+  items: CanvasItems,
+  selected: ReadonlySet<string>,
+  edge: CanvasAlignEdge
+): CanvasArrangeResult {
+  const blocks = blocksFor(items, selected)
+  const bounds = boundsOf(blocks.map((block) => block.rect))
+  if (blocks.length < 2 || !bounds) return { ok: false }
+  const horizontal = edge === 'left' || edge === 'center' || edge === 'right'
+  const placed = blocks.map((block): PlacedBlock => {
+    const { x, y, w, h } = block.rect
+    if (edge === 'left') return { block, x: bounds.x, y }
+    if (edge === 'center') return { block, x: bounds.x + (bounds.w - w) / 2, y }
+    if (edge === 'right') return { block, x: bounds.x + bounds.w - w, y }
+    if (edge === 'top') return { block, x, y: bounds.y }
+    if (edge === 'middle') return { block, x, y: bounds.y + (bounds.h - h) / 2 }
+    return { block, x, y: bounds.y + bounds.h - h }
+  })
+  return settleBlocks(items, separateAlong(placed, horizontal ? 'y' : 'x'))
+}
+
+/** Even gaps along an axis, with the two outermost blocks staying where they are. */
+export function distributeSelection(
+  items: CanvasItems,
+  selected: ReadonlySet<string>,
+  axis: CanvasAxis
+): CanvasArrangeResult {
+  const blocks = blocksFor(items, selected)
+  if (blocks.length < 3) return { ok: false }
+  const length = LENGTH[axis]
+  const sorted = [...blocks].sort((a, b) => a.rect[axis] - b.rect[axis])
+  const first = sorted[0].rect
+  const last = sorted[sorted.length - 1].rect
+  const span = last[axis] + last[length] - first[axis]
+  const used = sorted.reduce((sum, block) => sum + block.rect[length], 0)
+  const gap = Math.max((span - used) / (sorted.length - 1), 0)
+  let cursor = first[axis]
+  const placed = sorted.map((block): PlacedBlock => {
+    const at = cursor
+    cursor += block.rect[length] + gap
+    return axis === 'x' ? { block, x: at, y: block.rect.y } : { block, x: block.rect.x, y: at }
+  })
+  return settleBlocks(items, placed)
+}
+
+/* ---- Duplicating ---- */
 
 export interface CanvasDuplicate {
   cards: CanvasCard[]

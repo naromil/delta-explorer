@@ -42,6 +42,7 @@ export async function loadExploredConversations(
       loaded.push({
         id: record.id,
         source: record.source,
+        ...(meta.board ? { board: meta.board } : {}),
         title: record.title,
         updatedAt: record.updatedAt,
         state: { turns }

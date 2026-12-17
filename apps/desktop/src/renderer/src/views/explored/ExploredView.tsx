@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
+import { conversationLabel } from '@delta/core/conversation'
 import type { ExpandedTerm, MappedConversation, TermPlace } from '@delta/core/expansion-map'
 import { buildExpansionMap, filterExpansionMap } from '@delta/core/expansion-map'
 import { formatRelativeTime } from '@delta/ui/lib/format'
@@ -172,15 +172,14 @@ function ExploredView({ onOpenTerm }: ExploredViewProps): React.JSX.Element {
                     className="explored-place"
                     title={
                       place.source === 'canvas'
-                        ? 'Open this canvas at the term'
+                        ? 'Open it at the term’s card'
                         : 'Open this conversation at the term'
                     }
                     onClick={() => onOpenTerm(place, term.label)}
                   >
                     <span className="explored-place-title">{place.title}</span>
                     <span className="explored-place-meta">
-                      {CONVERSATION_SOURCE_LABELS[place.source]} ·{' '}
-                      {formatRelativeTime(place.updatedAt)}
+                      {conversationLabel(place)} · {formatRelativeTime(place.updatedAt)}
                       {place.count > 1 ? ` · ×${place.count}` : ''}
                     </span>
                   </button>

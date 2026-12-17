@@ -8,7 +8,7 @@ export interface Features {
 
 const CHANGED_EVENT = 'delta-features-changed'
 
-/** Off until the stored settings say otherwise: the canvas is where people start. */
+/** Off until the stored settings say otherwise: Chat, the linear board, is where people start. */
 export const DEFAULT_FEATURES: Features = { chat: false, lookup: false }
 
 /** Tells every `useFeatures` in this window that a toggle was saved. */

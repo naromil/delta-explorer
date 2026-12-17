@@ -3,10 +3,10 @@ import { useEffect, useRef } from 'react'
 const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
   {
     keys: ['Ctrl/Cmd', 'N'],
-    action: 'Start a new chat from any view (a new canvas while Chat is off)'
+    action: 'Start a new chat from any view, or a new canvas on the canvas'
   },
   { keys: ['Ctrl/Cmd', 'K'], action: 'Search conversations' },
-  { keys: ['Ctrl/Cmd', 'F'], action: 'Find in the open chat' },
+  { keys: ['Ctrl/Cmd', 'F'], action: 'Find in the open conversation' },
   { keys: ['Ctrl/Cmd', ','], action: 'Open Settings' },
   { keys: ['Ctrl/Cmd', '/'], action: 'Show these shortcuts from any view' },
   {
@@ -90,7 +90,7 @@ export function ShortcutsDialog({ onClose }: ShortcutsDialogProps): React.JSX.El
         <div className="conversation-search-list shortcuts-dialog-body">
           <ShortcutList />
           <p className="shortcuts-dialog-note">
-            On the canvas, press <kbd className="kbd">?</kbd> for its own keys.
+            In Chat and on the Canvas, press <kbd className="kbd">?</kbd> for its own keys.
           </p>
         </div>
       </div>

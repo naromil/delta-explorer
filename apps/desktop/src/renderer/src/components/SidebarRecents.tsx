@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
-import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
+import { conversationLabel } from '@delta/core/conversation'
 import { formatRelativeTime } from '@delta/ui/lib/format'
 
 const RECENT_LIMIT = 30
@@ -8,7 +8,7 @@ const RECENT_LIMIT = 30
 type SidebarRecentsProps = {
   /** The conversation open in the current view, marked in the list. */
   activeId: string | null
-  icons: Record<ConversationMeta['source'], React.JSX.Element>
+  iconOf: (meta: ConversationMeta) => React.JSX.Element
   onOpen: (target: ConversationTarget) => void
   onSeeAll: () => void
 }
@@ -16,7 +16,7 @@ type SidebarRecentsProps = {
 /** The newest conversations of every type under the sidebar's tabs, kept current by main. */
 function SidebarRecents({
   activeId,
-  icons,
+  iconOf,
   onOpen,
   onSeeAll
 }: SidebarRecentsProps): React.JSX.Element | null {
@@ -52,11 +52,11 @@ function SidebarRecents({
           <li key={meta.id}>
             <button
               className={`sidebar-recent${meta.id === activeId ? ' active' : ''}`}
-              title={`${meta.title}\n${CONVERSATION_SOURCE_LABELS[meta.source]} · ${formatRelativeTime(meta.updatedAt)}`}
+              title={`${meta.title}\n${conversationLabel(meta)} · ${formatRelativeTime(meta.updatedAt)}`}
               aria-current={meta.id === activeId ? 'page' : undefined}
               onClick={() => onOpen(meta)}
             >
-              {icons[meta.source]}
+              {iconOf(meta)}
               <span className="sidebar-recent-title">{meta.title}</span>
             </button>
           </li>

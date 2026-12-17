@@ -137,6 +137,8 @@ export interface CanvasViewProps {
   historyExtras?: ContextMenuItem[]
   /** Esc with nothing left to cancel. */
   onEscapeIdle?: () => void
+  /** The history menu moves it to the other board (T100); only where the app shows both. */
+  offerOtherBoard?: boolean
   /**
    * Brings an expansion's card into view once `canvasId` is the open canvas (the desktop's
    * Explored view opens a term there, as a chat opens at the term). A new `key` asks again.
@@ -170,6 +172,7 @@ function CanvasBoard({
   toolbarExtras,
   historyExtras,
   onEscapeIdle,
+  offerOtherBoard = false,
   focusExpansion
 }: CanvasViewProps): React.JSX.Element {
   const host = useUiHost()
@@ -1373,7 +1376,7 @@ function CanvasBoard({
     if ((target as Element | null)?.closest?.('.canvas-card, .canvas-link-hit')) return
     openListMenu(
       e,
-      'Canvas',
+      canvas.noun === 'chat' ? 'Chat' : 'Canvas',
       planeMenuItems({
         newSession,
         addNote: mainRef.current === null ? null : () => startNote(),
@@ -1554,6 +1557,13 @@ function CanvasBoard({
     [dragEnded, select, toggleFold]
   )
 
+  const moveToOtherBoard = (): void => {
+    void canvas.moveToOtherBoard().then((id) => {
+      if (id === null) showNotice('An answer is still being written. Try again once it is done.')
+      else host.openConversation({ id, source: 'canvas' })
+    })
+  }
+
   const showHistoryMenu = (x: number, y: number, sessions: ConversationMeta[]): void => {
     setListMenu({
       x,
@@ -1561,12 +1571,14 @@ function CanvasBoard({
       label: 'History',
       items: historyMenuItems(sessions, {
         canvasId: canvas.canvasId,
+        noun: canvas.noun,
         extras: historyExtras ?? [],
         deletable: cards.length > 0,
         newCanvas: canvas.newCanvas,
         openCanvas: (id) => void canvas.openCanvas(id),
         openConversation: host.openConversation,
         openSearch: onOpenSearch,
+        ...(offerOtherBoard ? { moveToOtherBoard } : {}),
         deleteCanvas: () => {
           void askConfirm(
             { message: `Delete “${canvas.title}”?`, detail: 'This cannot be undone.' },
@@ -1975,6 +1987,8 @@ function CanvasBoard({
                 key={draft.key}
                 rect={draftRect}
                 square={layout.draftSquare}
+                // A width carries a default length (T87): a narrower card is a shorter answer.
+                initialAnswerLength={defaultAnswerLengthForWidth(draftRect.w)}
                 held={false}
                 sessions={draftSessions}
                 parentId={draftParent?.id}
@@ -2020,6 +2034,7 @@ function CanvasBoard({
 
         {outlineOpen ? (
           <CanvasOutline
+            noun={canvas.noun}
             rows={outlineRows}
             selectedIds={selectedIds}
             streamingIds={streamingIds}
@@ -2031,6 +2046,7 @@ function CanvasBoard({
         ) : null}
 
         <CanvasTitleBar
+          noun={canvas.noun}
           title={canvas.title}
           empty={cards.length === 0}
           exportState={exportState}

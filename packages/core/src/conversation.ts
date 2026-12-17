@@ -2,7 +2,7 @@ import type { ImageAttachment } from './attachments'
 import { soundTurnAnswerLengths } from './answer-length'
 import type { AnswerLength } from './answer-length'
 import { attachmentImages } from './attachments'
-import type { CanvasLayout } from './canvas'
+import type { CanvasBoardKind, CanvasLayout } from './canvas'
 import { normalizeCanvasLayout } from './canvas'
 import type { ProviderMessage } from './messages'
 import type { MaterialRef } from './materials'
@@ -43,10 +43,24 @@ export const CONVERSATION_SOURCE_LABELS: Record<ConversationSource, string> = {
   canvas: 'Canvas'
 }
 
+/**
+ * What the desktop calls a conversation (T100): a canvas read as a thread is its Chat, one on the
+ * free board its Canvas, and the chat view from before both a plain chat.
+ */
+export function conversationLabel({
+  source,
+  board
+}: Pick<ConversationMeta, 'source' | 'board'>): string {
+  if (source === 'canvas') return board === 'free' ? 'Canvas' : 'Chat'
+  return source === 'chat' ? 'Plain chat' : CONVERSATION_SOURCE_LABELS[source]
+}
+
 /** What any window needs to open a conversation in the view that owns its type. */
 export interface ConversationTarget {
   id: string
   source: ConversationSource
+  /** A canvas's board, which the desktop's main process reads from the record itself. */
+  board?: CanvasBoardKind
 }
 
 /** What every type has in common. */
@@ -117,6 +131,8 @@ export interface ConversationMeta {
   source: ConversationSource
   kbFed: boolean
   turnCount: number
+  /** The board a canvas opens on; absent for the linear one and for other types. */
+  board?: CanvasBoardKind
 }
 
 export interface ConversationSearchResult extends ConversationMeta {
@@ -152,7 +168,8 @@ export function toConversationMeta(record: ConversationRecord): ConversationMeta
     updatedAt: record.updatedAt,
     source: record.source,
     kbFed: record.kbFed,
-    turnCount: record.state.turns.length
+    turnCount: record.state.turns.length,
+    ...(record.source === 'canvas' && record.canvas.board === 'free' ? { board: 'free' } : {})
   }
 }
 

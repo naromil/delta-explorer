@@ -3,7 +3,6 @@ import { joinClasses } from './board-helpers'
 import type { AnswerLength } from '@delta/core/answer-length'
 import { useEffect, useRef, useState } from 'react'
 import type { CanvasLinkContext, CanvasRect } from '@delta/core/canvas'
-import { defaultAnswerLengthForWidth } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
 import { AnswerLengthChip } from '../conversation/AnswerLengthChip'
 import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
@@ -27,6 +26,12 @@ interface CanvasDraftProps {
   rect: CanvasRect
   /** Its corners where it joins the card it continues. */
   square?: SquareEdges
+  /** The length it asks for until the user picks another; none lets the model choose. */
+  initialAnswerLength: AnswerLength | undefined
+  /** Beside the buttons while nothing is being linked. */
+  hint?: string
+  /** The free board sizes a draft by a corner: where the handle sits, and the press on it. */
+  resize?: { corner: string; onStart: (e: React.PointerEvent) => void }
   /** It, or the card it is kept against, is following the pointer, so it must not ease after it. */
   held: boolean
   /** Cards this rectangle could continue, newest first; empty means a new session. */
@@ -116,6 +121,9 @@ function ContextChip({
 function CanvasDraft({
   rect,
   square,
+  initialAnswerLength,
+  hint = '',
+  resize,
   held,
   sessions,
   parentId,
@@ -135,10 +143,7 @@ function CanvasDraft({
   onCancel
 }: CanvasDraftProps): React.JSX.Element {
   const [question, setQuestion] = useState('')
-  // A width carries a default length (T87): a narrower card is a shorter answer.
-  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(() =>
-    defaultAnswerLengthForWidth(rect.w)
-  )
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(initialAnswerLength)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = question.trim()
   const asked = trimmed === '' && onPage ? LOOKUP_DEFAULT_QUERY : trimmed
@@ -255,7 +260,7 @@ function CanvasDraft({
           </div>
         ) : null}
         <div className="canvas-draft-actions">
-          <span className="canvas-draft-hint">{linkTarget ? 'Drop to link' : ''}</span>
+          <span className="canvas-draft-hint">{linkTarget ? 'Drop to link' : hint}</span>
           {waiting ? (
             <span className="canvas-draft-waiting" role="status">
               {waiting}
@@ -268,6 +273,14 @@ function CanvasDraft({
             Ask
           </button>
         </div>
+        {resize ? (
+          <div
+            className="canvas-card-resize"
+            data-corner={resize.corner}
+            title="Drag to resize"
+            onPointerDown={resize.onStart}
+          />
+        ) : null}
       </form>
     </article>
   )

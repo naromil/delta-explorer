@@ -357,11 +357,17 @@
 
 /*
  * A narrow card shows fewer buttons, so they leave its title readable (T55). The least needed
- * go first, each still reachable another way: copy (menu, Ctrl+C), edit
- * (E), then the page link. Stop, Retry, collapse and delete always stay.
+ * go first, each still reachable another way: copy (menu, Ctrl+C), the free
+ * board's regenerate (Shift+R), edit (E), then the page link. Stop, Retry, collapse and delete always stay.
  */
 @container canvas-card (max-width: 420px) {
   .canvas-card-actions [data-drop='4'] {
+    display: none;
+  }
+}
+
+@container canvas-card (max-width: 360px) {
+  .canvas-card-actions [data-drop='3'] {
     display: none;
   }
 }
@@ -1314,6 +1320,14 @@
   transition:
     transform var(--canvas-settle) var(--canvas-ease),
     opacity var(--dur-2) var(--ease-out);
+}
+
+/* How a card the model added relates to its parent: words on the free board's session line, not a
+   control. The linear board writes them in the card's title bar. */
+.canvas-relation-label {
+  color: var(--text-2);
+  font-style: italic;
+  pointer-events: none;
 }
 
 .canvas-connector-label.is-selected {

@@ -10,6 +10,7 @@ function meta(id: string, source: ConversationSource, minute: number): Conversat
 function labels(sessions: ConversationMeta[], openSearch?: () => void): string[] {
   return historyMenuItems(sessions, {
     canvasId: 'here',
+    noun: 'canvas',
     extras: [{ label: 'New canvas from this page', onSelect: () => {} }],
     deletable: true,
     newCanvas: () => {},
@@ -55,5 +56,38 @@ describe('historyMenuItems', () => {
     expect(items).not.toContain('Search conversations…')
     expect(items.filter((label) => label.startsWith('canvas '))).toHaveLength(20)
     expect(items.filter((label) => label.startsWith('chat '))).toHaveLength(4)
+  })
+
+  it('tells the two boards apart and moves this one to the other', () => {
+    const items = historyMenuItems(
+      [
+        meta('thread', 'canvas', 1),
+        { ...meta('drawn', 'canvas', 2), board: 'free' },
+        { ...meta('here', 'canvas', 3), board: 'free' },
+        meta('old', 'chat', 4)
+      ],
+      {
+        canvasId: 'here',
+        noun: 'canvas',
+        board: 'free',
+        extras: [],
+        deletable: true,
+        newCanvas: () => {},
+        openCanvas: () => {},
+        openConversation: () => {},
+        moveToOtherBoard: () => {},
+        deleteCanvas: () => {}
+      }
+    )
+    expect(items.map((item) => item.label)).toEqual([
+      'New canvas',
+      'drawn',
+      'old',
+      'thread',
+      'Open as a chat',
+      'Delete this canvas'
+    ])
+    expect(items[2].detail).toMatch(/^Plain chat · /)
+    expect(items[3].detail).toMatch(/^Chat · /)
   })
 })

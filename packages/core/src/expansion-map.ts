@@ -2,6 +2,7 @@
  * Every term the user expanded, across conversations: how often, where, and which terms led
  * to which (a term expanded inside another term's answer). Pure: the apps load the records.
  */
+import type { CanvasBoardKind } from './canvas'
 import type { ConversationSource } from './conversation'
 import { expansionTermKey, expansionTermLabel } from './expansion-terms'
 import type { ExpansionNode, RichTextTurn } from './rich-text'
@@ -10,6 +11,8 @@ import type { ExpansionNode, RichTextTurn } from './rich-text'
 export interface MappedConversation {
   id: string
   source: ConversationSource
+  /** The board a canvas opens on, which names it. */
+  board?: CanvasBoardKind
   title: string
   updatedAt: string
   state: { turns: RichTextTurn[] }
@@ -19,6 +22,7 @@ export interface MappedConversation {
 export interface TermPlace {
   id: string
   source: ConversationSource
+  board?: CanvasBoardKind
   title: string
   updatedAt: string
   /** Finished expansions of the term there. */
@@ -108,6 +112,7 @@ function visitNodes(
         draft.places.set(conversation.id, {
           id: conversation.id,
           source: conversation.source,
+          ...(conversation.board ? { board: conversation.board } : {}),
           title: conversation.title,
           updatedAt: conversation.updatedAt,
           count: 1,

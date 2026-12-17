@@ -5,6 +5,7 @@
 import type { AnswerLength } from '@delta/core/answer-length'
 import type {
   CanvasAxes,
+  CanvasBoardKind,
   CanvasExpansionSide,
   CanvasCard,
   CanvasColor,
@@ -32,7 +33,18 @@ import type { PendingTransform } from '@delta/core/transform'
 import type { ToolActivity } from '../lib/tool-activity'
 
 export const SAVE_DELAY_MS = 300
-export const UNTITLED = 'Untitled canvas'
+/** What a conversation on a board is called: the desktop calls the linear board's a chat (T100). */
+export type CanvasNoun = 'canvas' | 'chat'
+
+const UNTITLED: Readonly<Record<CanvasNoun, string>> = {
+  canvas: 'Untitled canvas',
+  chat: 'Untitled chat'
+}
+
+/** Still the title it started with, under either name: its first question may name it. */
+export function isUntitled(title: string): boolean {
+  return Object.values(UNTITLED).includes(title)
+}
 export const HISTORY_LIMIT = 100
 /** Page text kept on a page card; every session that continues it sends this much. */
 export const PAGE_TEXT_LIMIT = 21_000
@@ -148,20 +160,27 @@ export function allocateTurnId(): number {
   return nextTurnId++
 }
 
-export const emptyDoc = (): CanvasDoc => ({
+export const emptyDoc = (board?: CanvasBoardKind): CanvasDoc => ({
   turns: [],
-  layout: { cards: [], frames: [], links: [], stack: [], viewport: DEFAULT_VIEWPORT }
+  layout: {
+    ...(board ? { board } : {}),
+    cards: [],
+    frames: [],
+    links: [],
+    stack: [],
+    viewport: DEFAULT_VIEWPORT
+  }
 })
 
 export function snapshotOf({ turns, layout }: CanvasDoc): CanvasSnapshot {
   return { turns, cards: layout.cards, frames: layout.frames, links: layout.links }
 }
 
-export function newMeta(): CanvasMeta {
+export function newMeta(noun: CanvasNoun = 'canvas'): CanvasMeta {
   const now = new Date().toISOString()
   return {
     id: crypto.randomUUID(),
-    title: UNTITLED,
+    title: UNTITLED[noun],
     createdAt: now,
     updatedAt: now,
     kbFed: false,
@@ -179,6 +198,8 @@ export function requestBelongsTo(request: PendingRequest, card: CanvasCard): boo
 
 /** What `useCanvas` returns: the open canvas and everything that changes it. */
 export interface CanvasState {
+  /** What the interface calls it. */
+  noun: CanvasNoun
   loaded: boolean
   /** Every conversation, of every type, newest first. */
   sessions: ConversationMeta[]
@@ -217,6 +238,11 @@ export interface CanvasState {
   ensureLoaded: () => void
   refreshSessions: () => Promise<ConversationMeta[]>
   newCanvas: () => void
+  /**
+   * Puts the open conversation on the other board (T100), saves it and starts a new one here.
+   * Resolves to its id, for the app to open on that board; null while an answer is being written.
+   */
+  moveToOtherBoard: () => Promise<string | null>
   /** A fresh canvas holding a web page; the board then opens a question beside it. */
   startFromPage: (page: CanvasPageInput) => void
   clearStartedPage: () => void

@@ -168,7 +168,14 @@ export interface CanvasWebChat {
   exchanges: Array<string | null>
 }
 
+/**
+ * Which board shows a canvas (T100). `free` is the one its cards are placed on by hand; without it
+ * a canvas is read as a thread on the linear board, which the desktop calls a chat.
+ */
+export type CanvasBoardKind = 'free'
+
 export interface CanvasLayout {
+  board?: CanvasBoardKind
   cards: CanvasCard[]
   viewport: CanvasViewport
   frames: CanvasFrame[]
@@ -190,6 +197,8 @@ export const MIN_MESSAGE_SIZE = { w: 200, h: 120 }
 export const MIN_EXPANSION_SIZE = { w: 140, h: 84 }
 /** The full width (T98), what a chat or a document viewer gives its text: the first of `CARD_WIDTHS`. */
 export const DEFAULT_MESSAGE_SIZE = { w: 720, h: 440 }
+/** A card put down by a click on the free board, where several stand side by side (#89). */
+export const FREE_MESSAGE_SIZE = { w: 560, h: 440 }
 export const DEFAULT_EXPANSION_SIZE = { w: 480, h: 280 }
 export const DEFAULT_PAGE_SIZE = { w: 720, h: 640 }
 export const MIN_NOTE_SIZE = { w: 100, h: 60 }
@@ -1763,7 +1772,7 @@ function dropOrphans(cards: CanvasCard[]): CanvasCard[] {
 }
 
 /** The same card with its optional fields made sound; the same object when they already are. */
-function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
+function soundCard(card: CanvasCard, ids: ReadonlySet<string>, free: boolean): CanvasCard {
   let next = card
   if (card.color !== undefined && !isColor(card.color)) next = withoutField(next, 'color')
   if ((next.kind === 'note' || next.kind === 'message') && next.order !== undefined) {
@@ -1793,7 +1802,7 @@ function soundCard(card: CanvasCard, ids: ReadonlySet<string>): CanvasCard {
         : {}
     next = axes.w || axes.h ? { ...next, unfixed: axes } : withoutField(next, 'unfixed')
   }
-  if (next.kind !== 'page' && next.rect.w === DROPPED_CARD_WIDTH) {
+  if (!free && next.kind !== 'page' && next.rect.w === DROPPED_CARD_WIDTH) {
     next = { ...next, rect: { ...next.rect, w: CARD_WIDTHS[CARD_WIDTHS.length - 1] } }
   }
   // Older canvases marked an expansion drawn inside its host; that no longer means anything.
@@ -1910,7 +1919,8 @@ export function normalizeCanvasLayout(raw: unknown, turns: Turn[]): CanvasLayout
     Number.isFinite(viewport?.x) && Number.isFinite(viewport?.y) && Number.isFinite(viewport?.zoom)
   const webChat = soundWebChat(value.webChat, ids)
   return {
-    cards: cards.map((card) => soundCard(card, ids)),
+    ...(value.board === 'free' ? { board: 'free' as const } : {}),
+    cards: cards.map((card) => soundCard(card, ids, value.board === 'free')),
     frames: soundFrames(value.frames),
     links: soundLinks(value.links, ids),
     stack: soundStack(value.stack, ids),

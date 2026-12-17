@@ -7,6 +7,10 @@ this guide holds what is particular to the canvas. Paths follow the root guide: 
 desktop's main process. A change here ships in both apps, so test it in both (see
 `apps/extension/AGENTS.md` for driving Firefox).
 
+There are two boards over one document (T100). `CanvasView` is the linear board, the desktop's Chat and
+the extension's canvas, and what this guide describes; `FreeCanvasView` is the free canvas of v0.10.1,
+the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
+
 ## Files
 
 | File                                   | Role                                                                                                                     |
@@ -50,6 +54,18 @@ desktop's main process. A change here ships in both apps, so test it in both (se
 | Context links, composer attachments   | `shared/canvas-context.ts`, `shared/prompts.ts` (`buildCanvasContextNote`), `CanvasDraft.tsx`, `linkMenuItems`                                 |
 
 ## Conventions
+
+- **A canvas belongs to one board at a time (T100).** `layout.board` is `'free'` for the free one and
+  absent for the linear one, so every canvas saved before opens as a chat. The desktop holds one
+  `useCanvas` per board (`options.board`, `options.noun`); `openCanvas` refuses a record of the other
+  board, so no record is ever written by two hooks. The history menu's "Open as a canvas" / "Open as
+  a chat" (`offerOtherBoard`) goes through `moveToOtherBoard`: refused while an answer is written,
+  else the layout is converted and saved, this hook starts a new one, and `conversation-open` opens it
+  on the other board. `toFreeBoard` (`shared/canvas-board.ts`) keeps every card where it stands, and
+  only when cards lie over each other, as those read as a thread do, lays them out from the tree and
+  tidies them. `toLinearBoard` changes no card, so going back and forth loses nothing.
+- **The interface calls it by `canvas.noun`**: "chat" on the desktop's linear board, else "canvas".
+  Never write either word into a string both boards show.
 
 - **The canvas is linear (T89, _Convenient Interaction of Canvas_: "downgrade linearly").** Where
   a card stands is never stored: `linearLayout` (core) derives it from the tree of cards and what is

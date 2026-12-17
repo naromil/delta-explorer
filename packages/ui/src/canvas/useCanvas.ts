@@ -10,7 +10,9 @@ import type { AnswerLength } from '@delta/core/answer-length'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CanvasAxes,
+  CanvasBoardKind,
   CanvasCard,
+  CanvasLayout,
   CanvasLink,
   CanvasMessageCard,
   CanvasRect,
@@ -25,6 +27,8 @@ import {
   withoutField,
   withSizeFixed
 } from '@delta/core/canvas'
+import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
+import { toFreeBoard, toLinearBoard } from '@delta/core/canvas-board'
 import type { CanvasPatch, CanvasPatchDirection } from '@delta/core/canvas-history'
 import { applyCanvasPatch, diffCanvas } from '@delta/core/canvas-history'
 import type { CanvasContextLink } from '@delta/core/canvas-context'
@@ -37,7 +41,7 @@ import {
   withSpawnDistances
 } from '@delta/core/canvas-request'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
-import { soundSpawn, spawnRect, spawnRole } from '@delta/core/canvas-spawn'
+import { settleSpawns, soundSpawn, spawnRect, spawnRole } from '@delta/core/canvas-spawn'
 import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
@@ -80,9 +84,9 @@ import {
   HISTORY_LIMIT,
   PAGE_TEXT_LIMIT,
   SAVE_DELAY_MS,
-  UNTITLED,
   allocateTurnId,
   emptyDoc,
+  isUntitled,
   newMeta,
   requestBelongsTo,
   snapshotOf
@@ -90,12 +94,14 @@ import {
 import type {
   CanvasAskRequest,
   CanvasAsker,
+  CanvasCardUpdate,
   CanvasDoc,
   CanvasDocView,
   CanvasExpandPlacement,
   CanvasHistoryStep,
   CanvasImport,
   CanvasMeta,
+  CanvasNoun,
   CanvasOpening,
   CanvasPageInput,
   CanvasSpawnedForm,
@@ -114,6 +120,10 @@ import {
 export interface CanvasOptions {
   /** Start on a new, empty canvas instead of reopening the newest one (the desktop app). */
   startFresh?: boolean
+  /** The board its canvases are on (T100): only those open here, and new ones start on it. */
+  board?: CanvasBoardKind
+  /** What the interface calls one; a canvas unless given. */
+  noun?: CanvasNoun
 }
 
 /** One answer's guidance scope as a key: its turn, and its expansion when it is one. */
@@ -123,11 +133,14 @@ function scopeKey(scope: GuidanceScope): string {
 
 export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): CanvasState {
   const startFresh = options?.startFresh ?? false
+  const board = options?.board
+  const noun = options?.noun ?? 'canvas'
+  const isFree = board === 'free'
   const host = useUiHost()
-  const [doc, setDoc] = useState<CanvasDoc>(emptyDoc)
+  const [doc, setDoc] = useState<CanvasDoc>(() => emptyDoc(board))
   const [loaded, setLoaded] = useState(false)
   const [sessions, setSessions] = useState<ConversationMeta[]>([])
-  const [meta, setMeta] = useState<CanvasMeta>(newMeta)
+  const [meta, setMeta] = useState<CanvasMeta>(() => newMeta(noun))
   const [streamingTurnIds, setStreamingTurnIds] = useState<ReadonlySet<number>>(new Set())
   const [fitCardIds, setFitCardIds] = useState<ReadonlySet<string>>(new Set())
   const [startedPageId, setStartedPageId] = useState<string | null>(null)
@@ -147,6 +160,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   const listenerRef = useRef<StreamListener | null>(null)
   /** Exploration cards an answer asked for, held until it finishes so they see all of it. */
   const pendingExploresRef = useRef(new Map<number, Extract<CanvasSpawn, { kind: 'explore' }>[]>())
+  /** On the free board: cards the agent placed that the user has not moved, the only ones tidied. */
+  const agentPlacedRef = useRef(new Set<string>())
+  /** Answers (top cards, not spawned ones) whose cards get tidied once they have all settled. */
+  const settlingRef = useRef(new Set<string>())
+  const [settleTick, setSettleTick] = useState(0)
   const expansionCounterRef = useRef(1)
   const saveTimerRef = useRef<number | null>(null)
   const loadStartedRef = useRef(false)
@@ -802,7 +820,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         ...(unfixed.w || unfixed.h ? { unfixed: { ...unfixed } } : {}),
         ...(centred && (unfixed.w || unfixed.h) ? { centred: true as const } : {})
       }
-      if (metaRef.current.title === UNTITLED) nameCanvas(question)
+      if (isUntitled(metaRef.current.title)) nameCanvas(question)
       updateDoc((prev) => ({
         turns: [
           ...prev.turns,
@@ -851,7 +869,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         title: page.title.slice(0, 300),
         url: page.url.slice(0, 2000)
       }
-      if (metaRef.current.title === UNTITLED) {
+      if (isUntitled(metaRef.current.title)) {
         updateMeta({ title: buildConversationTitle(card.title || card.url || 'Web page') })
       }
       recorded('Add page', () => {
@@ -1133,7 +1151,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     setViewport,
     updateCards,
     raiseCards,
-    moveItems,
+    moveItems: moveLayoutItems,
     addNote,
     moveBeside,
     updateNote,
@@ -1147,6 +1165,59 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     setCollapsed,
     duplicate
   } = useCanvasLayout({ docRef, requestsRef, updateDoc, requestSave, recorded })
+
+  /** A move the user made: whatever it moved is theirs now, and the settling tidy leaves it. */
+  const moveItems = useCallback(
+    (label: string, cards: CanvasCardUpdate[], frames?: CanvasFrameUpdate[]): void => {
+      for (const card of cards) agentPlacedRef.current.delete(card.id)
+      moveLayoutItems(label, cards, frames)
+    },
+    [moveLayoutItems]
+  )
+
+  /**
+   * The free board only: tidies each settling answer once nothing in its family is still being answered, waiting
+   * for an exploration, or waiting to fit its text: the answer stays put, and the cards the
+   * agent placed under it that nobody moved are laid out around it, as one step to undo.
+   */
+  useEffect(() => {
+    if (!isFree) return
+    const { cards, frames, links } = docRef.current.layout
+    for (const rootId of [...settlingRef.current]) {
+      if (!cards.some((card) => card.id === rootId)) {
+        settlingRef.current.delete(rootId)
+        continue
+      }
+      const family = new Set([rootId])
+      for (let grew = true; grew;) {
+        grew = false
+        for (const card of cards) {
+          if (card.kind !== 'message' || family.has(card.id)) continue
+          if (card.parentId === undefined || !family.has(card.parentId)) continue
+          family.add(card.id)
+          grew = true
+        }
+      }
+      const turnIds = new Set(
+        cards.flatMap((card) =>
+          card.kind === 'message' && family.has(card.id) ? [card.turnId] : []
+        )
+      )
+      const busy =
+        [...requestsRef.current.values()].some(
+          (request) => request.kind === 'send' && turnIds.has(request.turnId)
+        ) ||
+        [...turnIds].some((turnId) => pendingExploresRef.current.has(turnId)) ||
+        [...family].some((id) => fitCardIds.has(id))
+      if (busy) continue
+      settlingRef.current.delete(rootId)
+      const result = settleSpawns({ cards, frames, links }, rootId, agentPlacedRef.current)
+      if (result.ok) {
+        moveLayoutItems('Arrange answer', result.cards, result.frames)
+        requestSave(false)
+      }
+    }
+  }, [isFree, settleTick, fitCardIds, moveLayoutItems, requestSave])
 
   const requestFit = useCallback((id: string): void => {
     setFitCardIds((prev) => new Set(prev).add(id))
@@ -1200,6 +1271,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (saveTimerRef.current !== null) void flushSave()
       cancelRequests(() => true)
       setFitCardIds(new Set())
+      agentPlacedRef.current.clear()
+      settlingRef.current.clear()
       setNoteLabels(NO_ACTIVITY_LABELS)
       setRewriting([])
       undoStackRef.current = []
@@ -1217,10 +1290,24 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   const newCanvas = useCallback((): void => {
     // Counts as loaded: the newest canvas must not be opened over it.
     loadStartedRef.current = true
-    replaceDoc(emptyDoc(), newMeta())
+    replaceDoc(emptyDoc(board), newMeta(noun))
     setLoaded(true)
     void refreshSessions()
-  }, [refreshSessions, replaceDoc])
+  }, [board, noun, refreshSessions, replaceDoc])
+
+  const moveToOtherBoard = useCallback(async (): Promise<string | null> => {
+    if (requestsRef.current.size > 0) return null
+    const { id } = metaRef.current
+    updateDoc((prev) => ({
+      ...prev,
+      layout: isFree ? toLinearBoard(prev.layout) : toFreeBoard(prev.layout)
+    }))
+    const saved = flushSave()
+    // Left at once, so this board cannot write it again while the other one holds it.
+    newCanvas()
+    await saved
+    return id
+  }, [flushSave, isFree, newCanvas, updateDoc])
 
   const beginAt = useCallback((next: CanvasOpening): void => setOpening(next), [])
   const clearOpening = useCallback((): void => setOpening(null), [])
@@ -1242,7 +1329,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const imported = build(docRef.current)
       const { turns, cards, webChat } = imported
       const firstQuestion = turns.find((turn) => turn.role === 'user')
-      if (metaRef.current.title === UNTITLED && firstQuestion) {
+      if (isUntitled(metaRef.current.title) && firstQuestion) {
         updateMeta({ title: buildConversationTitle(firstQuestion.content) })
       }
       updateDoc((prev) => ({
@@ -1270,12 +1357,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     (page: CanvasPageInput): void => {
       // Counts as loaded: the newest canvas must not be opened over it.
       loadStartedRef.current = true
-      replaceDoc(emptyDoc(), newMeta())
+      replaceDoc(emptyDoc(board), newMeta(noun))
       setStartedPageId(addPage(undefined, page))
       setLoaded(true)
       void refreshSessions()
     },
-    [addPage, refreshSessions, replaceDoc]
+    [addPage, board, noun, refreshSessions, replaceDoc]
   )
 
   const clearStartedPage = useCallback((): void => setStartedPageId(null), [])
@@ -1288,7 +1375,9 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         void refreshSessions()
       }
       return host.loadConversation(id).then((record) => {
-        if (!record || record.source !== 'canvas') {
+        const layout =
+          record?.source === 'canvas' ? (record.canvas as CanvasLayout | undefined) : undefined
+        if (record?.source !== 'canvas' || layout?.board !== board) {
           void refreshSessions()
           setLoaded(true)
           return false
@@ -1310,16 +1399,16 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         return true
       })
     },
-    [host, refreshSessions, replaceDoc]
+    [board, host, refreshSessions, replaceDoc]
   )
 
   const deleteCanvas = useCallback((): void => {
     const { id, persisted } = metaRef.current
     if (saveTimerRef.current !== null) window.clearTimeout(saveTimerRef.current)
     saveTimerRef.current = null
-    replaceDoc(emptyDoc(), newMeta())
+    replaceDoc(emptyDoc(board), newMeta(noun))
     if (persisted) void host.deleteConversation(id).then(refreshSessions)
-  }, [host, refreshSessions, replaceDoc])
+  }, [board, host, noun, refreshSessions, replaceDoc])
 
   const ensureLoaded = useCallback((): void => {
     if (loadStartedRef.current) return
@@ -1328,7 +1417,9 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       .listConversations()
       .then((list) => {
         setSessions(list)
-        const newest = startFresh ? undefined : list.find((item) => item.source === 'canvas')
+        const newest = startFresh
+          ? undefined
+          : list.find((item) => item.source === 'canvas' && item.board === board)
         if (newest) void openCanvas(newest.id)
         else setLoaded(true)
       })
@@ -1336,7 +1427,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         console.warn('Failed to load canvases:', err)
         setLoaded(true)
       })
-  }, [host, openCanvas, startFresh])
+  }, [board, host, openCanvas, startFresh])
 
   /* ---- Streaming ---- */
 
@@ -1379,6 +1470,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         ...(spawn.relation ? { relation: spawn.relation } : {}),
         unfixed: { ...BOTH_AXES }
       }
+      agentPlacedRef.current.add(card.id)
       updateDoc((prev) => ({
         turns: [
           ...prev.turns,
@@ -1399,11 +1491,24 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       for (const spawn of explores) {
         const rect = spawnRect(docRef.current.layout.cards, parent.id, 'explore', spawnRole(spawn))
         if (!rect) return
-        askRef.current(rect, spawn.question, parent.id, [], [], {
+        const id = askRef.current(rect, spawn.question, parent.id, [], [], {
           spawned: true,
           ...(spawn.relation ? { relation: spawn.relation } : {})
         })
+        agentPlacedRef.current.add(id)
       }
+    }
+    /** The answer's family is tidied when it settles; a spawned card's family is its parent's. */
+    const settleFamilyOf = (turnId: number): void => {
+      const cards = docRef.current.layout.cards
+      let card = answeringCard(turnId)
+      while (card?.kind === 'message' && card.spawned && card.parentId !== undefined) {
+        const parentId: string = card.parentId
+        card = cards.find((other) => other.id === parentId)
+      }
+      if (!card) return
+      settlingRef.current.add(card.id)
+      setSettleTick((tick) => tick + 1)
     }
     const editTurn = (turnId: number, change: (turn: Turn) => Turn): void => {
       updateDoc((prev) => ({
@@ -1447,6 +1552,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         } else {
           pendingExploresRef.current.delete(request.turnId)
         }
+        settleFamilyOf(request.turnId)
       },
       error: ({ requestId, error }) => {
         const request = requestsRef.current.get(requestId)
@@ -1454,6 +1560,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         editTurn(request.turnId, (turn) => ({ ...turn, content: error, error: true }))
         pendingExploresRef.current.delete(request.turnId)
         settle(requestId)
+        settleFamilyOf(request.turnId)
       },
       card: ({ requestId, card: raw }) => {
         const request = requestsRef.current.get(requestId)
@@ -1508,6 +1615,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   }, [host, requestFit, requestSave, syncStreaming, updateDoc])
 
   return {
+    noun,
     loaded,
     sessions,
     canvasId: meta.id,
@@ -1533,6 +1641,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     ensureLoaded,
     refreshSessions,
     newCanvas,
+    moveToOtherBoard,
     startFromPage,
     clearStartedPage,
     beginAt,

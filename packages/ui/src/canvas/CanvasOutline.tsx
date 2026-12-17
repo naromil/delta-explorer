@@ -3,6 +3,7 @@ import type { CanvasOutlineKind, CanvasOutlineRow } from '@delta/core/canvas-out
 import { searchCanvasOutline } from '@delta/core/canvas-outline'
 import type { CanvasIconName } from './CanvasIcons'
 import CanvasIcon from './CanvasIcons'
+import type { CanvasNoun } from './canvas-state'
 
 const KIND_ICON: Readonly<Record<CanvasOutlineKind, CanvasIconName | null>> = {
   frame: 'frame',
@@ -13,6 +14,7 @@ const KIND_ICON: Readonly<Record<CanvasOutlineKind, CanvasIconName | null>> = {
 }
 
 interface CanvasOutlineProps {
+  noun: CanvasNoun
   rows: CanvasOutlineRow[]
   selectedIds: ReadonlySet<string>
   /** Cards with an answer being written. */
@@ -26,6 +28,7 @@ interface CanvasOutlineProps {
 
 /** Every card as a list: click to go there, or type to find a card and dim the rest. */
 function CanvasOutline({
+  noun,
   rows,
   selectedIds,
   streamingIds,
@@ -79,8 +82,8 @@ function CanvasOutline({
         <CanvasIcon name="search" />
         <input
           ref={inputRef}
-          aria-label="Search this canvas"
-          placeholder="Search this canvas"
+          aria-label={`Search this ${noun}`}
+          placeholder={`Search this ${noun}`}
           value={query}
           onChange={(e) => {
             setQuery(e.target.value)
@@ -118,7 +121,7 @@ function CanvasOutline({
       <div ref={listRef} className="canvas-outline-list">
         {shown.length === 0 ? (
           <p className="canvas-outline-empty">
-            {searching ? 'Nothing on this canvas matches.' : 'Nothing on this canvas yet.'}
+            {searching ? `Nothing in this ${noun} matches.` : `Nothing in this ${noun} yet.`}
           </p>
         ) : null}
         {shown.map((row, index) => {

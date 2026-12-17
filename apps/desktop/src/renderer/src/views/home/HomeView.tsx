@@ -1,13 +1,13 @@
 import { useState, useEffect } from 'react'
 import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
-import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
+import { conversationLabel } from '@delta/core/conversation'
 import { formatRelativeTime } from '@delta/ui/lib/format'
 import type { Features } from '../../hooks/useFeatures'
 
 type HomeTarget = 'chat' | 'canvas' | 'knowledge' | 'lookup-guide'
 
 interface HomeViewProps {
-  /** Chat and Look-up are switched off by default; Home offers only what is on. */
+  /** Look-up is switched off by default; Home offers only what is on. */
   features: Features
   onNavigate?: (view: HomeTarget) => void
   onOpenConversation?: (target: ConversationTarget) => void
@@ -130,27 +130,28 @@ function HomeView({
       </div>
       <div className="view-shell-content">
         <div className="home-actions">
-          {features.chat ? (
-            <button className="home-action" onClick={() => onNavigate?.('chat')}>
-              <span className="home-action-icon">
-                <ChatIcon />
+          <button className="home-action" onClick={() => onNavigate?.('chat')}>
+            <span className="home-action-icon">
+              <ChatIcon />
+            </span>
+            <span className="home-action-body">
+              <span className="home-action-title">Start a chat</span>
+              <span className="home-action-desc">
+                Ask anything and expand what you want to know.
               </span>
-              <span className="home-action-body">
-                <span className="home-action-title">Start a chat</span>
-                <span className="home-action-desc">Ask anything — Delta Explorer remembers.</span>
+            </span>
+          </button>
+          <button className="home-action" onClick={() => onNavigate?.('canvas')}>
+            <span className="home-action-icon">
+              <CanvasIcon />
+            </span>
+            <span className="home-action-body">
+              <span className="home-action-title">Open the canvas</span>
+              <span className="home-action-desc">
+                Lay cards out yourself: draw, move and frame them.
               </span>
-            </button>
-          ) : (
-            <button className="home-action" onClick={() => onNavigate?.('canvas')}>
-              <span className="home-action-icon">
-                <CanvasIcon />
-              </span>
-              <span className="home-action-body">
-                <span className="home-action-title">Open the canvas</span>
-                <span className="home-action-desc">Ask anything and explore it card by card.</span>
-              </span>
-            </button>
-          )}
+            </span>
+          </button>
           <button className="home-action" onClick={() => onNavigate?.('knowledge')}>
             <span className="home-action-icon">
               <BookIcon />
@@ -183,8 +184,8 @@ function HomeView({
                   <button className="home-recent-item" onClick={() => onOpenConversation(meta)}>
                     <span className="home-recent-title">{meta.title}</span>
                     <span className="home-recent-meta">
-                      {CONVERSATION_SOURCE_LABELS[meta.source]} ·{' '}
-                      {formatRelativeTime(meta.updatedAt)} · {meta.turnCount} turns
+                      {conversationLabel(meta)} · {formatRelativeTime(meta.updatedAt)} ·{' '}
+                      {meta.turnCount} turns
                     </span>
                   </button>
                 </li>

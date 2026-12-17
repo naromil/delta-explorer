@@ -11,9 +11,9 @@ const FEATURE_ROWS: ReadonlyArray<{
   {
     key: 'chat',
     setting: 'chatEnabled',
-    label: 'Chat',
-    on: 'The Chat view is in the sidebar',
-    off: 'Chat is hidden; the canvas is where you ask'
+    label: 'Plain chat',
+    on: 'The plain chat view is in the sidebar',
+    off: 'Hidden; Chat and Canvas are where you ask'
   },
   {
     key: 'lookup',
@@ -25,7 +25,7 @@ const FEATURE_ROWS: ReadonlyArray<{
 ]
 
 /**
- * Chat and Look-up, both off by default. Each saves as a one-field patch, like the other
+ * Plain chat and Look-up, both off by default. Each saves as a one-field patch, like the other
  * toggles, and announces itself so the sidebar follows without a reload.
  */
 function FeatureToggles(): React.JSX.Element {
@@ -62,8 +62,8 @@ function FeatureToggles(): React.JSX.Element {
         </label>
       ))}
       <p className="settings-hint">
-        Delta Explorer starts with the canvas alone. Turn on Chat for a linear conversation view,
-        and Look-up for a popup you can open over any window with a global hotkey.
+        Chat and Canvas are always there. Turn on Plain chat for the older view with one list of
+        messages, and Look-up for a popup you can open over any window with a global hotkey.
       </p>
       {error && <p className="settings-hint settings-hint--notice">{error}</p>}
     </div>

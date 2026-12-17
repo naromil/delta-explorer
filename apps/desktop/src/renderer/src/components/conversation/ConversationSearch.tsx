@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import type { ConversationSearchResult, ConversationTarget } from '@delta/core/conversation'
-import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
+import { conversationLabel } from '@delta/core/conversation'
 import { confirmAction } from '@delta/ui/conversation'
 import { formatRelativeTime } from '@delta/ui/lib/format'
 import { findQueryForResult } from './find-text'
@@ -221,8 +221,8 @@ function ConversationSearch({
                   <span className="conversation-search-snippet">{conversation.snippet}</span>
                 )}
                 <span className="conversation-search-meta">
-                  {CONVERSATION_SOURCE_LABELS[conversation.source]} ·{' '}
-                  {formatRelativeTime(conversation.updatedAt)} · {conversation.turnCount} turns
+                  {conversationLabel(conversation)} · {formatRelativeTime(conversation.updatedAt)} ·{' '}
+                  {conversation.turnCount} turns
                 </span>
               </div>
             ))

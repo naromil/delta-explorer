@@ -1,12 +1,13 @@
-import type { CanvasCard, CanvasLinkContext } from '@delta/core/canvas'
+import type { CanvasBoardKind, CanvasCard, CanvasLinkContext } from '@delta/core/canvas'
 import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
-import { CONVERSATION_SOURCE_LABELS } from '@delta/core/conversation'
+import { CONVERSATION_SOURCE_LABELS, conversationLabel } from '@delta/core/conversation'
 import type { ContextMenuItem } from '../conversation/ContextMenu'
 import { formatRelativeTime } from '../lib/format'
+import type { CanvasNoun } from './canvas-state'
 
-/** Other canvases in the history menu, newest first; search reaches the rest. */
-const HISTORY_CANVAS_LIMIT = 8
-/** Chats and look-ups in the history menu, after the canvases. */
+/** Others of the same kind in the history menu, newest first; search reaches the rest. */
+const HISTORY_SAME_LIMIT = 8
+/** Conversations of every other kind in the history menu, after those. */
 const HISTORY_OTHERS_LIMIT = 4
 
 /** Right-click menus, one list per thing on the plane. Each names the key that does the same. */
@@ -109,45 +110,65 @@ export function linkMenuItems(actions: {
 }
 
 /**
- * The title bar's history: a new canvas and the app's extras, search (always, on top), the newest
- * other canvases and the newest chats and look-ups (opened through the host), each capped so the
- * menu stays short, and deleting this canvas. Search reaches everything left out, canvases too;
- * where there is no search, every canvas is listed.
+ * The title bar's history: a new one and the app's extras, search (always, on top), the newest
+ * others of the same kind and the newest conversations of every other kind (opened through the
+ * host), each capped so the menu stays short, then moving this one to the other board and
+ * deleting it. Search reaches everything left out; where there is no search, all of the same
+ * kind are listed. The app with both boards
+ * has names of its own for them (`conversationLabel`, T100).
  */
 export function historyMenuItems(
   sessions: ConversationMeta[],
   options: {
     canvasId: string
+    noun: CanvasNoun
+    board?: CanvasBoardKind
     extras: ContextMenuItem[]
     deletable: boolean
     newCanvas: () => void
     openCanvas: (id: string) => void
     openConversation: (target: ConversationTarget) => void
     openSearch?: () => void
+    /** Only where the app has both boards. */
+    moveToOtherBoard?: () => void
     deleteCanvas: () => void
   }
 ): ContextMenuItem[] {
-  const newest = [...sessions].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-  const canvases = newest.filter((item) => item.source === 'canvas' && item.id !== options.canvasId)
-  const others = newest.filter((item) => item.source !== 'canvas')
-  const { openSearch } = options
+  const { noun, board, openSearch, moveToOtherBoard } = options
+  const newest = sessions
+    .filter((item) => item.id !== options.canvasId)
+    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+  const ownKind = (item: ConversationMeta): boolean =>
+    item.source === 'canvas' && item.board === board
+  const same = newest.filter(ownKind)
+  const others = newest.filter((item) => !ownKind(item))
+  const labelOf = (item: ConversationMeta): string =>
+    moveToOtherBoard ? conversationLabel(item) : CONVERSATION_SOURCE_LABELS[item.source]
   return [
-    { label: 'New canvas', onSelect: options.newCanvas },
+    { label: `New ${noun}`, onSelect: options.newCanvas },
     ...options.extras,
     ...(openSearch
       ? [{ label: 'Search conversations…', shortcut: 'Ctrl+K', onSelect: openSearch }]
       : []),
-    // Without search nothing else reaches the other canvases, so they are all listed.
-    ...(openSearch ? canvases.slice(0, HISTORY_CANVAS_LIMIT) : canvases).map((item) => ({
+    // Without search nothing else reaches the others of this kind, so they are all listed.
+    ...(openSearch ? same.slice(0, HISTORY_SAME_LIMIT) : same).map((item) => ({
       label: item.title,
       detail: formatRelativeTime(item.updatedAt),
       onSelect: () => options.openCanvas(item.id)
     })),
     ...others.slice(0, HISTORY_OTHERS_LIMIT).map((item) => ({
       label: item.title,
-      detail: `${CONVERSATION_SOURCE_LABELS[item.source]} · ${formatRelativeTime(item.updatedAt)}`,
+      detail: `${labelOf(item)} · ${formatRelativeTime(item.updatedAt)}`,
       onSelect: () => options.openConversation({ id: item.id, source: item.source })
     })),
-    ...(options.deletable ? [{ label: 'Delete this canvas', onSelect: options.deleteCanvas }] : [])
+    ...(moveToOtherBoard && options.deletable
+      ? [
+          {
+            label: board === 'free' ? 'Open as a chat' : 'Open as a canvas',
+            onSelect: moveToOtherBoard
+          }
+        ]
+      : []),
+    ...(options.deletable ? [{ label: `Delete this ${noun}`, onSelect: options.deleteCanvas }] : [])
   ]
 }

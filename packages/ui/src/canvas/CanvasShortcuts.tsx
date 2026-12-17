@@ -80,7 +80,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['Delete'], what: 'Delete' },
       { keys: ['Ctrl', 'Z'], what: 'Undo; add Shift to redo' },
       { keys: ['O'], what: 'Outline of every card' },
-      { keys: ['Ctrl', 'F'], what: 'Search this canvas' },
+      { keys: ['Ctrl', 'F'], what: 'Search its cards' },
       { keys: ['Menu'], what: 'The right-click menu of the card; Shift+F10 too' },
       { keys: ['Esc'], what: 'Cancel, then clear the selection' }
     ]

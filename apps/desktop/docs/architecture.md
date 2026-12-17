@@ -471,6 +471,9 @@ These are load-bearing; breaking one causes a bug that is hard to trace:
 
 ## Canvas
 
+This section describes the free board (the desktop's Canvas tab). The linear board, its Chat tab, shows
+the same records without placing anything; see `packages/ui/AGENTS.md`.
+
 A canvas is a conversation record (`source: 'canvas'`) with a `canvas` layout. Each card is
 a message (one question and its answer), an expansion (an `ExpansionNode` in a turn) or a note (the
 user's own text, holding no turn). The layout also holds frames and connections.

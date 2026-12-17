@@ -7,7 +7,8 @@ import HomeView from './views/home/HomeView'
 import KnowledgeView from './views/knowledge/KnowledgeView'
 import ExploredView from './views/explored/ExploredView'
 import LookupGuideView from './views/lookup-guide/LookupGuideView'
-import { CanvasView, useCanvas } from '@delta/ui/canvas'
+import { CanvasView, FreeCanvasView, useCanvas } from '@delta/ui/canvas'
+import type { CanvasOptions } from '@delta/ui/canvas'
 import { ExpansionHistoryContext, ToolActivityContext } from '@delta/ui/conversation'
 import { useChatStreaming } from './hooks/useChatStreaming'
 import { useExpansionHistory } from './hooks/useExpansionHistory'
@@ -16,24 +17,28 @@ import SidebarRecents from './components/SidebarRecents'
 import { ShortcutsDialog } from './components/KeyboardShortcuts'
 import type { FindRequest } from './components/conversation/find-text'
 import type { ImageAttachment } from '@delta/core/attachments'
-import type { ConversationTarget } from '@delta/core/conversation'
+import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
 import type { TermPlace } from '@delta/core/expansion-map'
 import { hasNoConnections } from '../../shared/models'
 
-type View = 'home' | 'chat' | 'canvas' | 'explored' | 'knowledge' | 'lookup-guide' | 'settings'
+/** `chat` is the linear board and `canvas` the free one (T100); `plain-chat` the old chat view. */
+type View =
+  'home' | 'chat' | 'canvas' | 'plain-chat' | 'explored' | 'knowledge' | 'lookup-guide' | 'settings'
 
 const mainNavEntries: Array<{ view: View; label: string; icon: string; feature?: keyof Features }> =
   [
     { view: 'home', label: 'Home', icon: 'home' },
-    { view: 'chat', label: 'Chat', icon: 'chat', feature: 'chat' },
+    { view: 'plain-chat', label: 'Plain Chat', icon: 'plain-chat', feature: 'chat' },
     { view: 'explored', label: 'Explored', icon: 'explored' },
     { view: 'knowledge', label: 'Knowledge Base', icon: 'knowledge' },
     { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' },
-    { view: 'canvas', label: 'Canvas', icon: 'canvas' }
+    { view: 'canvas', label: 'Canvas', icon: 'canvas' },
+    { view: 'chat', label: 'Chat', icon: 'chat' }
   ]
 
-/** Each launch starts on a new canvas; the last one is a click away in the recents. */
-const CANVAS_OPTIONS = { startFresh: true }
+/** Each launch starts on a new chat; the last one is a click away in the recents. */
+const CHAT_OPTIONS: CanvasOptions = { startFresh: true, noun: 'chat' }
+const CANVAS_OPTIONS: CanvasOptions = { startFresh: true, board: 'free' }
 
 const settingsNavEntry: { view: View; label: string; icon: string } = {
   view: 'settings',
@@ -65,6 +70,18 @@ const ICONS: Record<string, React.JSX.Element> = {
       strokeLinejoin="round"
     >
       <path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z" />
+    </svg>
+  ),
+  'plain-chat': (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 6h16M4 12h16M4 18h10" />
     </svg>
   ),
   canvas: (
@@ -137,10 +154,14 @@ const ICONS: Record<string, React.JSX.Element> = {
   )
 }
 
-const RECENT_ICONS = { chat: ICONS.chat, lookup: ICONS.lookup, canvas: ICONS.canvas }
+/** A conversation's icon in the recents, by the view it opens in. */
+function recentIcon({ source, board }: ConversationMeta): React.JSX.Element {
+  if (source === 'canvas') return board === 'free' ? ICONS.canvas : ICONS.chat
+  return source === 'chat' ? ICONS['plain-chat'] : ICONS.lookup
+}
 
 function App(): React.JSX.Element {
-  const [view, setView] = useState<View>('canvas')
+  const [view, setView] = useState<View>('chat')
   const [settingsTab, setSettingsTab] = useState<SettingsTab>('general')
   const [transferKey, setTransferKey] = useState(0)
   const [showSearch, setShowSearch] = useState(false)
@@ -192,39 +213,46 @@ function App(): React.JSX.Element {
     saveError
   } = useChatStreaming({
     onReplaceConversation: () => {
-      setView('chat')
+      setView('plain-chat')
       setTransferKey((k) => k + 1)
     }
   })
 
   const expansionHistory = useExpansionHistory(conversationId, state.turns)
 
+  // One open conversation per board; a record opens only on its own, so never on both.
+  const chat = useCanvas(undefined, CHAT_OPTIONS)
   const canvas = useCanvas(undefined, CANVAS_OPTIONS)
-  const { openCanvas, newCanvas, canvasId } = canvas
+  const { openCanvas: openChat, newCanvas: startChat } = chat
+  const { openCanvas, newCanvas } = canvas
 
   const features = useFeatures()
   const navEntries = mainNavEntries.filter((entry) => !entry.feature || features[entry.feature])
 
-  // A view switched off in Settings while open falls back to the canvas. Only on the switch:
+  // A view switched off in Settings while open falls back to the chat. Only on the switch:
   // a saved chat or look-up opened from a history still shows in the chat view.
   const [seenFeatures, setSeenFeatures] = useState(features)
   if (seenFeatures !== features) {
     setSeenFeatures(features)
-    if ((view === 'chat' && !features.chat) || (view === 'lookup-guide' && !features.lookup)) {
-      setView('canvas')
+    if (
+      (view === 'plain-chat' && !features.chat) ||
+      (view === 'lookup-guide' && !features.lookup)
+    ) {
+      setView('chat')
     }
   }
 
-  /** Ctrl/Cmd+N: a new chat, or a new canvas while Chat is switched off. */
+  /** Ctrl/Cmd+N: another of what is open, and a new chat from any other view. */
   const startNew = useCallback(() => {
-    if (features.chat) {
-      newChat()
-      setView('chat')
-    } else {
+    if (view === 'canvas') {
       newCanvas()
-      setView('canvas')
+    } else if (view === 'plain-chat' && features.chat) {
+      newChat()
+    } else {
+      startChat()
+      setView('chat')
     }
-  }, [features.chat, newChat, newCanvas])
+  }, [features.chat, newCanvas, newChat, startChat, view])
 
   // First run: with no connection yet, land on adding one, unless the user already moved on.
   useEffect(() => {
@@ -234,7 +262,7 @@ function App(): React.JSX.Element {
       .then((config) => {
         if (cancelled || !hasNoConnections(config)) return
         setSettingsTab('models')
-        setView((current) => (current === 'canvas' ? 'settings' : current))
+        setView((current) => (current === 'chat' ? 'settings' : current))
       })
       .catch(() => {})
     return () => {
@@ -244,7 +272,7 @@ function App(): React.JSX.Element {
 
   // Every history reaches this through main, which may raise a look-up's popup instead.
   useEffect(() => {
-    return window.api.onConversationOpen(({ id, source }) => {
+    return window.api.onConversationOpen(({ id, source, board }) => {
       const pending = pendingFindRef.current
       pendingFindRef.current = null
       const focus = pendingCanvasFocusRef.current
@@ -259,15 +287,18 @@ function App(): React.JSX.Element {
           ? { conversationId: id, query: pending.query, key: ++findKeyRef.current }
           : null
       )
-      if (source === 'canvas') {
+      if (source === 'canvas' && board === 'free') {
         setView('canvas')
-        openCanvas(id)
-      } else {
+        void openCanvas(id)
+      } else if (source === 'canvas') {
         setView('chat')
+        void openChat(id)
+      } else {
+        setView('plain-chat')
         void loadConversation(id)
       }
     })
-  }, [openCanvas, loadConversation])
+  }, [openCanvas, openChat, loadConversation])
 
   const openConversation = useCallback((target: ConversationTarget) => {
     window.api.openConversation(target)
@@ -355,7 +386,12 @@ function App(): React.JSX.Element {
               className={`sidebar-nav-item${view === entry.view ? ' active' : ''}`}
               title={entry.label}
               aria-current={view === entry.view ? 'page' : undefined}
-              onClick={() => setView(entry.view)}
+              onClick={(e) => {
+                // A clicked tab lets go of focus, so Enter asks on the board rather than
+                // pressing the tab again; one reached by key keeps it.
+                if (e.detail > 0) e.currentTarget.blur()
+                setView(entry.view)
+              }}
             >
               {ICONS[entry.icon]}
               <span className="sidebar-nav-label">{entry.label}</span>
@@ -363,8 +399,16 @@ function App(): React.JSX.Element {
           ))}
         </nav>
         <SidebarRecents
-          activeId={view === 'canvas' ? canvasId : view === 'chat' ? conversationId : null}
-          icons={RECENT_ICONS}
+          activeId={
+            view === 'chat'
+              ? chat.canvasId
+              : view === 'canvas'
+                ? canvas.canvasId
+                : view === 'plain-chat'
+                  ? conversationId
+                  : null
+          }
+          iconOf={recentIcon}
           onOpen={openConversation}
           onSeeAll={openSearch}
         />
@@ -390,7 +434,7 @@ function App(): React.JSX.Element {
             onOpenSearch={openSearch}
           />
         )}
-        {view === 'chat' && (
+        {view === 'plain-chat' && (
           <ToolActivityContext.Provider value={toolActivity}>
             <ExpansionHistoryContext.Provider value={expansionHistory}>
               <Conversation
@@ -434,8 +478,21 @@ function App(): React.JSX.Element {
             </ExpansionHistoryContext.Provider>
           </ToolActivityContext.Provider>
         )}
+        {view === 'chat' && (
+          <CanvasView
+            canvas={chat}
+            onOpenSearch={openSearch}
+            focusExpansion={canvasFocus}
+            offerOtherBoard
+          />
+        )}
         {view === 'canvas' && (
-          <CanvasView canvas={canvas} onOpenSearch={openSearch} focusExpansion={canvasFocus} />
+          <FreeCanvasView
+            canvas={canvas}
+            onOpenSearch={openSearch}
+            focusExpansion={canvasFocus}
+            offerOtherBoard
+          />
         )}
         {view === 'explored' && <ExploredView onOpenTerm={openExploredTerm} />}
         {view === 'knowledge' && <KnowledgeView />}
@@ -446,7 +503,7 @@ function App(): React.JSX.Element {
         <ConversationSearch
           onSelect={openWithFind}
           onClose={closeSearch}
-          openConversationIds={[conversationId, canvasId]}
+          openConversationIds={[conversationId, chat.canvasId, canvas.canvasId]}
         />
       )}
       {showShortcuts && <ShortcutsDialog onClose={closeShortcuts} />}

@@ -3,11 +3,13 @@
  * welcome and the hint line. They hold no state; `CanvasView` owns what they show.
  */
 import type { CanvasNotice } from './board-model'
+import type { CanvasNoun } from './canvas-state'
 import { PASSAGE_PICK_TARGET } from './board-model'
 
 export type CanvasExportState = 'idle' | 'exporting' | 'saved'
 
 export function CanvasTitleBar({
+  noun,
   title,
   empty,
   exportState,
@@ -17,8 +19,9 @@ export function CanvasTitleBar({
   onNew,
   onExport
 }: {
+  noun: CanvasNoun
   title: string
-  /** Nothing on the canvas: New and Export have nothing to act on. */
+  /** Nothing on it: New and Export have nothing to act on. */
   empty: boolean
   exportState: CanvasExportState
   extras?: React.ReactNode
@@ -32,7 +35,7 @@ export function CanvasTitleBar({
       <input
         key={title}
         className="canvas-title"
-        aria-label="Canvas name"
+        aria-label={noun === 'chat' ? 'Chat name' : 'Canvas name'}
         defaultValue={title}
         title={title}
         onBlur={(e) => onRename(e.target.value)}
@@ -53,7 +56,7 @@ export function CanvasTitleBar({
         className="canvas-tool"
         aria-haspopup="menu"
         aria-label="History"
-        data-tip="History: canvases, chats and look-ups"
+        data-tip="History: every conversation"
         onClick={onOpenHistory}
       >
         ▾
@@ -61,7 +64,7 @@ export function CanvasTitleBar({
       <button
         type="button"
         className="canvas-tool"
-        data-tip="Start a new, empty canvas"
+        data-tip={`Start a new, empty ${noun}`}
         disabled={empty}
         onClick={onNew}
       >
@@ -70,7 +73,7 @@ export function CanvasTitleBar({
       <button
         type="button"
         className="canvas-tool"
-        data-tip="Save this canvas as markdown"
+        data-tip={`Save this ${noun} as markdown`}
         disabled={empty || exportState === 'exporting'}
         onClick={onExport}
       >

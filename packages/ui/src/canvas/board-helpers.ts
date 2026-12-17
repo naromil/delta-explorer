@@ -125,7 +125,7 @@ export function cascadeConfirmation(
   return {
     message: question,
     detail: undoable
-      ? `${others} will be deleted too. Ctrl+Z brings them back while this canvas stays open.`
+      ? `${others} will be deleted too. Ctrl+Z brings them back while this stays open.`
       : `${others} will be permanently deleted. This cannot be undone.`
   }
 }
