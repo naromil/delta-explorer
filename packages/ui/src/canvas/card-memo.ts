@@ -1,3 +1,5 @@
+import type { CanvasCard } from '@delta/core/canvas'
+
 /**
  * When a card of the linear board has to be drawn again. The layout hands out new card, rectangle
  * and corner objects at every switch between branches, mostly with the values they had, so these
@@ -40,6 +42,24 @@ export function keptCards(
     0,
     Math.max(limit, shown.length)
   )
+}
+
+/**
+ * The cards on the board, at their places in the layout, and the kept ones off it, always in the
+ * order of `cards`. Out of order, React would move cards in the page, which starts their motion over
+ * and focuses the focused one again, as if the reader had gone back to it.
+ */
+export function cardsToDraw(
+  cards: readonly CanvasCard[],
+  onBoard: readonly CanvasCard[],
+  kept: ReadonlySet<string>
+): CanvasCard[] {
+  const placed = new Map(onBoard.map((card) => [card.id, card]))
+  return cards.flatMap((card) => {
+    const shown = placed.get(card.id)
+    if (shown) return [shown]
+    return card.kind !== 'note' && kept.has(card.id) ? [card] : []
+  })
 }
 
 /**

@@ -1,5 +1,6 @@
+import type { CanvasCard } from '@delta/core/canvas'
 import { describe, expect, it } from 'vitest'
-import { keptCards, nextToDraw, sameCardProps } from '../src/canvas/card-memo'
+import { cardsToDraw, keptCards, nextToDraw, sameCardProps } from '../src/canvas/card-memo'
 import { cardContent } from '../src/canvas/card-content'
 
 const rect = { x: 0, y: 0, w: 400, h: 200 }
@@ -62,5 +63,29 @@ describe('nextToDraw', () => {
 
   it('does not count cards of another canvas', () => {
     expect(nextToDraw(['a'], none, ['x', 'y'], 2)).toBe('a')
+  })
+})
+
+describe('cardsToDraw', () => {
+  const card = (id: string, kind = 'message', x = 0): CanvasCard =>
+    ({ id, kind, rect: { x, y: 0, w: 1, h: 1 } }) as unknown as CanvasCard
+  const cards = [card('a'), card('b'), card('c'), card('n', 'note')]
+
+  it('keeps the order of the cards whichever of them are on the board', () => {
+    const kept = new Set(['a', 'b', 'c', 'n'])
+    const drawn = (...ids: string[]): string[] =>
+      cardsToDraw(
+        cards,
+        cards.filter((item) => ids.includes(item.id)),
+        kept
+      ).map((item) => item.id)
+    expect(drawn('b')).toEqual(['a', 'b', 'c'])
+    expect(drawn('a', 'c')).toEqual(['a', 'b', 'c'])
+  })
+
+  it('draws a card on the board at its place in the layout', () => {
+    expect(cardsToDraw(cards, [card('b', 'message', 9)], new Set())).toEqual([
+      card('b', 'message', 9)
+    ])
   })
 })

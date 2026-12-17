@@ -123,7 +123,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   newest callback (`actionsRef`), and `Markdown` rebuilds for new text, expansions or marks, never for
   a new callback. Answers read before stay drawn off the board in a hidden `Activity` (`keptCards`, at
   most `KEPT_CARDS`), and a resting board draws the ones not read yet, one at a time (`nextToDraw`).
-  So a `[data-canvas-card]` in the DOM may be hidden. Time changes in a production build: the dev one
+  So a `[data-canvas-card]` in the DOM may be hidden. The cards are drawn in the order of `cards`
+  (`cardsToDraw`): one React moves in the page starts its motion over and takes the focus again. Time changes in a production build: the dev one
   is about twice as slow.
 - **A card is fitted the first time it is shown whole.** Every card shown with `face: 'full'` asks
   for one fit per board (`fittedRef`), so a height drawn by hand on the free canvas follows its answer;
@@ -229,8 +230,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
 - **An answer sizes its card's height as it streams and when it finishes.** `useCanvas` marks a card
   on each chunk batch and when its answer completes normally (not stopped, not failed), and when a
   title arrives, as it may take a second line of the bar (`refitScope`); `CanvasBoard` measures it on screen
-  (`cardHeightAt(surface, id)(width)` sets the card to a trial width and reads the scroll height of a
-  body squeezed to nothing, so margins and tall formulas that escape the text's box are counted, then
+  (`cardHeightAt(surface, id)(width)` sets the surface inside the card to a trial width, never the card itself, whose ease
+  from a title that would end, and reads the scroll height of a body squeezed to nothing, so margins and tall formulas that escape the text's box are counted, then
   puts it back before paint). `fittedCardSize` keeps the width and fits the height (never under the
   minimum). `fitCardToAnswer` resizes as `resizeCard` does, through `resizeCardKeepingClear`, so
   what is joined stays and nothing is covered, and the card's `unfixed`/`centred` go

@@ -67,7 +67,7 @@ import {
   releaseFocus
 } from './board-helpers'
 import { cardContent } from './card-content'
-import { keptCards, nextToDraw } from './card-memo'
+import { cardsToDraw, keptCards, nextToDraw } from './card-memo'
 import { cardMenuItems, historyMenuItems, linkMenuItems, planeMenuItems } from './canvas-menus'
 import { useFocusOnPlane, useWheelOnPlane } from './useBoardSurface'
 import { useBoardNavigation } from './useBoardNavigation'
@@ -1826,14 +1826,10 @@ function CanvasBoard({
       window.cancelIdleCallback(idle)
     }
   }, [ahead, layout])
-  const drawnCards = useMemo(() => {
-    return [
-      ...viewCards,
-      ...cards.filter(
-        (card) => card.kind !== 'note' && keptIds.has(card.id) && !layout.items.has(card.id)
-      )
-    ]
-  }, [cards, keptIds, layout, viewCards])
+  const drawnCards = useMemo(
+    () => cardsToDraw(cards, viewCards, keptIds),
+    [cards, keptIds, viewCards]
+  )
 
   // A layer lies over the ones behind it; within one, the card read above the titles beside it.
   const stackRanks = useMemo(() => {
