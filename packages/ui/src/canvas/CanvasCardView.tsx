@@ -294,8 +294,9 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       data-canvas-card={card.id}
       data-color={card.color}
       tabIndex={0}
-      inert={behind > 0 && !onThread}
-      title={behind > 0 ? 'Click to go back to this card' : undefined}
+      title={
+        behind > 0 ? (onThread ? 'Click to go back to this card' : 'Click to read it') : undefined
+      }
       aria-label={`${CARD_KIND_LABEL[card.kind]}: ${heading.slice(0, 120)}`}
       aria-busy={status === 'streaming' || rewriting !== undefined}
       style={
@@ -320,10 +321,13 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           setEditing(true)
           return
         }
-        // Paging reads on inside a card with text left to scroll (a page's); a card fitted to its
-        // answer has none, so the board moves the view instead.
-        if ((e.key === 'PageDown' || e.key === 'PageUp') && bodyRef.current) {
-          const page = bodyRef.current.clientHeight * 0.85 * (e.key === 'PageDown' ? 1 : -1)
+        // Paging and the arrows read on inside a card with text left to scroll (a page's); a card
+        // fitted to its answer has none, so the board moves the view instead.
+        const paging = e.key === 'PageDown' || e.key === 'PageUp'
+        const arrow = (e.key === 'ArrowDown' || e.key === 'ArrowUp') && !e.shiftKey
+        if ((paging || arrow) && bodyRef.current) {
+          const down = e.key === 'PageDown' || e.key === 'ArrowDown'
+          const page = (paging ? bodyRef.current.clientHeight * 0.85 : 56) * (down ? 1 : -1)
           if (canScrollBy(bodyRef.current, 0, page)) {
             e.preventDefault()
             bodyRef.current.scrollBy({ top: page, behavior: 'smooth' })

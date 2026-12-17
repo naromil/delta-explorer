@@ -18,7 +18,7 @@ Delta Explorer lives in two windows: a full **chat** interface and an **always-o
 - **Learning materials** — Drag files or folders (notes, slides, PDFs) onto a chat or a canvas; that conversation reads them (read-only, nothing copied), starts by saying what they hold, and its answers name the file and page they drew on.
 - **Multi-provider AI** — Bring your own key (BYOK) for Google AI Studio, OpenAI, OpenAI-compatible endpoints, Ollama, or OpenRouter. Each conversation role (chat, lookup) maps independently to a provider + model.
 - **Role-based model assignment** — Chat and Lookup use separate model connections so you can run lightweight models for lookups and heavier ones for deep conversations.
-- **Memory personalization** — A background curator turns past chats into private markdown notes about you (needs a tool-capable model on the Knowledge Base Maintenance role; can be turned off in Settings → General). Your learning preferences live in `index-learning.md`, and chat and lookup always load any top-level note named `index*`, so answers adapt to you over time.
+- **Memory personalization** — A background curator turns past chats into private markdown notes about you (needs a tool-capable model on the Personalization Maintenance role; can be turned off in Settings → General). Your learning preferences live in `index-learning.md`, and chat and lookup always load any top-level note named `index*`, so answers adapt to you over time.
 - **Conversation persistence & search** — All conversations are saved to disk automatically (body + metadata sidecar), survive restarts, and are searchable by title and message content with `Ctrl/Cmd+K` from any view. The Home view lists your most recent chats.
 - **Rename, edit, regenerate, export, delete** — Rename a conversation inline without reordering recents, edit and resend any of your messages, regenerate any answer (confirming when later messages would be dropped), export a conversation as markdown through the system save dialog, or delete the open conversation from the chat toolbar.
 - **Keyboard-friendly chat** — `Ctrl/Cmd+N` starts a new chat from anywhere, `Esc` stops a response mid-stream, the composer keeps your draft when you switch views, and code blocks have their own Copy button.
@@ -89,7 +89,7 @@ Renderer (React 19)          Preload (contextBridge)        Main process (Node)
 | `src/main/kb/handlers.ts`                           | KB IPC handlers (`kb-get-status`, `kb-analyze`, `kb-reanalyze`)                                                                                              |
 | `src/preload/index.ts`                              | `contextBridge` API — config, lookup, chat streaming, conversation persistence, KB channels                                                                  |
 | `src/renderer/src/Root.tsx`                         | Routes between `App` (main window) and `LookupApp` (popup) via `?role=lookup`                                                                                |
-| `src/renderer/src/App.tsx`                          | App shell: sidebar navigation with 5 views (Home, Chat, Knowledge Base, Look-Up Guide, Settings)                                                             |
+| `src/renderer/src/App.tsx`                          | App shell: sidebar navigation (Home, Chat, Canvas, Plain Chat, Explored, Personalization, Look-Up Guide, Settings)                                           |
 | `src/renderer/src/LookupApp.tsx`                    | Lookup popup UI: OCR context panel, ask input, paste handling, transfer-to-chat, grow transitions                                                            |
 | `src/renderer/src/hooks/useChatStreaming.ts`        | Shared streaming hook — owns `ConversationState`, dispatches `chat-send`/`chat-expand`, auto-saves                                                           |
 | `src/renderer/src/hooks/useExpansionContextMenu.ts` | Right-click → selection/word → Expand pipeline shared by both windows                                                                                        |
@@ -185,8 +185,8 @@ with `-w apps/desktop`.
 
 Delta Explorer requires **your own API keys** to function. Open Settings → Models to configure:
 
-1. **Add a connection** — pick a provider (Google AI Studio, OpenAI, Anthropic, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together AI, Ollama, LM Studio, any OpenAI-compatible endpoint, or Claude Code) and enter your API key or host. **Claude Code (headless)** runs your installed `claude` CLI with its own login. Its built-in tools stay off and it reaches only Delta's memory tools (served to it over a local MCP endpoint), so it can keep notes and run Knowledge Base Maintenance; it cannot read images.
-2. **Assign roles** — map the Assistant role (chat, look-ups, the canvas and expansions) and the Knowledge Base Maintenance role to a connection + model. Leaving Knowledge Base Maintenance unassigned disables automatic learning.
+1. **Add a connection** — pick a provider (Google AI Studio, OpenAI, Anthropic, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together AI, Ollama, LM Studio, any OpenAI-compatible endpoint, or Claude Code) and enter your API key or host. **Claude Code (headless)** runs your installed `claude` CLI with its own login. Its built-in tools stay off and it reaches only Delta's memory tools (served to it over a local MCP endpoint), so it can keep notes and run Personalization Maintenance; it cannot read images.
+2. **Assign roles** — map the Assistant role (chat, look-ups, the canvas and expansions) and the Personalization Maintenance role to a connection + model. Leaving Personalization Maintenance unassigned disables automatic learning.
 
 Configuration files live in `{userData}/config/`:
 
@@ -217,7 +217,7 @@ On Wayland, Electron's `clipboard.readText()` reads from the XWayland clipboard 
 - **Bring your own key (BYOK)** — API keys are stored locally in `{userData}/config/providers.json`, encrypted with the OS keychain via Electron `safeStorage` (plaintext only where the platform offers no keychain). Keys stay in the main process and are never sent to the UI.
 - **All data stays local** except the AI API requests themselves.
 - **Image attachments** go to your chat model's provider with the conversation, on every later message in that chat. They are stored unencrypted in the conversation file, like the rest of your chat history.
-- **Memory personalization** sends your notes' index and any notes the model opens to your Assistant model. Curating the notes sends your chat history to the model you assign to the Knowledge Base Maintenance role; turn automatic learning off in Settings → General to stop it.
+- **Memory personalization** sends your notes' index and any notes the model opens to your Assistant model. Curating the notes sends your chat history to the model you assign to the Personalization Maintenance role; turn automatic learning off in Settings → General to stop it.
 - **No telemetry, no analytics, no accounts.**
 
 ---

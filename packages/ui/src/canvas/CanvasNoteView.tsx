@@ -99,8 +99,6 @@ interface CanvasNoteViewProps {
   /** Another branch of a fork, which a drag puts in another place (T97). */
   movable: boolean
   dragging: boolean
-  /** Whether it stands on a thread, so a click on it while behind goes back to it. */
-  onThread: boolean
   pulsing: boolean
   dimmed: boolean
   /** A connection being drawn starts or would end here. */
@@ -121,7 +119,6 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
     movable,
     dragging,
     onDragStart,
-    onThread,
     onClick,
     onKeyDown,
     onMenu,
@@ -158,7 +155,6 @@ function CanvasNoteView(props: CanvasNoteViewProps): React.JSX.Element {
       data-canvas-card={card.id}
       data-color={card.color}
       tabIndex={0}
-      inert={behind > 0 && !onThread}
       aria-label={`Note: ${card.text.slice(0, 120)}`}
       style={{
         transform: `translate(${rect.x}px, ${rect.y}px)`,

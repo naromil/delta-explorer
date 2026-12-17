@@ -24,7 +24,7 @@ function actionsWith(selected: string[] = []): CanvasKeyboardActions {
 function press(
   key: string,
   actions: CanvasKeyboardActions,
-  modifiers: { altKey?: boolean; shiftKey?: boolean } = {}
+  modifiers: { altKey?: boolean; shiftKey?: boolean; ctrlKey?: boolean } = {}
 ): KeyboardEvent {
   const e = {
     key,
@@ -102,21 +102,30 @@ describe('canvas keys', () => {
     expect(actions.stepWidth).not.toHaveBeenCalled()
   })
 
-  // T89: ↑/↓ read along the thread, ←/→ switch branches, PgUp/PgDn page, − is the tree view.
+  // T89: ←/→ switch branches, PgUp/PgDn page, − is the tree view; T113: ↑/↓ scroll a line.
   it.each([
-    ['ArrowUp', 'stepThread', [-1, false]],
-    ['ArrowDown', 'stepThread', [1, false]],
+    ['ArrowUp', 'page', [-1, 'line']],
+    ['ArrowDown', 'page', [1, 'line']],
     ['Home', 'stepThread', [-1, true]],
     ['End', 'stepThread', [1, true]],
     ['ArrowLeft', 'switchBranch', [-1]],
     ['ArrowRight', 'switchBranch', [1]],
-    ['PageDown', 'page', [1]],
+    ['PageDown', 'page', [1, 'screen']],
     ['3', 'openExpansion', [3]],
     ['-', 'openTree', []]
   ] as const)('%s reads the canvas (%s)', (key, action, args) => {
     const actions = actionsWith()
     press(key, actions)
     expect(actions[action]).toHaveBeenCalledWith(...args)
+  })
+
+  it('steps along the thread with Ctrl+↑/↓ (T113)', () => {
+    const actions = actionsWith()
+    press('ArrowUp', actions, { ctrlKey: true })
+    press('ArrowDown', actions, { ctrlKey: true })
+    expect(actions.stepThread).toHaveBeenNthCalledWith(1, -1, false)
+    expect(actions.stepThread).toHaveBeenNthCalledWith(2, 1, false)
+    expect(actions.page).not.toHaveBeenCalled()
   })
 
   it('moves what stands beside the thread with Shift+←/→, and switches nothing', () => {

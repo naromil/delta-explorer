@@ -33,7 +33,7 @@ export class RoleUnassignedError extends Error {
   constructor(roleId: RoleId) {
     const label: Record<RoleId, string> = {
       chat: 'Assistant',
-      'kb-maintenance': 'Knowledge Base Maintenance'
+      'kb-maintenance': 'Personalization Maintenance'
     }
     super(
       `No model assigned to the ${label[roleId] ?? roleId} role. Open Settings → Models to configure it.`

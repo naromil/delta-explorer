@@ -7,7 +7,8 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: 'Reading',
     items: [
-      { keys: ['↑', '↓'], what: 'The card before or after the one you read, down the thread' },
+      { keys: ['↑', '↓'], what: 'Scroll up and down' },
+      { keys: ['Ctrl', '↑ ↓'], what: 'The card before or after the one you read, down the thread' },
       { keys: ['←', '→'], what: 'The older or newer branch where the thread forks' },
       {
         keys: ['Shift', '← →'],

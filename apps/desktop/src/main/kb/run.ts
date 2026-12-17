@@ -15,7 +15,7 @@ import { packDreamBatches } from '@delta/core/dream-schedule'
 import { loadReviewedKeys, saveReviewedKeys } from './store'
 
 export const CURATOR_UNAVAILABLE_ERROR =
-  'The Knowledge Base Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.'
+  'The Personalization Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.'
 
 export interface KbAnalysisOptions {
   /**

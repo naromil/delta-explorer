@@ -29,7 +29,7 @@ function formatDue(iso: string | null): string {
 function describeStatus(status: KbMaintenanceStatus | null): string {
   if (!status) return 'Automatic learning status unavailable.'
   if (!status.configured) {
-    return 'Assign a model to Knowledge Base Maintenance to learn automatically.'
+    return 'Assign a model to Personalization Maintenance to learn automatically.'
   }
   if (!status.enabled) {
     return 'Automatic learning is off — turn it on in Settings → General.'
@@ -159,7 +159,7 @@ function KnowledgeView(): React.JSX.Element {
   return (
     <div className="view-shell">
       <div className="view-shell-header">
-        <h1>Knowledge Base</h1>
+        <h1>Personalization</h1>
         <p className="view-shell-subtitle">
           Delta Explorer keeps private markdown notes about how you learn and uses them to fit its
           answers to you. They stay on this computer, and you can read and correct every one.

@@ -254,12 +254,12 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   since their place says what they continue, and a branch the model added writes its `relation` on
   its title instead. An expansion's title gets the line from its term.
 - **Canvas is keyboard-drivable** ("We want to add at least one keyboard way of doing every
-  operation"). ↑/↓ step the main card along the thread, ←/→ switch branches at its fork (or the first
+  operation"). ↑/↓ scroll the view a line (T113; inside a page's card, its text first), Ctrl+↑/↓ step the main card along the thread, ←/→ switch branches at its fork (or the first
   fork below it, or switch on a branch the model added), Home/End go to the thread's ends, PgUp/PgDn
   page the view, 0 recentres, − opens the tree view and + or Esc leaves it, Enter continues the main
   card (Enter on a focused title reads it), Ctrl+E expands the selected words, T writes a note, N a new
-  session, 1–9 read the main card's expansions in the order of its text (`numberedSides`; their
-  titles carry the number, T106), B goes back (`sourceCardId`; an expansion returns to its term, flashed), E edits, Delete
+  session, 1–9 read the main card's expansions down its left side, then down its right (`numberedSides`; their
+  titles carry the number, T106, T112), B goes back (`sourceCardId`; an expansion returns to its term, flashed), E edits, Delete
   deletes, Alt+Shift+←/→ steps the width, Alt+←/→ walks the cards read before. A card's own keys go
   through `handleCardKeyDown`, which falls back to `handleReadingKey`. Focus never scrolls the
   plane: drafts and editors focus with `preventScroll`, and the surface resets any scroll a focus causes.

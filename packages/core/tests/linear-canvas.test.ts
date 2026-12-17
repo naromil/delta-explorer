@@ -331,15 +331,27 @@ describe('branches and expansions beside the thread (T97)', () => {
   })
 })
 
-describe('the numbers that open expansions (T106)', () => {
-  it('follow the text, along a line and then down, with unmeasured ones last', () => {
+describe('the numbers that open expansions (T106, T112)', () => {
+  it('go down the left side first, then down the right, unmeasured ones last on their side', () => {
     const all = [...cards, expansion('bz', 'b'), expansion('bw', 'b')]
     const anchors = new Map([
       ['bw', { top: 40, x: 300 }],
       ['by', { top: 40, x: 80 }],
       ['bx', { top: 10, x: 200 }]
     ])
-    expect(numberedSides(all, 'b', anchors)).toEqual(['bx', 'by', 'bw', 'bz'])
+    // by stands on the left; bx, bw and bz on the right.
+    expect(numberedSides(all, 'b', anchors)).toEqual(['by', 'bx', 'bw', 'bz'])
+  })
+
+  it('on one side, follow the text along a line and then down', () => {
+    const all = [...cards, expansion('bz', 'b', { side: 'left' }), expansion('bw', 'b')]
+    const anchors = new Map([
+      ['bw', { top: 40, x: 300 }],
+      ['bz', { top: 40, x: 80 }],
+      ['by', { top: 90, x: 10 }],
+      ['bx', { top: 10, x: 200 }]
+    ])
+    expect(numberedSides(all, 'b', anchors)).toEqual(['bz', 'by', 'bx', 'bw'])
   })
 
   it('count a visual as any other expansion', () => {

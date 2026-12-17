@@ -23,8 +23,8 @@ and an expansion of its own beside it, while the thread behind is gray](docs/scr
 
 Select any words and press `Ctrl+E`, with a question of your own or none. The answer opens as a card
 **on top of the one you were reading**, right under the words it explains, and the thread behind it
-goes gray but stays exactly where it was. Expand something in there and you are one layer deeper. `↑`
-or a click on the gray brings you back to the line you left.
+goes gray but stays exactly where it was. Expand something in there and you are one layer deeper. `B`
+or a click on the gray brings you back to the line you left, and a click on a gray title opens it.
 
 When you are not reading them, expansions wait beside the text as titles, level with their words.
 

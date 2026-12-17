@@ -1879,6 +1879,11 @@ function FreeBoard({
     frameSelection: () => frameSelection(selectedRef.current),
     copySelection: () => handleCopy(selectedRef.current),
     travelViewHistory,
+    pasteFiles: (files) =>
+      materialsDrop.onFiles(files, {
+        clientX: window.innerWidth / 2,
+        clientY: window.innerHeight / 2
+      }),
     pasteText: (text) => {
       const copied = lastCopyRef.current
       // Pasting what was just copied from here means the cards themselves.

@@ -2667,8 +2667,9 @@
 }
 
 /* The layers behind the one being read (T94): gray under a veil of the board's own ground, more
-   of it the further down. A card of the thread is the way back, so it lightens under the pointer;
-   what stands beside it is inert. */
+   of it the further down. A card of the thread is the way back, and a title beside it a way on to
+   what it holds (T114: "This feature exists to help users quickly jump to something that is
+   dimmed"), so each lightens under the pointer. */
 .canvas-surface.is-linear .canvas-card::after {
   content: '';
   position: absolute;

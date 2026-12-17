@@ -3,6 +3,7 @@ import type { RefObject } from 'react'
 import type { CanvasFrame, CanvasLink, CanvasSide, CanvasViewport } from '@delta/core/canvas'
 import type { CanvasTool } from './CanvasToolRail'
 import { isTyping, ownsKeys } from '../board-helpers'
+import { pastedFiles } from '../../lib/materials-drop'
 
 /** What the canvas does when a key is pressed. Listeners read the newest copy of this. */
 export interface CanvasKeyboardActions {
@@ -55,6 +56,8 @@ export interface CanvasKeyboardActions {
   copySelection: () => void
   travelViewHistory: (direction: 'back' | 'forward') => void
   pasteText: (text: string) => void
+  /** Files pasted from a file manager, or an image: taken as if dropped (T117). */
+  pasteFiles: (files: File[]) => void
 }
 
 export const ZOOM_STEP = 1.25
@@ -257,6 +260,14 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
     // in pan mode, every click panning, until Space was pressed again.
     const onBlur = (): void => actionsRef.current.holdSpace(false)
     const onPaste = (e: ClipboardEvent): void => {
+      // Files go to the conversation wherever they are pasted, the composer included: a field
+      // would take only the text of their names.
+      const files = pastedFiles(e)
+      if (files.length > 0) {
+        e.preventDefault()
+        actionsRef.current.pasteFiles(files)
+        return
+      }
       if (isTyping(e.target)) return
       const text = e.clipboardData?.getData('text/plain') ?? ''
       if (text.trim() === '') return

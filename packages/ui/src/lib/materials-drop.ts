@@ -27,6 +27,16 @@ export interface MaterialsDropTarget {
   onDragOver: (event: DragEvent) => void
   /** Hands the dropped files over; `files` overrides the event's when a caller kept some. */
   onDrop: (event: DragEvent, files?: File[]) => void
+  /** Files that came another way, such as pasted ones (T117), taken as a drop at `point`. */
+  onFiles: (files: File[], point: DropPoint) => void
+}
+
+/**
+ * The files a paste carries: those copied in a file manager, or an image (T117: "I can't paste
+ * them either"). None when it carries only text.
+ */
+export function pastedFiles(event: Pick<ClipboardEvent, 'clipboardData'>): File[] {
+  return Array.from(event.clipboardData?.files ?? [])
 }
 
 /** The line a drop reports when some or all of it could not be kept. */
@@ -56,13 +66,9 @@ export function useMaterialsDrop(
     [drop]
   )
 
-  const onDrop = useCallback(
-    (event: DragEvent, files?: File[]): void => {
-      if (!drop || !carriesFiles(event.dataTransfer.types)) return
-      event.preventDefault()
-      const dropped = files ?? Array.from(event.dataTransfer.files)
-      if (dropped.length === 0) return
-      const point = { clientX: event.clientX, clientY: event.clientY }
+  const onFiles = useCallback(
+    (dropped: File[], point: DropPoint): void => {
+      if (!drop || dropped.length === 0) return
       void Promise.all(
         dropped.map((file) =>
           drop(file).catch((): { ok: false; error: string } => ({
@@ -81,5 +87,17 @@ export function useMaterialsDrop(
     [added, drop, report]
   )
 
-  return { enabled: !!drop, onDragOver, onDrop }
+  const onDrop = useCallback(
+    (event: DragEvent, files?: File[]): void => {
+      if (!drop || !carriesFiles(event.dataTransfer.types)) return
+      event.preventDefault()
+      onFiles(files ?? Array.from(event.dataTransfer.files), {
+        clientX: event.clientX,
+        clientY: event.clientY
+      })
+    },
+    [drop, onFiles]
+  )
+
+  return { enabled: !!drop, onDragOver, onDrop, onFiles }
 }

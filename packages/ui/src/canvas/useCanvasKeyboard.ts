@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import type { RefObject } from 'react'
 import type { CanvasLink } from '@delta/core/canvas'
 import { isTyping, ownsKeys } from './board-helpers'
+import { pastedFiles } from '../lib/materials-drop'
 
 /**
  * What the canvas does when a key is pressed. Listeners read the newest copy of this. The linear
@@ -40,13 +41,13 @@ export interface CanvasKeyboardActions {
   deleteSelection: () => void
   editLinkLabel: (id: string) => void
   compose: () => void
-  /** ↑/↓: the card before or after the main card on the thread; Home/End its ends. */
+  /** Ctrl+↑/↓: the card before or after the main card on the thread; Home/End its ends. */
   stepThread: (direction: -1 | 1, far: boolean) => void
   /** ←/→: the older or newer branch at a fork. */
   switchBranch: (direction: -1 | 1) => void
-  /** PgUp/PgDn: the view a screen up or down. */
-  page: (direction: -1 | 1) => void
-  /** 1–9: the main card's first to ninth expansion, in the order of its text (T106). */
+  /** ↑/↓: the view a line up or down, as in most apps (T113); PgUp/PgDn a screen. */
+  page: (direction: -1 | 1, by: 'line' | 'screen') => void
+  /** 1–9: the main card's first to ninth expansion, down the left side, then down the right (T106, T112). */
   openExpansion: (number: number) => void
   /** Shift+←/→: an expansion to that side of its card, a branch one place along (T97). */
   moveBeside: (direction: -1 | 1) => void
@@ -58,6 +59,8 @@ export interface CanvasKeyboardActions {
   /** Alt+←/→: back to the card read before, and forward again. */
   travelHistory: (direction: 'back' | 'forward') => void
   pasteText: (text: string) => void
+  /** Files pasted from a file manager, or an image: taken as if dropped (T117). */
+  pasteFiles: (files: File[]) => void
 }
 
 /** Ctrl/Cmd keys. Returns whether the key was the canvas's to take. */
@@ -68,6 +71,11 @@ function handleModifierKey(e: KeyboardEvent, actions: CanvasKeyboardActions): bo
     return true
   }
   if (isTyping(e.target)) return false
+  if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+    // Arrows alone scroll (T113); with Ctrl they step from card to card, as they used to alone.
+    actions.stepThread(e.key === 'ArrowUp' ? -1 : 1, false)
+    return true
+  }
   if (key === 'z') {
     if (e.shiftKey) actions.redo()
     else actions.undo()
@@ -127,7 +135,7 @@ export function handleReadingKey(
   >
 ): boolean {
   if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-    actions.stepThread(e.key === 'ArrowUp' ? -1 : 1, false)
+    actions.page(e.key === 'ArrowUp' ? -1 : 1, 'line')
   } else if (e.key === 'Home' || e.key === 'End') {
     actions.stepThread(e.key === 'Home' ? -1 : 1, true)
   } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -135,7 +143,7 @@ export function handleReadingKey(
     if (e.shiftKey) actions.moveBeside(direction)
     else actions.switchBranch(direction)
   } else if (e.key === 'PageUp' || e.key === 'PageDown') {
-    actions.page(e.key === 'PageUp' ? -1 : 1)
+    actions.page(e.key === 'PageUp' ? -1 : 1, 'screen')
   } else if (/^[1-9]$/.test(e.key)) {
     actions.openExpansion(Number(e.key))
   } else {
@@ -222,6 +230,14 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => handleKeyDown(e, actionsRef.current)
     const onPaste = (e: ClipboardEvent): void => {
+      // Files go to the conversation wherever they are pasted, the composer included: a field
+      // would take only the text of their names.
+      const files = pastedFiles(e)
+      if (files.length > 0) {
+        e.preventDefault()
+        actionsRef.current.pasteFiles(files)
+        return
+      }
       if (isTyping(e.target)) return
       const text = e.clipboardData?.getData('text/plain') ?? ''
       if (text.trim() === '') return

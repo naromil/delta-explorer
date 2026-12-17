@@ -153,7 +153,7 @@ function RoleRow({
       <div className="settings-card-heading">
         <strong className="settings-card-title">{roleDef.label}</strong>
         {roleDef.locked && (
-          <span className="settings-badge" title="Requires the Knowledge Base feature.">
+          <span className="settings-badge" title="Requires the Personalization feature.">
             Locked
           </span>
         )}

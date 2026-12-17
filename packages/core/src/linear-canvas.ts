@@ -421,20 +421,28 @@ export function linearLayout(input: LinearInput): LinearLayout {
 }
 
 /**
- * A card's expansions and visuals in the order their terms stand in its text, which is the order
- * its number keys open them in (T106); those with no measured term come last, as they were made.
+ * A card's expansions and visuals in the order its number keys open them in: the left side first,
+ * then the right, each from top to bottom, as they stand beside it (T112: "number expansions from
+ * left side first and then right side, and by vertical order from up to down on each side"). On a
+ * side they stand in the order of their terms, so that is the order within it; those with no
+ * measured term come last on their side, as they were made.
  */
 export function numberedSides(
   cards: readonly CanvasCard[],
   id: string,
   anchors: ReadonlyMap<string, { top: number; x?: number }>
 ): string[] {
-  const place = (side: string): { top: number; x: number } => {
+  const byId = new Map(cards.map((card) => [card.id, card]))
+  const host = byId.get(id)
+  const place = (side: string): { rank: number; top: number; x: number } => {
     const anchor = anchors.get(side)
-    return { top: anchor?.top ?? Infinity, x: anchor?.x ?? 0 }
+    const card = byId.get(side)
+    const rank = card && expansionSide(card, host) === 'right' ? 1 : 0
+    return { rank, top: anchor?.top ?? Infinity, x: anchor?.x ?? 0 }
   }
   return [...(canvasChildren(cards).sides.get(id) ?? [])].sort((a, b) => {
     const [one, other] = [place(a), place(b)]
+    if (one.rank !== other.rank) return one.rank - other.rank
     if (one.top === other.top) return one.x - other.x
     return one.top - other.top
   })

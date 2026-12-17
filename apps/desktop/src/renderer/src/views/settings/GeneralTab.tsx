@@ -96,7 +96,7 @@ function GeneralTab({
         </label>
         <p className="settings-hint">
           Delta Explorer periodically curates your conversations into private markdown notes, which
-          personalize chats and look-ups. Runs use the Knowledge Base Maintenance model, which must
+          personalize chats and look-ups. Runs use the Personalization Maintenance model, which must
           support tool calling, and never block a look-up.
         </p>
       </div>

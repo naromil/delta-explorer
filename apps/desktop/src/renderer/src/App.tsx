@@ -27,13 +27,15 @@ type View =
 
 const mainNavEntries: Array<{ view: View; label: string; icon: string; feature?: keyof Features }> =
   [
+    // "chat should appear above canvas. and they should appear just below home, above explored
+    // and kb" (T118); the old message list stays with them, as another way to ask.
     { view: 'home', label: 'Home', icon: 'home' },
+    { view: 'chat', label: 'Chat', icon: 'chat' },
+    { view: 'canvas', label: 'Canvas', icon: 'canvas' },
     { view: 'plain-chat', label: 'Plain Chat', icon: 'plain-chat', feature: 'chat' },
     { view: 'explored', label: 'Explored', icon: 'explored' },
-    { view: 'knowledge', label: 'Knowledge Base', icon: 'knowledge' },
-    { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' },
-    { view: 'canvas', label: 'Canvas', icon: 'canvas' },
-    { view: 'chat', label: 'Chat', icon: 'chat' }
+    { view: 'knowledge', label: 'Personalization', icon: 'knowledge' },
+    { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' }
   ]
 
 /** Each launch starts on a new chat; the last one is a click away in the recents. */

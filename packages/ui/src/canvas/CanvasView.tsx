@@ -117,6 +117,8 @@ const DRAFT_HEIGHT = 220
 const SIDE_EDGE = 16
 /** How much of the view PgUp and PgDn move. */
 const PAGE_SHARE = 0.85
+/** How far ↑/↓ scroll the view, about two lines of an answer (T113). */
+const LINE_STEP = 56
 /** The cards whose titles the tree view asks for at once, at most. */
 const TREE_TITLE_LIMIT = 24
 /** The line of an expansion's term, just above where the expansion starts. */
@@ -667,10 +669,10 @@ function CanvasBoard({
   )
 
   const page = useCallback(
-    (direction: -1 | 1): void => {
+    (direction: -1 | 1, by: 'line' | 'screen'): void => {
       followRef.current = false
       const { height } = surfaceSize()
-      scrollBy(-direction * height * PAGE_SHARE)
+      scrollBy(-direction * (by === 'line' ? LINE_STEP : height * PAGE_SHARE))
     },
     [scrollBy, surfaceSize]
   )
@@ -1255,10 +1257,10 @@ function CanvasBoard({
     (e: React.KeyboardEvent, id: string): void => {
       const item = layoutRef.current.items.get(id)
       if (item?.behind) {
-        // A card on a layer behind is only a way back to it.
+        // A card on a layer behind is only a way back to it, or to a title beside it (T114).
         if (e.key === 'Enter') {
           e.preventDefault()
-          focusCard(id, false, 'stay')
+          focusCard(id, false, item.face === 'title' ? 'open' : 'stay')
         } else if (e.key === 'Delete' || e.key === 'Backspace') e.preventDefault()
         else if (!e.shiftKey) handleReadingKey(e, { ...readingKeys, moveBeside: () => {} })
         return
@@ -1348,6 +1350,11 @@ function CanvasBoard({
     stepWidth,
     copySelection: () => handleCopy(selectedRef.current),
     travelHistory,
+    pasteFiles: (files) =>
+      materialsDrop.onFiles(files, {
+        clientX: window.innerWidth / 2,
+        clientY: window.innerHeight / 2
+      }),
     pasteText: (text) => {
       // Text pasted on the canvas is a note after the card being read.
       if (text === lastCopyRef.current) return
@@ -1540,7 +1547,8 @@ function CanvasBoard({
   /**
    * A click that reached a card: it is read (a title steps into the thread), unless it was the
    * end of selecting text. Ctrl+click opens a title where it stands, or folds the titles beside a
-   * card of the thread (T94). On a layer behind, any click goes back to the card.
+   * card of the thread (T94). On a layer behind, any click goes back to the card, or reads a
+   * title beside it (T114).
    */
   const handleCardClick = useCallback(
     (e: React.MouseEvent, id: string): void => {
@@ -1955,7 +1963,6 @@ function CanvasBoard({
                     stackLevel={stackLevel}
                     face={item.face}
                     behind={item.behind ?? 0}
-                    onThread={item.role === 'main' || item.role === 'thread'}
                     pulsing={pulseId === card.id}
                     dimmed={dimmed}
                     continued={pickedIds.has(card.id) || draftParent?.id === card.id}
