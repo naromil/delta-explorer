@@ -1,5 +1,5 @@
 import type { AnswerLength } from '@delta/core/answer-length'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CanvasCard, CanvasLinkContext, CanvasPoint, CanvasRect } from '@delta/core/canvas'
 import {
   BOTH_AXES,
@@ -67,6 +67,7 @@ import {
   releaseFocus
 } from './board-helpers'
 import { cardContent } from './card-content'
+import { keptCards, nextToDraw } from './card-memo'
 import { cardMenuItems, historyMenuItems, linkMenuItems, planeMenuItems } from './canvas-menus'
 import { useFocusOnPlane, useWheelOnPlane } from './useBoardSurface'
 import { useBoardNavigation } from './useBoardNavigation'
@@ -126,6 +127,15 @@ const EXPANSION_KEYS = 9
 const TREE_LEAVE_MS = 260
 /** Cards read before the main card, for Alt+Left. */
 const READ_HISTORY_LIMIT = 50
+/** How long the board rests before it draws an answer not read yet; longer than its ease. */
+const DRAW_AHEAD_MS = 300
+/** What a card kept drawn but off the board is given (`keptCards`); nothing of it is seen. */
+const PARKED: LinearItem = {
+  rect: { x: 0, y: 0, w: 0, h: 0 },
+  face: 'full',
+  role: 'thread',
+  hidden: 0
+}
 
 export interface CanvasViewProps {
   canvas: Canvas
@@ -1785,6 +1795,46 @@ function CanvasBoard({
           return from ? [{ id: draftLinkKey(link), from: from.rect, to: draftRect }] : []
         })
 
+  // Answers read before stay drawn, hidden, when another branch takes their place: making one again
+  // is most of what switching back to it would cost.
+  const [kept, setKept] = useState<readonly string[]>([])
+  const nowKept = keptCards(
+    kept,
+    viewCards.flatMap((card) =>
+      card.kind !== 'note' && layout.items.get(card.id)?.face === 'full' ? [card.id] : []
+    )
+  )
+  if (nowKept !== kept) setKept(nowKept)
+  const keptIds = useMemo(() => new Set(kept), [kept])
+  const ahead = nextToDraw(
+    cards.flatMap((card) =>
+      card.kind !== 'note' && cardContent(card, canvas).status === 'done' ? [card.id] : []
+    ),
+    (id) => layout.items.has(id),
+    kept
+  )
+  // One at a time, and only once the board has rested since the last switch or the last answer
+  // drawn, so this never stands in the way of an animation.
+  useEffect(() => {
+    if (ahead === undefined) return
+    let idle = 0
+    const timer = window.setTimeout(() => {
+      idle = window.requestIdleCallback(() => setKept((ids) => keptCards(ids, [ahead])))
+    }, DRAW_AHEAD_MS)
+    return () => {
+      window.clearTimeout(timer)
+      window.cancelIdleCallback(idle)
+    }
+  }, [ahead, layout])
+  const drawnCards = useMemo(() => {
+    return [
+      ...viewCards,
+      ...cards.filter(
+        (card) => card.kind !== 'note' && keptIds.has(card.id) && !layout.items.has(card.id)
+      )
+    ]
+  }, [cards, keptIds, layout, viewCards])
+
   // A layer lies over the ones behind it; within one, the card read above the titles beside it.
   const stackRanks = useMemo(() => {
     const deepest = Math.max(0, ...[...layout.items.values()].map((item) => item.behind ?? 0))
@@ -1797,37 +1847,44 @@ function CanvasBoard({
     )
   }, [layout, viewCards])
 
+  // The cards hold the same actions for as long as the board is open, and each runs the newest one:
+  // most of these change with the layout, which would draw every card again at every switch.
+  const latestActions: CanvasCardActions = {
+    onStop: stopCard,
+    onRetry: handleRetry,
+    onEdit: handleEdit,
+    onDelete: handleDelete,
+    onContinue: continueCard,
+    onContextMenu: selection.handleContextMenu,
+    onOpenExpansion: handleOpenExpansion,
+    onRefit: requestFit,
+    onCardKeyDown: handleCardKeyDown,
+    onCardClick: handleCardClick,
+    onCardMenu: handleCardMenu,
+    onDragStart: startDrag,
+    onGuidance: handleGuidance
+  }
+  const actionsRef = useRef(latestActions)
+  useLayoutEffect(() => {
+    actionsRef.current = latestActions
+  })
   const actions: CanvasCardActions = useMemo(
     () => ({
-      onStop: stopCard,
-      onRetry: handleRetry,
-      onEdit: handleEdit,
-      onDelete: handleDelete,
-      onContinue: continueCard,
-      onContextMenu: selection.handleContextMenu,
-      onOpenExpansion: handleOpenExpansion,
-      onRefit: requestFit,
-      onCardKeyDown: handleCardKeyDown,
-      onCardClick: handleCardClick,
-      onCardMenu: handleCardMenu,
-      onDragStart: startDrag,
-      onGuidance: handleGuidance
+      onStop: (...args) => actionsRef.current.onStop(...args),
+      onRetry: (...args) => actionsRef.current.onRetry(...args),
+      onEdit: (...args) => actionsRef.current.onEdit(...args),
+      onDelete: (...args) => actionsRef.current.onDelete(...args),
+      onContinue: (...args) => actionsRef.current.onContinue(...args),
+      onContextMenu: (...args) => actionsRef.current.onContextMenu(...args),
+      onOpenExpansion: (...args) => actionsRef.current.onOpenExpansion(...args),
+      onRefit: (...args) => actionsRef.current.onRefit(...args),
+      onCardKeyDown: (...args) => actionsRef.current.onCardKeyDown(...args),
+      onCardClick: (...args) => actionsRef.current.onCardClick(...args),
+      onCardMenu: (...args) => actionsRef.current.onCardMenu(...args),
+      onDragStart: (...args) => actionsRef.current.onDragStart(...args),
+      onGuidance: (...args) => actionsRef.current.onGuidance(...args)
     }),
-    [
-      continueCard,
-      startDrag,
-      requestFit,
-      handleCardClick,
-      handleCardKeyDown,
-      handleCardMenu,
-      handleDelete,
-      handleEdit,
-      handleGuidance,
-      handleOpenExpansion,
-      handleRetry,
-      selection.handleContextMenu,
-      stopCard
-    ]
+    []
   )
 
   // What the open outline covers, which the chrome centred on the board has to clear.
@@ -1888,9 +1945,8 @@ function CanvasBoard({
           onDrop={materialsDrop.onDrop}
         >
           <div ref={worldRef} className={`canvas-world${animating ? ' is-animating' : ''}`}>
-            {viewCards.map((card) => {
-              const item = layout.items.get(card.id)
-              if (!item) return null
+            {drawnCards.map((card) => {
+              const item = layout.items.get(card.id) ?? PARKED
               const stackLevel = stackRanks.get(card.id) ?? 1
               const dimmed = dimmedIds.has(card.id)
               if (card.kind === 'note') {
@@ -1920,30 +1976,32 @@ function CanvasBoard({
                 )
               }
               return (
-                <CanvasCardView
-                  key={card.id}
-                  card={card}
-                  rect={card.rect}
-                  {...cardContent(card, canvas)}
-                  {...actions}
-                  face={item.face}
-                  role={item.role}
-                  hidden={item.hidden}
-                  number={numbers.get(card.id)}
-                  over={item.over === true}
-                  behind={item.behind ?? 0}
-                  square={item.square}
-                  movable={item.role !== 'main' && item.role !== 'thread' && !item.behind}
-                  dragging={drag.draggedId === card.id}
-                  continuable={item.role === 'main' && !draft}
-                  stackLevel={stackLevel}
-                  pulsing={pulseId === card.id}
-                  dimmed={dimmed}
-                  selected={selectedIds.has(card.id)}
-                  onPath={false}
-                  continued={draftParent?.id === card.id || pickedIds.has(card.id)}
-                  pulseTermId={pulseTerm?.cardId === card.id ? pulseTerm.expansionId : null}
-                />
+                <Activity key={card.id} mode={item === PARKED ? 'hidden' : 'visible'}>
+                  <CanvasCardView
+                    card={card}
+                    rect={card.rect}
+                    {...cardContent(card, canvas)}
+                    {...actions}
+                    face={item.face}
+                    drawAhead={keptIds.has(card.id)}
+                    role={item.role}
+                    hidden={item.hidden}
+                    number={numbers.get(card.id)}
+                    over={item.over === true}
+                    behind={item.behind ?? 0}
+                    square={item.square}
+                    movable={item.role !== 'main' && item.role !== 'thread' && !item.behind}
+                    dragging={drag.draggedId === card.id}
+                    continuable={item.role === 'main' && !draft}
+                    stackLevel={stackLevel}
+                    pulsing={pulseId === card.id}
+                    dimmed={dimmed}
+                    selected={selectedIds.has(card.id)}
+                    onPath={false}
+                    continued={draftParent?.id === card.id || pickedIds.has(card.id)}
+                    pulseTermId={pulseTerm?.cardId === card.id ? pulseTerm.expansionId : null}
+                  />
+                </Activity>
               )
             })}
             <CanvasLinks

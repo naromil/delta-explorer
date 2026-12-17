@@ -516,15 +516,17 @@ function Markdown({
   renderExpansion
 }: MarkdownProps): React.JSX.Element {
   const guidanceScope = useId()
+  // Only whether marks are answered decides what is drawn: a new callback must not redraw the text.
+  const guided = onGuidance !== undefined
   const shownMarks = useMemo(
     () =>
-      anchored && onGuidance
+      anchored && guided
         ? // An expansion the user opened on the same words already follows the mark.
           openGuidanceMarks(marks).filter(
             (mark) => !expansions.some((node) => node.start < mark.end && mark.start < node.end)
           )
         : NO_MARKS,
-    [anchored, onGuidance, marks, expansions]
+    [anchored, guided, marks, expansions]
   )
   const guidance = useGuidanceHover(guidanceScope, shownMarks, onGuidance)
   const context = useMemo<ExpansionRenderContext>(

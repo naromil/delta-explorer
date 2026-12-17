@@ -24,6 +24,7 @@ import {
 } from './card-parts'
 import { canScrollBy, joinClasses, layerStyle } from './board-helpers'
 import { cardKeyAction } from './card-keys'
+import { sameCardProps } from './card-memo'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
@@ -74,6 +75,8 @@ interface CanvasCardViewProps extends CanvasCardActions {
   rewriting?: 'waiting' | 'writing'
   /** The whole card, or its title bar alone (T89: cards off the main thread). */
   face: 'full' | 'title'
+  /** Draws the answer of a card still standing as a title, so it opens at once. */
+  drawAhead: boolean
   /** How it takes part in the linear canvas: on a thread, or beside one. */
   role: LinearRole
   /** How many cards hang from it that are not shown. */
@@ -132,6 +135,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { marks, title, onGuidance } = props
   const {
     face,
+    drawAhead,
     role,
     hidden,
     number,
@@ -155,9 +159,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   )
   const refit = useCallback(() => onRefit(cardId), [onRefit, cardId])
   // Parsing an answer is the slow part of drawing a card, and a switch to another branch brings a
-  // dozen titles at once: a card that has only been a title holds no answer until it is read (T104).
+  // dozen titles at once: a card that has only been a title holds no answer until it
+  // is read (T104) or the resting board draws it ahead.
   const [drawn, setDrawn] = useState(face === 'full')
-  if (face === 'full' && !drawn) setDrawn(true)
+  if ((face === 'full' || drawAhead) && !drawn) setDrawn(true)
   const [editing, setEditing] = useState(false)
   const [copied, setCopied] = useState(false)
   const copiedTimerRef = useRef<number | null>(null)
@@ -519,4 +524,4 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   )
 }
 
-export default memo(CanvasCardView)
+export default memo(CanvasCardView, sameCardProps)

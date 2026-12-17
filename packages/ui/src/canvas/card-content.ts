@@ -7,6 +7,9 @@ import type { PendingTransform } from '@delta/core/transform'
 import type { useCanvas } from './useCanvas'
 import type { CanvasCardStatus } from './CanvasCardView'
 
+/** One list for every card without any, so a card is not drawn again for a new empty one. */
+const NO_EXPANSIONS: ExpansionNode[] = []
+
 type CanvasContentSource = Pick<ReturnType<typeof useCanvas>, 'turns' | 'streamingTurnIds'> & {
   rewriting?: readonly PendingTransform[]
 }
@@ -43,13 +46,13 @@ function rewritten(
 /** Reads the status and text a card should show from its turn or expansion. */
 export function cardContent(card: CanvasCard, canvas: CanvasContentSource): CanvasCardContent {
   if (card.kind === 'note')
-    return { caption: '', answer: card.text, expansions: [], status: 'done' }
+    return { caption: '', answer: card.text, expansions: NO_EXPANSIONS, status: 'done' }
   if (card.kind === 'page') {
     const turn = canvas.turns.find((item) => item.id === card.turnId)
     return {
       caption: card.title || card.url,
       answer: turn?.content ?? '',
-      expansions: turn?.expansions ?? [],
+      expansions: turn?.expansions ?? NO_EXPANSIONS,
       highlights: turn?.highlights,
       status: 'done'
     }
@@ -65,7 +68,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
     return {
       caption: user?.content ?? '',
       answer: content,
-      expansions: turn?.expansions ?? [],
+      expansions: turn?.expansions ?? NO_EXPANSIONS,
       highlights: turn?.highlights,
       marks: turn?.marks,
       title: turn?.title,
@@ -80,7 +83,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
     caption: flattenMarkdown(node?.originalText ?? ''),
     ...(node?.prompt?.trim() ? { question: node.prompt.trim() } : {}),
     answer: node?.answer ?? '',
-    expansions: node?.children ?? [],
+    expansions: node?.children ?? NO_EXPANSIONS,
     highlights: node?.highlights,
     marks: node?.marks,
     title: node?.title,

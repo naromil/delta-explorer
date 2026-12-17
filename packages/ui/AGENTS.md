@@ -117,6 +117,14 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   centres on the main card and pans (wheel, drag, or focus; Ctrl+wheel zooms, and zooming in past the
   largest size goes back). A click or Enter on a node reads it. Titles it lacks are asked for then
   (`titleCards`, at most `TREE_TITLE_LIMIT` at once), as for titles shown beside the thread.
+- **A switch draws only what changed.** The keypress that switches a branch or opens an expansion
+  blocks until React is done, so nothing may redraw every answer: `CanvasCardView` is memoized by
+  value (`sameCardProps` in `card-memo.ts`), the board hands it actions that never change and run the
+  newest callback (`actionsRef`), and `Markdown` rebuilds for new text, expansions or marks, never for
+  a new callback. Answers read before stay drawn off the board in a hidden `Activity` (`keptCards`, at
+  most `KEPT_CARDS`), and a resting board draws the ones not read yet, one at a time (`nextToDraw`).
+  So a `[data-canvas-card]` in the DOM may be hidden. Time changes in a production build: the dev one
+  is about twice as slow.
 - **A card is fitted the first time it is shown whole.** Every card shown with `face: 'full'` asks
   for one fit per board (`fittedRef`), so a height drawn by hand on the free canvas follows its answer;
   a card standing as a title waits in `fitCardIds` until it is shown whole, since a title bar cannot be

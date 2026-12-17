@@ -72,6 +72,7 @@ describe('a card’s title bar and question', () => {
         expansions: [],
         status,
         face: 'full',
+        drawAhead: false,
         role: 'main',
         hidden: 0,
         over: false,
