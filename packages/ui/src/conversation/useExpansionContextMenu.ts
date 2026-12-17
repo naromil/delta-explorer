@@ -105,8 +105,12 @@ interface UseExpansionContextMenuOptions {
   onLinkSelection?: (passage: SelectedPassage) => void
   /** The length the expand field starts with (T87: the canvas's, from its expansion width). */
   defaultAnswerLength?: AnswerLength
-  /** The side and width a new expansion starts with, offered in the field (the canvas, T89). */
-  defaultPlacement?: ExpandPlacement
+  /**
+   * The side and width a new expansion starts with, offered in the field (the canvas, T89); or
+   * worked out from the passage when the field opens (T119: the side follows the term and the
+   * titles already beside the card).
+   */
+  defaultPlacement?: ExpandPlacement | ((passage: Range | null) => ExpandPlacement)
 }
 
 const isAnswer = (turn: Turn): boolean => turn.role === 'assistant'
@@ -720,7 +724,14 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         ...(pending.range ? { passage: pending.range } : {}),
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
-        ...(defaultPlacement ? { initialPlacement: defaultPlacement } : {}),
+        ...(defaultPlacement
+          ? {
+              initialPlacement:
+                typeof defaultPlacement === 'function'
+                  ? defaultPlacement(pending.range)
+                  : defaultPlacement
+            }
+          : {}),
         // Enter on the field left blank is the plain define/explain answer (T84).
         onSubmit: (prompt, attachments, answerLength, placement) =>
           submit(prompt.trim() ? prompt : undefined, attachments, answerLength, placement)

@@ -258,7 +258,7 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   fork below it, or switch on a branch the model added), Home/End go to the thread's ends, PgUp/PgDn
   page the view, 0 recentres, − opens the tree view and + or Esc leaves it, Enter continues the main
   card (Enter on a focused title reads it), Ctrl+E expands the selected words, T writes a note, N a new
-  session, 1–9 read the main card's expansions down its left side, then down its right (`numberedSides`; their
+  session, 1–9 read the main card's expansions from top to bottom, the left one first at the same height (`numberedSides`; their
   titles carry the number, T106, T112), B goes back (`sourceCardId`; an expansion returns to its term, flashed), E edits, Delete
   deletes, Alt+Shift+←/→ steps the width, Alt+←/→ walks the cards read before. A card's own keys go
   through `handleCardKeyDown`, which falls back to `handleReadingKey`. Focus never scrolls the
@@ -266,7 +266,9 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
 - **Canvas expansions are `ExpansionNode`s shown as cards, asked in the field and placed by the
   layout.** Ctrl+E (or the selection bar's Expand) opens `ExpandPrompt` at the selection with a side
   and width chip (`ExpandPlacement`: Alt+←/→ the side, Alt+Shift+←/→ the width, which brings its
-  length, T87); Enter makes the card at once (`expandSelection` → `canvas.expand`, which returns the
+  length, T87). The chip starts on the side `openingSide` picks (T119): the one where a title level
+  with the term has to move down less past what already stands there, else the term's half of the
+  card; Enter makes the card at once (`expandSelection` → `canvas.expand`, which returns the
   `cardId`), stores its `side`, and makes it the main card, so it lies over its host under the term.
   An expansion card from before has no `side`; `expansionSide` reads it from where it stood. The term
   stays in `ExpansionNode`; `CanvasLinks` draws the line from the term, measured relative to the scaled

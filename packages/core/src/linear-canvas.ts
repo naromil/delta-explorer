@@ -421,31 +421,85 @@ export function linearLayout(input: LinearInput): LinearLayout {
 }
 
 /**
- * A card's expansions and visuals in the order its number keys open them in: the left side first,
- * then the right, each from top to bottom, as they stand beside it (T112: "number expansions from
- * left side first and then right side, and by vertical order from up to down on each side"). On a
- * side they stand in the order of their terms, so that is the order within it; those with no
- * measured term come last on their side, as they were made.
+ * A card's expansions and visuals in the order its number keys open them in: from top to bottom as
+ * they stand beside it, the left one first where two stand at the same height (the user on T112,
+ * 2026-12-17: "still going from top to down for the numbering, but prioritize the left one when at
+ * same height"). Where they stand is `placed` (the layout), else their term's place in the text;
+ * along one line of text, the order of the terms. Those with neither come last, as they were made.
  */
 export function numberedSides(
   cards: readonly CanvasCard[],
   id: string,
-  anchors: ReadonlyMap<string, { top: number; x?: number }>
+  anchors: ReadonlyMap<string, { top: number; x?: number }>,
+  placed?: ReadonlyMap<string, { rect: CanvasRect }>
 ): string[] {
   const byId = new Map(cards.map((card) => [card.id, card]))
   const host = byId.get(id)
-  const place = (side: string): { rank: number; top: number; x: number } => {
-    const anchor = anchors.get(side)
-    const card = byId.get(side)
-    const rank = card && expansionSide(card, host) === 'right' ? 1 : 0
-    return { rank, top: anchor?.top ?? Infinity, x: anchor?.x ?? 0 }
-  }
-  return [...(canvasChildren(cards).sides.get(id) ?? [])].sort((a, b) => {
-    const [one, other] = [place(a), place(b)]
-    if (one.rank !== other.rank) return one.rank - other.rank
-    if (one.top === other.top) return one.x - other.x
-    return one.top - other.top
+  const ids = [...(canvasChildren(cards).sides.get(id) ?? [])]
+  const place = new Map(
+    ids.map((side, order) => {
+      const anchor = anchors.get(side)
+      const card = byId.get(side)
+      const top = placed?.get(side)?.rect.y ?? anchor?.top ?? Infinity
+      const rank = card && expansionSide(card, host) === 'right' ? 1 : 0
+      return [side, { top, rank, x: anchor?.x ?? 0, order }]
+    })
+  )
+  return ids.sort((a, b) => {
+    const [one, other] = [place.get(a), place.get(b)] as Array<{
+      top: number
+      rank: number
+      x: number
+      order: number
+    }>
+    // Within a pixel is the same height: two titles level with one line of text.
+    if (!(Math.abs(one.top - other.top) < 1) && one.top !== other.top) return one.top - other.top
+    return one.rank - other.rank || one.x - other.x || one.order - other.order
   })
+}
+
+/**
+ * The side a new expansion of `hostId` opens on (T119, "decided by the term's position and the
+ * current layout ('traffic') instead of a fixed side"). Each side is tried with a title level with
+ * its term: the one where it has to move down less, past the titles and branches already standing
+ * there, wins; when both are about as clear, the term's half of the card decides, so a word on the
+ * left of its line opens on the left.
+ */
+export function openingSide(
+  items: ReadonlyMap<string, LinearItem>,
+  hostId: string,
+  term: { x: number; y: number }
+): CanvasExpansionSide {
+  const host = items.get(hostId)
+  if (!host) return 'right'
+  const middle = host.rect.x + host.rect.w / 2
+  const byPosition: CanvasExpansionSide = term.x < middle ? 'left' : 'right'
+  const beside = [...items]
+    .filter(
+      ([id, item]) =>
+        id !== hostId &&
+        (item.behind ?? 0) === (host.behind ?? 0) &&
+        item.role !== 'thread' &&
+        item.role !== 'main'
+    )
+    .map(([, item]) => item.rect)
+  const drop = (side: CanvasExpansionSide): number => {
+    const standing = beside
+      .filter((rect) =>
+        side === 'left' ? rect.x + rect.w <= host.rect.x : rect.x >= host.rect.x + host.rect.w
+      )
+      .sort((a, b) => a.y - b.y)
+    let y = term.y
+    for (const rect of standing) {
+      if (rect.y < y + TITLE_HEIGHT + TITLE_GAP && rect.y + rect.h + TITLE_GAP > y) {
+        y = rect.y + rect.h + TITLE_GAP
+      }
+    }
+    return y - term.y
+  }
+  const [left, right] = [drop('left'), drop('right')]
+  if (Math.abs(left - right) < TITLE_HEIGHT / 2) return byPosition
+  return left < right ? 'left' : 'right'
 }
 
 /* ---- Moving what stands beside the thread (T97) ---- */

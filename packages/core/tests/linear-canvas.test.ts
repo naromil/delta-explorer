@@ -18,9 +18,10 @@ import {
   linearLayout,
   movedBeside,
   numberedSides,
+  openingSide,
   treeStep
 } from '../src/linear-canvas'
-import type { CanvasTreeNode, LinearInput, TreeDirection } from '../src/linear-canvas'
+import type { CanvasTreeNode, LinearInput, LinearItem, TreeDirection } from '../src/linear-canvas'
 import { canvasChildren, choicesThrough, forkOf, mainThread } from '../src/main-thread'
 
 const rect = (x: number, y: number, w = 560, h = 400): CanvasRect => ({ x, y, w, h })
@@ -331,8 +332,8 @@ describe('branches and expansions beside the thread (T97)', () => {
   })
 })
 
-describe('the numbers that open expansions (T106, T112)', () => {
-  it('go down the left side first, then down the right, unmeasured ones last on their side', () => {
+describe('the numbers that open expansions (T106)', () => {
+  it('go down by height, the left one first when level, unmeasured ones last', () => {
     const all = [...cards, expansion('bz', 'b'), expansion('bw', 'b')]
     const anchors = new Map([
       ['bw', { top: 40, x: 300 }],
@@ -340,18 +341,7 @@ describe('the numbers that open expansions (T106, T112)', () => {
       ['bx', { top: 10, x: 200 }]
     ])
     // by stands on the left; bx, bw and bz on the right.
-    expect(numberedSides(all, 'b', anchors)).toEqual(['by', 'bx', 'bw', 'bz'])
-  })
-
-  it('on one side, follow the text along a line and then down', () => {
-    const all = [...cards, expansion('bz', 'b', { side: 'left' }), expansion('bw', 'b')]
-    const anchors = new Map([
-      ['bw', { top: 40, x: 300 }],
-      ['bz', { top: 40, x: 80 }],
-      ['by', { top: 90, x: 10 }],
-      ['bx', { top: 10, x: 200 }]
-    ])
-    expect(numberedSides(all, 'b', anchors)).toEqual(['bz', 'by', 'bx', 'bw'])
+    expect(numberedSides(all, 'b', anchors)).toEqual(['bx', 'by', 'bw', 'bz'])
   })
 
   it('count a visual as any other expansion', () => {
@@ -597,5 +587,70 @@ describe('notes in a thread', () => {
       ['id', 'kind', 'rect', 'turnId', 'userTurnId'],
       ['id', 'kind', 'rect', 'spawned', 'turnId', 'userTurnId']
     ])
+  })
+})
+
+describe('the numbers by height (T112, 2026-12-17)', () => {
+  const all = [...cards, expansion('bz', 'b', { side: 'left' }), expansion('bw', 'b')]
+  const anchors = new Map([
+    ['bw', { top: 40, x: 300 }],
+    ['bz', { top: 40, x: 80 }],
+    ['by', { top: 90, x: 10 }],
+    ['bx', { top: 10, x: 200 }]
+  ])
+
+  it('go from top to bottom, the left one first at the same height', () => {
+    // bx (right, 10); bz (left, 40) before bw (right, 40); by (left, 90).
+    expect(numberedSides(all, 'b', anchors)).toEqual(['bx', 'bz', 'bw', 'by'])
+  })
+
+  it('follow where the titles stand when the layout is given', () => {
+    const at = (y: number): { rect: { x: number; y: number; w: number; h: number } } => ({
+      rect: { x: 0, y, w: 10, h: 10 }
+    })
+    const placed = new Map([
+      ['bx', at(100)],
+      ['bz', at(140)],
+      ['bw', at(140.5)],
+      ['by', at(120)]
+    ])
+    expect(numberedSides(all, 'b', anchors, placed)).toEqual(['bx', 'by', 'bz', 'bw'])
+  })
+})
+
+describe('the side a new expansion opens on (T119)', () => {
+  const item = (
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    role: LinearItem['role']
+  ): LinearItem => ({
+    rect: { x, y, w, h },
+    face: role === 'main' ? 'full' : 'title',
+    role,
+    hidden: 0
+  })
+  const host = item(-300, 0, 600, 800, 'main')
+
+  it('follows the term when both sides are clear', () => {
+    const items = new Map([['h', host]])
+    expect(openingSide(items, 'h', { x: -100, y: 200 })).toBe('left')
+    expect(openingSide(items, 'h', { x: 100, y: 200 })).toBe('right')
+  })
+
+  it('takes the side with room when the other is crowded at that height', () => {
+    const items = new Map([
+      ['h', host],
+      ['r1', item(330, 190, 280, 40, 'expansion')],
+      ['r2', item(330, 238, 280, 40, 'expansion')]
+    ])
+    expect(openingSide(items, 'h', { x: 100, y: 200 })).toBe('left')
+    // Far below the crowd the term decides again.
+    expect(openingSide(items, 'h', { x: 100, y: 600 })).toBe('right')
+  })
+
+  it('opens on the right for a card it cannot find', () => {
+    expect(openingSide(new Map(), 'h', { x: -100, y: 0 })).toBe('right')
   })
 })

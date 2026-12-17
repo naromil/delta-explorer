@@ -28,7 +28,8 @@ import {
   LINEAR_DRAFT_ID,
   besideStep,
   expansionSide,
-  numberedSides
+  numberedSides,
+  openingSide
 } from '@delta/core/linear-canvas'
 import { isSideCard, upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
@@ -36,6 +37,7 @@ import { findExpansionInTurns } from '@delta/core/rich-text'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
 import ExpandPrompt from '../conversation/ExpandPrompt'
+import type { ExpandPlacement } from '../conversation/ExpandPrompt'
 import ExpandSelectionBar from '../conversation/ExpandSelectionBar'
 import { ToolActivityContext } from '../lib/tool-activity'
 import { useExpansionContextMenu } from '../conversation/useExpansionContextMenu'
@@ -652,11 +654,11 @@ function CanvasBoard({
       new Map(
         mainId === null || draft
           ? []
-          : numberedSides(cards, mainId, anchors)
+          : numberedSides(cards, mainId, anchors, layout.items)
               .slice(0, EXPANSION_KEYS)
               .map((id, i) => [id, i + 1])
       ),
-    [anchors, cards, draft, mainId]
+    [anchors, cards, draft, layout.items, mainId]
   )
   const openExpansion = useCallback(
     (number: number): void => {
@@ -884,11 +886,30 @@ function CanvasBoard({
     [clearNotice, passageCardId, showNotice]
   )
 
+  /**
+   * The side a new expansion's field offers: where its term stands and which side has room beside
+   * it (T119). The passage's card and first line tell both; without them, the right.
+   */
+  const openingPlacement = useCallback((passage: Range | null): ExpandPlacement => {
+    const width = DEFAULT_EXPANSION_SIZE.w
+    const start = passage?.startContainer
+    const element = start instanceof Element ? start : start?.parentElement
+    const hostId = element?.closest<HTMLElement>('[data-canvas-card]')?.dataset.canvasCard
+    const box = surfaceRef.current?.getBoundingClientRect()
+    const line = passage?.getClientRects()[0] ?? passage?.getBoundingClientRect()
+    if (hostId === undefined || !box || !line) return { side: 'right', width }
+    const term = screenToWorld(viewportRef.current, {
+      x: line.left + line.width / 2 - box.left,
+      y: line.top - box.top
+    })
+    return { side: openingSide(layoutRef.current.items, hostId, term), width }
+  }, [])
+
   const selection = useExpansionContextMenu({
     turns,
     onExpand: expandSelection,
     defaultAnswerLength: defaultAnswerLengthForWidth(DEFAULT_EXPANSION_SIZE.w),
-    defaultPlacement: { side: 'right', width: DEFAULT_EXPANSION_SIZE.w },
+    defaultPlacement: openingPlacement,
     onUnfold: () => {},
     canExpandTurn,
     onHighlight: canvas.toggleHighlight,
