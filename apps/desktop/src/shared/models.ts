@@ -186,7 +186,7 @@ export const roleRegistry: Record<RoleId, RoleDef> = {
     locked: false
   },
   'kb-maintenance': {
-    label: 'Personalization Maintenance',
+    label: 'Memory Maintenance',
     description: 'Model used to process and maintain the local knowledge base',
     locked: false
   }

@@ -2,7 +2,7 @@
 
 Delta Explorer is an Electron desktop app with two windows that share one renderer bundle:
 
-- **Main window** — sidebar with Home, Chat, Canvas, Plain Chat, Explored, Personalization (the notes, once called the Knowledge Base), Look-Up Guide and Settings.
+- **Main window** — sidebar with Home, Chat, Canvas, Plain Chat, Explored, Memory (the notes, once called the Knowledge Base, then Personalization), Look-Up Guide and Settings.
 - **Look-Up popup** — a frameless, always-on-top 420×320 window created near the cursor by the
   global hotkey. It grows to 840×640 on the first ask and then stays open on blur.
 

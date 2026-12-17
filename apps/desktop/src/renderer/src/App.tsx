@@ -34,7 +34,7 @@ const mainNavEntries: Array<{ view: View; label: string; icon: string; feature?:
     { view: 'canvas', label: 'Canvas', icon: 'canvas' },
     { view: 'plain-chat', label: 'Plain Chat', icon: 'plain-chat', feature: 'chat' },
     { view: 'explored', label: 'Explored', icon: 'explored' },
-    { view: 'knowledge', label: 'Personalization', icon: 'knowledge' },
+    { view: 'knowledge', label: 'Memory', icon: 'knowledge' },
     { view: 'lookup-guide', label: 'Look-Up Guide', icon: 'lookup', feature: 'lookup' }
   ]
 
