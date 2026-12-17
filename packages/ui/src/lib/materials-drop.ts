@@ -15,6 +15,19 @@ export function carriesFiles(types: readonly string[]): boolean {
   return types.includes('Files')
 }
 
+/**
+ * The answer a drag over the board gives its source. Nothing is copied, so a link is the truth,
+ * but a source that does not offer one (a file manager offering copy and move only) then refuses
+ * the drop and shows "not allowed" (#179: Dolphin under XWayland): copy is asked instead. Never
+ * move, which would tell the source to delete its file; with only that offered, no drop.
+ */
+export function dropEffectFor(allowed: string): 'link' | 'copy' | null {
+  const all = allowed === 'all' || allowed === 'uninitialized' || allowed === ''
+  if (all || /link/i.test(allowed)) return 'link'
+  if (/copy/i.test(allowed)) return 'copy'
+  return null
+}
+
 /** Where a drop happened, in window coordinates, for a surface that places something there. */
 export interface DropPoint {
   clientX: number
@@ -60,8 +73,10 @@ export function useMaterialsDrop(
   const onDragOver = useCallback(
     (event: DragEvent): void => {
       if (!drop || !carriesFiles(event.dataTransfer.types)) return
+      const effect = dropEffectFor(event.dataTransfer.effectAllowed)
+      if (effect === null) return
       event.preventDefault()
-      event.dataTransfer.dropEffect = 'link'
+      event.dataTransfer.dropEffect = effect
     },
     [drop]
   )
