@@ -161,8 +161,10 @@ if (!hasSingleInstanceLock) {
     )
     ipcMain.handle('chat-answer-title', (_event, answer: unknown) => generateAnswerTitle(answer))
     ipcMain.handle('chat-transform', (event, request: unknown, requestId: unknown) =>
-      generateTransform(request, (text) =>
-        safeSend(event.sender, 'chat-transform-text', { requestId, text })
+      generateTransform(
+        request,
+        (text) => safeSend(event.sender, 'chat-transform-text', { requestId, text }),
+        (card) => safeSend(event.sender, 'chat-transform-card', { requestId, card })
       )
     )
 

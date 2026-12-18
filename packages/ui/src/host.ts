@@ -97,11 +97,14 @@ export interface UiHost {
   /**
    * Transform (T90): the passage of the answer ending `request.messages` rewritten by the
    * instruction, '' when it asked for a removal. `onText` hears the whole rewrite so far while it
-   * is written (T98). A host without it offers no Transform.
+   * is written (T98). With `request.canvas` the model may add cards beside the card, and `onCard`
+   * hears each (untrusted, `soundSpawn`); it may also take notes, which the reply's `done` names
+   * (T121). A host without it offers no Transform.
    */
   transform?: (
     request: TransformRequest,
-    onText?: (text: string) => void
+    onText?: (text: string) => void,
+    onCard?: (card: unknown) => void
   ) => Promise<TransformReply>
   /**
    * Expand or Silence on a Delta mark that named a belief (#129): the host adds a dated line to

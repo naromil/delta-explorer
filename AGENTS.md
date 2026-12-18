@@ -123,6 +123,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-guidance`                           | Renderer → Main | Pass after the answer ending `messages`: `{ title?, proposals }`; may start the notes pass (T91)   |
 | `chat-answer-title`                       | Renderer → Main | A ~10-word title of one answer on its own (#156, #157); `''` on failure                            |
 | `chat-transform`                          | Renderer → Main | Transform (T90): a passage of the answer ending `messages` rewritten (`{ok,text}`, `''` = removed) |
+| `chat-transform-card`                     | Main → Renderer | A card a Transform added beside its board card (T121), `{requestId, card}`                         |
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
 | `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }` (path from the preload's `webUtils.getPathForFile`, no copy; T77) |
@@ -200,7 +201,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Conversation title  | `conversation-title.ts`       | `generateConversationTitle`: names a conversation from its first message with the assistant's model, no tools, `null` on any failure                                                                                                                               |
 | Belief notes        | `beliefs.ts`                  | `beliefsForGuidance` (reads `beliefs/`, keeps quotes found in the cited conversation, budget) + `recordBeliefFeedback` (dated line on Expand/Silence); both honour `beliefNotes`                                                                                   |
 | Guidance pass       | `guidance.ts`                 | `generateGuidance`: after an answer, the assistant's model without tools proposes passages to mark; reads the auto-loaded notes, honours `guidanceMarks`, never throws                                                                                             |
-| Transform           | `transform.ts`                | `generateTransform`: the assistant's model, without tools and with the auto-loaded notes, rewrites a passage by the user's instruction; `{ ok: false, error }` on any failure                                                                                      |
+| Transform           | `transform.ts`                | `generateTransform`: the assistant's model, with the auto-loaded notes and the answer's tools (notes, cards; T121), rewrites a passage by the user's instruction; `{ ok: false, error }` on any failure                                                            |
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                                                   |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                                              |
 | Memory tools        | `memory/tools.ts`             | `memory_*` AI SDK tools + `memoryAgentFor(mode)` (`answer` reads only, `notes`, `curator`; catalog gate, fail-open) + `memory-updated` broadcast                                                                                                                   |
@@ -858,6 +859,16 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   stack holds a `TransformRecord`; the canvas records a patch), and each answer keeps
   `transforms` (`TransformNote`: an excerpt and the instruction), which `buildSingleMaterial`
   lists for the curator as evidence of how the user likes things explained.
+  **Transform keeps the answer's tools (T121, the user: "so I can actually just specifically ask
+  it to take notes in transform").** `generateTransform` gives the model the notes pass's memory
+  tools (`memoryAgentFor('notes')`, not required) and, asked from a board card (`request.canvas`),
+  the canvas tools; their rules go in the last message (`buildTransformToolsNote`), so the request
+  before it stays the answer's. It uses them only when the instruction asks, and an instruction
+  that asks only for a note or a card is answered `TRANSFORM_UNCHANGED`. Text of a step that ended
+  in tool calls is not the rewrite (`AgentTools.onStepEnd`). The reply's `done` ("took a note",
+  "added 2 cards") becomes the notice (`transformUnchangedNotice`, `transformDoneNotice`); the
+  cards come on `chat-transform-card` and the board places them beside the card once the reply is
+  in, whatever became of the passage.
 - **Cards of the thread touch, and what stands beside it is moved by side or order only (T97).**
   `linearLayout` leaves no gap between successive cards; a corner at a join is square when the
   neighbour is at least as wide, and an expansion over its host stays rounded. A fork's other

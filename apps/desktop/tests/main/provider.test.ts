@@ -427,3 +427,72 @@ describe('image attachments on the wire', () => {
     expect(message.content.map((part) => part.type)).toEqual(['image_url'])
   })
 })
+
+describe('step ends (T121)', () => {
+  beforeEach(() => {
+    resolveRole.mockReset()
+    resolveRole.mockReturnValue(openAiRole)
+  })
+
+  it('tells the agent each step end in order with the text, and why it ended', async () => {
+    const toolStep = [
+      frame({
+        choices: [{ index: 0, delta: { content: 'Let me note that.' }, finish_reason: null }]
+      }),
+      frame({
+        choices: [
+          {
+            index: 0,
+            delta: {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: 'c1',
+                  type: 'function',
+                  function: { name: 'note', arguments: '{}' }
+                }
+              ]
+            },
+            finish_reason: null
+          }
+        ]
+      }),
+      frame({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }),
+      'data: [DONE]\n\n'
+    ]
+    const replies = [toolStep, openAiFrames(['Rewritten.'])]
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => sseResponse(replies.shift() ?? openAiFrames(['?'])))
+    )
+    const { tool } = await import('ai')
+    const { z } = await import('zod')
+    const seen: string[] = []
+    const agent = {
+      tools: {
+        note: tool({
+          description: 'Take a note',
+          inputSchema: z.object({}),
+          execute: async () => {
+            seen.push('tool')
+            return 'Noted.'
+          }
+        })
+      },
+      instructions: '',
+      maxSteps: 3,
+      onStepEnd: (reason: string) => seen.push(`end:${reason}`)
+    }
+    for await (const chunk of callProviderStream(MESSAGES, 'chat', undefined, agent)) {
+      seen.push(`text:${chunk}`)
+    }
+    expect(seen).toEqual([
+      'text:Let me note that.',
+      'tool',
+      'end:tool-calls',
+      'text:\n\n',
+      'text:Rewritten.',
+      'end:stop'
+    ])
+  })
+})

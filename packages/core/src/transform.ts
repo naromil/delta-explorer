@@ -26,10 +26,21 @@ export interface TransformRequest {
   /** The answer's text just before and after the passage, so the rewrite joins it. */
   before?: string
   after?: string
+  /**
+   * Asked from a card on a board: the model may add cards beside it with the answer's canvas
+   * tools (T121), `explore` unless the card was itself added by a model. A host without the
+   * canvas tools ignores this.
+   */
+  canvas?: { explore: boolean }
 }
 
-/** The passage's replacement: '' when it is removed, the passage itself when nothing changes. */
-export type TransformReply = { ok: true; text: string } | { ok: false; error: string }
+/**
+ * The passage's replacement: '' when it is removed, the passage itself when nothing changes.
+ * `done` says what the model did with its tools meanwhile (T121), in words for a notice, such as
+ * "took a note"; absent when it used none.
+ */
+export type TransformReply =
+  { ok: true; text: string; done?: string[] } | { ok: false; error: string }
 
 /** A passage in a turn's content, or in the answer of `parentExpansionId` inside it. */
 export interface TransformTarget extends ExpansionRange {
@@ -454,6 +465,53 @@ export function redoTransformInTurns<T extends RichTextTurn>(
 
 /** Shown when the model left the passage as it was: no edit, no undo step and no note is made. */
 export const TRANSFORM_NOTHING_CHANGED = 'Nothing to change here: the passage stays as it is.'
+
+/**
+ * What a transform that left the passage as it was says (T121): what its tools did, when they
+ * did anything ("Took a note; the passage stays as it is."), else `TRANSFORM_NOTHING_CHANGED`.
+ */
+export function transformUnchangedNotice(done: readonly string[] = []): string {
+  const said = saidDone(done)
+  return said ? `${said}; the passage stays as it is.` : TRANSFORM_NOTHING_CHANGED
+}
+
+/** What a transform that rewrote the passage says of its tools (T121): "Took a note.", or null. */
+export function transformDoneNotice(done: readonly string[] = []): string | null {
+  const said = saidDone(done)
+  return said ? `${said}.` : null
+}
+
+function saidDone(done: readonly string[]): string {
+  if (done.length === 0) return ''
+  const said = done.length === 1 ? done[0] : `${done.slice(0, -1).join(', ')} and ${done.at(-1)}`
+  return `${said[0].toUpperCase()}${said.slice(1)}`
+}
+
+/** The tools a transform may use (T121), and what each call is reported as afterwards. */
+const TRANSFORM_TOOL_DONE: Record<string, string> = {
+  memory_write: 'took a note',
+  memory_edit: 'took a note',
+  memory_mkdir: 'took a note',
+  memory_mv: 'took a note',
+  memory_rm: 'took a note',
+  canvas_add_visual: 'added a card',
+  canvas_add_explore: 'added a card'
+}
+
+/**
+ * What the tool calls named in `calls` did, in order and once each (T121): reading tools say
+ * nothing, writing a note says "took a note", a card "added a card", two cards "added 2 cards".
+ */
+export function transformToolsDone(calls: readonly string[]): string[] {
+  const counts = new Map<string, number>()
+  for (const name of calls) {
+    const done = TRANSFORM_TOOL_DONE[name]
+    if (done) counts.set(done, (counts.get(done) ?? 0) + 1)
+  }
+  return [...counts].map(([done, count]) =>
+    done === 'added a card' && count > 1 ? `added ${count} cards` : done
+  )
+}
 
 const WRAPPING_FENCE = /^```[\w-]*\n([\s\S]*?)\n```$/
 

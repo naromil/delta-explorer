@@ -67,7 +67,8 @@ import {
 import type { MaterialRef } from '@delta/core/materials'
 import type { PendingTransform, TransformReply } from '@delta/core/transform'
 import {
-  TRANSFORM_NOTHING_CHANGED,
+  transformDoneNotice,
+  transformUnchangedNotice,
   transformInTurns,
   transformRequest
 } from '@delta/core/transform'
@@ -160,6 +161,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   const listenerRef = useRef<StreamListener | null>(null)
   /** Exploration cards an answer asked for, held until it finishes so they see all of it. */
   const pendingExploresRef = useRef(new Map<number, Extract<CanvasSpawn, { kind: 'explore' }>[]>())
+  /** Places cards a model added beside the card answering a turn, set with the stream listener. */
+  const addSpawnsRef = useRef<(turnId: number, spawns: CanvasSpawn[]) => void>(() => {})
   /** On the free board: cards the agent placed that the user has not moved, the only ones tidied. */
   const agentPlacedRef = useRef(new Set<string>())
   /** Answers (top cards, not spawned ones) whose cards get tidied once they have all settled. */
@@ -974,6 +977,17 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (!source || !messages)
         return { ok: false, reason: 'This answer cannot be transformed yet.' }
       const id = generateRequestId()
+      // Asked on a board card, the model may add cards beside it, as its answer could (T121).
+      const card = docRef.current.layout.cards.find(
+        (item) => item.kind === 'message' && item.turnId === target.turnId
+      )
+      const canvasTools =
+        host.canvasTools && card?.kind === 'message' ? { explore: !card.spawned } : undefined
+      const spawns: CanvasSpawn[] = []
+      const onCard = (raw: unknown): void => {
+        const spawn = soundSpawn(raw)
+        if (spawn) spawns.push(spawn)
+      }
       setRewriting((prev) => [...prev, { id, target, passage, instruction, text: null }])
       const onText = (text: string): void => {
         setRewriting((prev) => prev.map((item) => (item.id === id ? { ...item, text } : item)))
@@ -983,18 +997,27 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       }
       let reply: TransformReply
       try {
-        reply = await request(transformRequest(messages, source, target, instruction), onText)
+        reply = await request(
+          {
+            ...transformRequest(messages, source, target, instruction),
+            ...(canvasTools ? { canvas: canvasTools } : {})
+          },
+          onText,
+          onCard
+        )
       } catch (err) {
         reply = { ok: false, error: err instanceof Error ? err.message : String(err) }
       }
       setRewriting((prev) => prev.filter((item) => item.id !== id))
+      // The cards stand whatever became of the passage: the model was told they were added.
+      addSpawnsRef.current(target.turnId, spawns)
       if (!reply.ok) {
         refitScope(scope)
         return { ok: false, reason: `Could not transform it: ${reply.error}` }
       }
       if (reply.text === passage) {
         refitScope(scope)
-        return { ok: false, reason: TRANSFORM_NOTHING_CHANGED }
+        return { ok: false, reason: transformUnchangedNotice(reply.done) }
       }
       if (guidanceTarget(docRef.current.turns, scope)?.source !== source) {
         return { ok: false, reason: 'The answer changed while it was being transformed.' }
@@ -1021,7 +1044,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       })
       refitScope(scope)
       requestSave(true)
-      return { ok: true }
+      const notice = transformDoneNotice(reply.done)
+      return notice ? { ok: true, notice } : { ok: true }
     },
     [
       cancelRequests,
@@ -1487,7 +1511,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const explores = pendingExploresRef.current.get(turnId) ?? []
       pendingExploresRef.current.delete(turnId)
       const parent = answeringCard(turnId)
-      if (!parent) return
+      if (parent) placeExplores(parent, explores)
+    }
+    const placeExplores = (
+      parent: CanvasCard,
+      explores: Extract<CanvasSpawn, { kind: 'explore' }>[]
+    ): void => {
       for (const spawn of explores) {
         const rect = spawnRect(docRef.current.layout.cards, parent.id, 'explore', spawnRole(spawn))
         if (!rect) return
@@ -1509,6 +1538,18 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (!card) return
       settlingRef.current.add(card.id)
       setSettleTick((tick) => tick + 1)
+    }
+    // A transform's cards (T121): its answer is whole, so explorations get their cards at once.
+    addSpawnsRef.current = (turnId, spawns) => {
+      const parent = answeringCard(turnId)
+      if (!parent || spawns.length === 0) return
+      const explores: Extract<CanvasSpawn, { kind: 'explore' }>[] = []
+      for (const spawn of spawns) {
+        if (spawn.kind === 'visual') addVisual(parent, spawn)
+        else explores.push(spawn)
+      }
+      placeExplores(parent, explores)
+      settleFamilyOf(turnId)
     }
     const editTurn = (turnId: number, change: (turn: Turn) => Turn): void => {
       updateDoc((prev) => ({

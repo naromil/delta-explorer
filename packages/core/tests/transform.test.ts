@@ -2,7 +2,12 @@ import { describe, expect, it } from 'vitest'
 import type { Turn } from '../src/conversation'
 import { migrateConversationRecord } from '../src/conversation'
 import type { ConversationRecord } from '../src/conversation'
-import { buildTransformInstruction, TRANSFORM_DEFAULT_INSTRUCTION } from '../src/prompts'
+import {
+  buildTransformInstruction,
+  buildTransformToolsNote,
+  TRANSFORM_DEFAULT_INSTRUCTION,
+  TRANSFORM_UNCHANGED
+} from '../src/prompts'
 import type { ExpansionNode, GuidanceMark } from '../src/rich-text'
 import {
   parseTransformReply,
@@ -14,6 +19,10 @@ import {
   transformLosses,
   transformNotesIn,
   transformRequest,
+  transformDoneNotice,
+  transformToolsDone,
+  transformUnchangedNotice,
+  TRANSFORM_NOTHING_CHANGED,
   undoTransformInTurns
 } from '../src/transform'
 
@@ -288,5 +297,41 @@ describe('transformRequest', () => {
     expect(buildTransformInstruction('p', '', [], request)).toContain(
       '<after>\n.\n\nSeven eight nine.\n</after>'
     )
+  })
+})
+
+describe('what a transform tools did (T121)', () => {
+  it('names notes and cards once each, counting cards, and skips reading', () => {
+    expect(transformToolsDone(['memory_cat', 'memory_write', 'memory_edit'])).toEqual([
+      'took a note'
+    ])
+    expect(transformToolsDone(['canvas_add_visual', 'memory_write', 'canvas_add_explore'])).toEqual(
+      ['added 2 cards', 'took a note']
+    )
+    expect(transformToolsDone(['memory_ls', 'canvas_preview_visual'])).toEqual([])
+  })
+
+  it('says it in the notices', () => {
+    expect(transformUnchangedNotice()).toBe(TRANSFORM_NOTHING_CHANGED)
+    expect(transformUnchangedNotice(['took a note'])).toBe(
+      'Took a note; the passage stays as it is.'
+    )
+    expect(transformDoneNotice(['added a card', 'took a note'])).toBe(
+      'Added a card and took a note.'
+    )
+    expect(transformDoneNotice([])).toBeNull()
+  })
+
+  it('puts the tools note in the instruction only when there are tools', () => {
+    const plain = buildTransformInstruction('Passage.', 'take a note that I know this', [])
+    expect(plain).not.toContain('tools')
+    const note = buildTransformToolsNote('RULES', '')
+    expect(note).toContain('take notes about the user')
+    expect(note).not.toContain('add cards')
+    expect(note).toContain(TRANSFORM_UNCHANGED)
+    expect(note).toContain('RULES')
+    expect(buildTransformToolsNote('', '')).toBe('')
+    const withTools = buildTransformInstruction('Passage.', 'x', [], {}, note)
+    expect(withTools.endsWith(note)).toBe(true)
   })
 })

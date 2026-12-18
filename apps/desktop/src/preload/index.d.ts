@@ -130,11 +130,15 @@ declare global {
           instruction: string
           before?: string
           after?: string
+          /** Asked from a card: the model may add cards beside it (T121). */
+          canvas?: { explore: boolean }
         },
         requestId: string
-      ) => Promise<{ ok: true; text: string } | { ok: false; error: string }>
+      ) => Promise<{ ok: true; text: string; done?: string[] } | { ok: false; error: string }>
       /** The whole rewrite so far, while a `chatTransform` is being answered (T98). */
       chatOnTransformText: (cb: (data: { requestId: string; text: string }) => void) => () => void
+      /** A card a `chatTransform` added beside its card (T121); `card` is untrusted. */
+      chatOnTransformCard: (cb: (data: { requestId: string; card: unknown }) => void) => () => void
       /**
        * Expand or Silence on a Delta mark that named a belief: main adds a dated line to that
        * belief note. `false` when belief notes are off or the belief is gone.

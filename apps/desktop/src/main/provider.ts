@@ -39,6 +39,11 @@ export interface AgentTools {
    * next step shows them to the model; see `withToolImages`.
    */
   toolImages?: Map<string, ImageInput[]>
+  /**
+   * Hears each step end, in order with the text: after the step's last text and before the next
+   * step's first, with why it ended ('tool-calls' when tools ran). Not heard from Claude Code.
+   */
+  onStepEnd?: (finishReason: string) => void
 }
 
 const REJECTED_REQUEST_STATUSES = new Set([400, 404, 422])
@@ -284,6 +289,7 @@ async function* streamModel(
         yield part.text
       } else if (part.type === 'finish-step') {
         stepEnded = true
+        agent?.onStepEnd?.(part.finishReason)
         logRequest({
           at: new Date().toISOString(),
           ...label,

@@ -15,7 +15,8 @@ import type { ExpansionTarget, GuidanceMark, RemovedExpansion } from '@delta/cor
 import type { GuidanceScope } from '@delta/core/guidance'
 import type { PendingTransform, TransformRecord, TransformReply } from '@delta/core/transform'
 import {
-  TRANSFORM_NOTHING_CHANGED,
+  transformDoneNotice,
+  transformUnchangedNotice,
   redoTransformInTurns,
   transformInTurns,
   transformRequest,
@@ -778,7 +779,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       }
       setRewriting((prev) => prev.filter((item) => item.id !== id))
       if (!reply.ok) return { ok: false, reason: `Could not transform it: ${reply.error}` }
-      if (reply.text === passage) return { ok: false, reason: TRANSFORM_NOTHING_CHANGED }
+      if (reply.text === passage) return { ok: false, reason: transformUnchangedNotice(reply.done) }
       if (answerRequest(stateRef.current, scope, role)?.source !== request.source) {
         return { ok: false, reason: 'The answer changed while it was being transformed.' }
       }
@@ -800,7 +801,8 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
         applied.turns,
         (prev) => transformInTurns(prev, target, passage, reply.text, instruction)?.turns ?? null
       )
-      return { ok: true }
+      const notice = transformDoneNotice(reply.done)
+      return notice ? { ok: true, notice } : { ok: true }
     },
     [role, cancelTransformedStreams, commitTurns]
   )

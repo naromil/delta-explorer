@@ -138,9 +138,10 @@ const api = {
       instruction: string
       before?: string
       after?: string
+      canvas?: { explore: boolean }
     },
     requestId: string
-  ): Promise<{ ok: true; text: string } | { ok: false; error: string }> =>
+  ): Promise<{ ok: true; text: string; done?: string[] } | { ok: false; error: string }> =>
     ipcRenderer.invoke('chat-transform', request, requestId),
   chatOnTransformText: (cb: (data: { requestId: string; text: string }) => void) => {
     const handler = (
@@ -149,6 +150,14 @@ const api = {
     ): void => cb(data)
     ipcRenderer.on('chat-transform-text', handler)
     return () => ipcRenderer.removeListener('chat-transform-text', handler)
+  },
+  chatOnTransformCard: (cb: (data: { requestId: string; card: unknown }) => void) => {
+    const handler = (
+      _e: Electron.IpcRendererEvent,
+      data: { requestId: string; card: unknown }
+    ): void => cb(data)
+    ipcRenderer.on('chat-transform-card', handler)
+    return () => ipcRenderer.removeListener('chat-transform-card', handler)
   },
   beliefFeedback: (payload: {
     ref: string

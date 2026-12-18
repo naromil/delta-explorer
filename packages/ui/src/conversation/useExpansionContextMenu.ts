@@ -34,7 +34,8 @@ export type HighlightRequest = (
 ) => void
 
 /** How a Transform went; when nothing was changed, why, for the notice. */
-export type TransformOutcome = { ok: true } | { ok: false; reason: string }
+/** `notice`: something to say although it worked, such as what the model's tools did (T121). */
+export type TransformOutcome = { ok: true; notice?: string } | { ok: false; reason: string }
 
 /**
  * Rewrites `passage`, standing at `target`, by `instruction` (blank simplifies) (T90). Settles
@@ -769,6 +770,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       try {
         const outcome = await onTransform(target, passage, instruction)
         if (!outcome.ok) showNotice(outcome.reason)
+        else if (outcome.notice) showNotice(outcome.notice)
       } finally {
         clear()
       }

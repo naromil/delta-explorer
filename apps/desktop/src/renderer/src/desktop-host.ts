@@ -27,16 +27,23 @@ export function askGuidance(
   })
 }
 
-/** Transform, with the rewrite as it is written, as `UiHost.transform`. */
+/** Transform, with the rewrite as it is written and the cards it adds, as `UiHost.transform`. */
 export function askTransform(
   request: TransformRequest,
-  onText?: (text: string) => void
+  onText?: (text: string) => void,
+  onCard?: (card: unknown) => void
 ): Promise<TransformReply> {
   const requestId = generateRequestId()
-  const unsubscribe = window.api.chatOnTransformText((data) => {
+  const unsubscribeText = window.api.chatOnTransformText((data) => {
     if (data.requestId === requestId) onText?.(data.text)
   })
-  return window.api.chatTransform(request, requestId).finally(unsubscribe)
+  const unsubscribeCard = window.api.chatOnTransformCard((data) => {
+    if (data.requestId === requestId) onCard?.(data.card)
+  })
+  return window.api.chatTransform(request, requestId).finally(() => {
+    unsubscribeText()
+    unsubscribeCard()
+  })
 }
 
 export const desktopHost: UiHost = {
