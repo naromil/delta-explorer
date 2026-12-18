@@ -70,12 +70,16 @@ export type ExpandRequest = (
 interface SourceAnchor {
   offset: number
   frameId: number | null
+  /** The point was inside a board term and moved to its edge (T120). */
+  term?: boolean
 }
 
 interface SourceSelection {
   start: number
   end: number
   frameId: number | null
+  /** An edge was moved to a term's edge, so the rendered text is not the source slice. */
+  term?: boolean
 }
 
 interface PendingSelection {
@@ -104,6 +108,11 @@ interface UseExpansionContextMenuOptions {
   onTransform?: TransformHandler
   /** Offers Link on the selection bar. */
   onLinkSelection?: (passage: SelectedPassage) => void
+  /**
+   * A selection may hold terms already expanded (T120): the boards draw a term inside the term
+   * that holds it. The chat's inline frames replace their words, so it leaves this off.
+   */
+  nestExpansions?: boolean
   /** The length the expand field starts with (T87: the canvas's, from its expansion width). */
   defaultAnswerLength?: AnswerLength
   /**
@@ -128,6 +137,8 @@ interface LiveSelection {
 
 const FRAME_SELECTOR = '[data-expansion-id]'
 const ATOM_SELECTOR = '[data-atom-start]'
+/** A board term (T120): its words have no per-character mapping, so an edge in it is its edge. */
+const TERM_SELECTOR = '[data-term-start]'
 const PILL_SELECTOR = '.queried[data-expansion-id]'
 const OVERLAY_SELECTOR = '.expand-selection-bar, #expandPrompt, #ctxMenu'
 /** What one selection may reach across: a message of the chat, or a card. */
@@ -147,9 +158,27 @@ function frameIdOf(element: Element | null): number | null {
  * Every rendered markdown text node is a leaf `[data-src]` element, so the
  * mapping is exact arithmetic — no string search.
  */
+/** The outermost board term around `element`: a term inside a term counts as the outer one. */
+function outermostTerm(element: Element): Element | null {
+  let term = element.closest(TERM_SELECTOR)
+  let outer = term?.parentElement?.closest(TERM_SELECTOR) ?? null
+  while (outer) {
+    term = outer
+    outer = term.parentElement?.closest(TERM_SELECTOR) ?? null
+  }
+  return term
+}
+
 function anchorOfText(text: Text, offset: number, prefer: 'start' | 'end'): SourceAnchor | null {
   const host = text.parentElement
   if (!host) return null
+  const term = outermostTerm(host)
+  if (term) {
+    const edge = Number(term.getAttribute(prefer === 'start' ? 'data-term-start' : 'data-term-end'))
+    if (!Number.isFinite(edge)) return null
+    // The term's own id is the expansion it opens, not the answer its words stand in.
+    return { offset: edge, frameId: frameIdOf(term.parentElement), term: true }
+  }
   if (!host.hasAttribute('data-src')) {
     // Code blocks and formulas have no per-character mapping: they count as a whole.
     const atom = host.closest(ATOM_SELECTOR)
@@ -205,7 +234,12 @@ function anchorsFromRange(range: Range): SourceSelection | null {
   if (!start || !end) return null
   if (start.frameId !== end.frameId) return null
   if (end.offset <= start.offset) return null
-  return { start: start.offset, end: end.offset, frameId: start.frameId }
+  return {
+    start: start.offset,
+    end: end.offset,
+    frameId: start.frameId,
+    ...(start.term || end.term ? { term: true } : {})
+  }
 }
 
 function sourceFor(
@@ -229,7 +263,12 @@ type TargetResult = { ok: true; target: ExpansionTarget } | { ok: false; reason:
  * with the same rules `expand()` enforces, so the menu and the commit cannot
  * disagree. Edges inside an element that cannot be split widen to cover it.
  */
-function resolveTarget(turn: Turn, selection: SourceSelection, selectedText: string): TargetResult {
+function resolveTarget(
+  turn: Turn,
+  selection: SourceSelection,
+  selectedText: string,
+  nest = false
+): TargetResult {
   const scope = sourceFor(turn, selection.frameId)
   if (!scope) return { ok: false, reason: 'parent-not-found' }
 
@@ -239,12 +278,14 @@ function resolveTarget(turn: Turn, selection: SourceSelection, selectedText: str
 
   // Rendered text equals the source only inside one text node. Anywhere else the
   // target was widened or holds markers, so it is checked against its own slice.
-  const comparesRendered = anchored.kind === 'text' && isSameRange(anchored, range)
+  const comparesRendered =
+    anchored.kind === 'text' && isSameRange(anchored, range) && !selection.term
   const target: ExpansionTarget = {
     start: anchored.start,
     end: anchored.end,
     selection: comparesRendered ? selectedText : scope.source.slice(anchored.start, anchored.end),
     ...(anchored.kind === 'atom' ? { atomic: true } : {}),
+    ...(nest ? { nest: true } : {}),
     ...(scope.parentExpansionId !== undefined ? { parentExpansionId: scope.parentExpansionId } : {})
   }
 
@@ -396,7 +437,8 @@ function selectionBarPosition(range: Range): { x: number; y: number; bottom: num
 
 function readLiveSelection(
   turns: Turn[],
-  canExpandTurn: (turn: Turn) => boolean
+  canExpandTurn: (turn: Turn) => boolean,
+  nest: boolean
 ): LiveSelection | null {
   const selection = window.getSelection()
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null
@@ -416,7 +458,7 @@ function readLiveSelection(
 
   const anchors = anchorsFromRange(range)
   const resolved: TargetResult = anchors
-    ? resolveTarget(turn, anchors, text)
+    ? resolveTarget(turn, anchors, text, nest)
     : { ok: false, reason: 'not-anchored' }
   return { turnId, range, text, anchors, resolved }
 }
@@ -617,7 +659,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     onTransform,
     onLinkSelection,
     defaultAnswerLength,
-    defaultPlacement
+    defaultPlacement,
+    nestExpansions = false
   } = options
 
   // Submits happen after the menu opened; read the newest turns, not the
@@ -682,7 +725,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         // Re-validate against the live source; a detached Range falls back to
         // the snapshot, which is re-validated below.
         if (anchors) {
-          const resolved = resolveTarget(turn, anchors, pending.selection)
+          const resolved = resolveTarget(turn, anchors, pending.selection, nestExpansions)
           if (!resolved.ok) {
             showNotice(refusalMessage(resolved.reason))
             return
@@ -711,7 +754,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength, placement)
       if (!outcome.ok) showNotice(refusalMessage(outcome.reason))
     },
-    [onExpand, showNotice]
+    [onExpand, nestExpansions, showNotice]
   )
 
   const openPrompt = useCallback(
@@ -874,7 +917,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         const range = textRange(selected)
         if (range !== selected) selectedText = range.toString()
         const anchors = anchorsFromRange(range)
-        const resolved = anchors ? resolveTarget(turn, anchors, selectedText) : null
+        const resolved = anchors ? resolveTarget(turn, anchors, selectedText, nestExpansions) : null
         const target = resolved?.ok ? resolved.target : null
         const hint = target
           ? undefined
@@ -894,7 +937,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         const wordText = wordRange.toString()
         if (wordText.trim() !== '') {
           const anchors = anchorsFromRange(wordRange)
-          const resolved = anchors ? resolveTarget(turn, anchors, wordText) : null
+          const resolved = anchors ? resolveTarget(turn, anchors, wordText, nestExpansions) : null
           const target = resolved?.ok ? resolved.target : null
           const hint = target
             ? undefined
@@ -920,7 +963,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         const atomRange = document.createRange()
         atomRange.selectNodeContents(atom)
         const anchors = anchorsFromRange(atomRange)
-        const resolved = anchors ? resolveTarget(turn, anchors, '') : null
+        const resolved = anchors ? resolveTarget(turn, anchors, '', nestExpansions) : null
         if (resolved?.ok) {
           openExpandMenu(
             {
@@ -947,7 +990,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         onSelectAll: () => selectAllInTurn(turnEl)
       })
     },
-    [canExpandTurn, turns, openPrompt]
+    [canExpandTurn, nestExpansions, turns, openPrompt]
   )
 
   /* ---- Selection bar and shortcuts ---- */
@@ -968,7 +1011,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   }, [])
 
   const refreshSelectionBar = useCallback(() => {
-    const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current)
+    const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current, nestExpansions)
     const highlight = live && onHighlight ? highlightOf(turnsRef.current, live) : null
     const transform = live && onTransform ? transformOf(turnsRef.current, live) : null
     const linkable = live !== null && live.anchors !== null && onLinkSelection !== undefined
@@ -1026,6 +1069,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         : {})
     })
   }, [
+    nestExpansions,
     pendingFromLive,
     openPrompt,
     openTransform,
@@ -1055,7 +1099,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
     /** Ctrl/Cmd+E opens the expand field on the selection (T84). Returns whether it acted. */
     const runShortcut = (): boolean => {
-      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current)
+      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current, nestExpansions)
       if (!live) return false
       if (!live.resolved.ok) {
         showNotice(refusalMessage(live.resolved.reason))
@@ -1069,7 +1113,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     /** Ctrl/Cmd+T opens the Transform field on the selection (T90). Returns whether it acted. */
     const runTransformShortcut = (): boolean => {
       if (!onTransform) return false
-      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current)
+      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current, nestExpansions)
       if (!live) return false
       const transform = transformOf(turnsRef.current, live)
       if (!transform) {
@@ -1117,6 +1161,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     }
   }, [
     host,
+    nestExpansions,
     refreshSelectionBar,
     pendingFromLive,
     openPrompt,

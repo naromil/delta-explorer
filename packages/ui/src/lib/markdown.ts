@@ -13,7 +13,7 @@ import type {
   GuidanceMark,
   TextHighlight
 } from '@delta/core/rich-text'
-import { activeExpansion, isSameRange } from '@delta/core/rich-text'
+import { activeExpansion, isSameRange, isStrictlyInside } from '@delta/core/rich-text'
 import { VISUAL_BLOCK_SYNTAX } from '@delta/core/prompts'
 
 export const SOURCED_TEXT = 'sourcedText'
@@ -528,15 +528,29 @@ function markGuidanceEdges(tree: MarkdownNode): void {
   }
 }
 
-/** Several expansions on one range share one place in the text: the active one. */
-function visibleExpansions(expansions: ExpansionNode[]): ExpansionNode[] {
+/**
+ * Several expansions on one range share one place in the text: the active one. A term inside
+ * another (T120, the boards) has no place of its own: the term holding it draws it.
+ */
+export function visibleExpansions(expansions: ExpansionNode[]): ExpansionNode[] {
   const visible: ExpansionNode[] = []
   for (const node of expansions) {
     if (visible.some((other) => isSameRange(other, node))) continue
+    if (expansions.some((other) => isStrictlyInside(node, other))) continue
     const active = activeExpansion(expansions.filter((other) => isSameRange(other, node)))
     if (active) visible.push(active)
   }
   return visible.sort((a, b) => a.start - b.start)
+}
+
+/**
+ * The expansions strictly inside `node`'s range (T120), with offsets into its `originalText`,
+ * so a board can draw them inside the term.
+ */
+export function expansionsInside(node: ExpansionNode, siblings: ExpansionNode[]): ExpansionNode[] {
+  return siblings
+    .filter((other) => isStrictlyInside(other, node))
+    .map((other) => ({ ...other, start: other.start - node.start, end: other.end - node.start }))
 }
 
 /**

@@ -7,6 +7,7 @@ import type { MarkdownProps } from '../src/conversation/Markdown'
 import ExpansionFrame from '../src/conversation/ExpansionFrame'
 import {
   anchoredRange,
+  expansionsInside,
   isAnchoredRange,
   isPlainMarkdown,
   prepareMarkdownTree
@@ -809,5 +810,64 @@ describe('guidance marks', () => {
     expect(render({ marks: [mark(6, 10)], onGuidance: noop, anchored: false })).not.toContain(
       'md-guidance'
     )
+  })
+})
+
+describe('a term inside a term (T120, the boards)', () => {
+  const source = 'the quick brown fox jumps'
+  const outer = expansion({ id: 2, start: 4, end: 19, originalText: 'quick brown fox' })
+  const inner = expansion({ id: 1, start: 10, end: 15, originalText: 'brown' })
+
+  it('splices only the outer term, and hands it the inner one with its own offsets', () => {
+    const tree = prepareMarkdownTree(source, [inner, outer])
+    const ids: number[] = []
+    const visit = (item: MarkdownNode): void => {
+      if (item.type === 'expansion' && item.id !== undefined) ids.push(item.id)
+      item.children?.forEach(visit)
+    }
+    visit(tree)
+    expect(ids).toEqual([2])
+    expect(expansionsInside(outer, [inner, outer])).toEqual([{ ...inner, start: 6, end: 11 }])
+    expect(expansionsInside(inner, [inner, outer])).toEqual([])
+  })
+
+  it('draws the inner term inside the outer one, through renderExpansion', () => {
+    const seen: Array<[number, number[]]> = []
+    const render = (
+      node: ExpansionNode,
+      _group: ExpansionNode[],
+      inside: ExpansionNode[]
+    ): React.ReactNode => {
+      seen.push([node.id, inside.map((item) => item.id)])
+      return inside.length === 0
+        ? createElement('b', { 'data-term': node.id }, node.originalText)
+        : createElement(
+            'b',
+            { 'data-term': node.id },
+            createElement(Markdown, {
+              source: node.originalText,
+              expansions: inside,
+              inline: true,
+              anchored: false,
+              onFold: noop,
+              onUnfold: noop,
+              renderExpansion: render
+            })
+          )
+    }
+    const html = renderToStaticMarkup(
+      createElement(Markdown, {
+        source,
+        expansions: [inner, outer],
+        onFold: noop,
+        onUnfold: noop,
+        renderExpansion: render
+      })
+    )
+    expect(seen).toEqual([
+      [2, [1]],
+      [1, []]
+    ])
+    expect(html).toMatch(/<b data-term="2">.*quick .*<b data-term="1">brown<\/b>.* fox.*<\/b>/)
   })
 })

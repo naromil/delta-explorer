@@ -35,3 +35,8 @@ export function selectingIn(element: Element): boolean {
   if (!selection || selection.isCollapsed || selection.rangeCount === 0) return false
   return selection.getRangeAt(0).intersectsNode(element)
 }
+
+/** Whether a press on a board term is its own, not one of a term drawn inside it (T120). */
+export function ownPress(e: { target: EventTarget | null; currentTarget: EventTarget }): boolean {
+  return (e.target as Element | null)?.closest?.('.canvas-term') === e.currentTarget
+}

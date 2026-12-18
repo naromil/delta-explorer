@@ -1084,6 +1084,17 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   the pill and the frame's "N answers" button open a list (`ContextMenu` `items`). Right-clicking a
   pill ("Ask another…") adds another answer; regenerate replaces one in place. The frame itself has
   no "Ask…" button (seldom used, as on canvas cards).
+- **On the boards a term may hold terms expanded before (T120: "I can't expand a selection that
+  strictly contains another expanded term").** The boards pass `nestExpansions` to
+  `useExpansionContextMenu`, so a target carries `nest` and `validateInsertion` accepts a range
+  that strictly contains siblings (cutting or sitting inside one is still refused). The chat's
+  inline frames replace their words, so it leaves this off. `visibleExpansions` splices only the
+  outer term; `Markdown` hands `renderExpansion` the terms `inside` it (`expansionsInside`, offsets
+  into its `originalText`), and `TermText` draws them in the term through the same
+  `renderExpansion`, so each opens its own card (`ownPress` keeps the outer one from acting too).
+  A board term's words have no `data-src`: a selection edge in a term counts as the outermost
+  term's edge (`data-term-start`/`-end`, `outermostTerm`), and the target is then checked against
+  its source slice.
 - **Removing an answer is an undo step, as deleting is on the canvas.** `dismissExpansion` in
   `useChatStreaming` takes the subtree out with `takeExpansionFromTurns` (a dropped stream ends as
   interrupted) and keeps it on a stack per open conversation, in memory only; Ctrl/Cmd+Z

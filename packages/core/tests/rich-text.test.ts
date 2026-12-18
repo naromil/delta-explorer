@@ -15,6 +15,7 @@ import {
   findExpansionInTurns,
   flattenMarkdown,
   insertExpansion,
+  isStrictlyInside,
   insertExpansionInTurns,
   maxExpansionId,
   migrateLegacySegments,
@@ -833,5 +834,43 @@ describe('expansion paths', () => {
 
   it('collects a whole subtree', () => {
     expect(expansionSubtreeIds(tree[0])).toEqual([1, 2, 3])
+  })
+})
+
+describe('a term inside a new expansion (T120)', () => {
+  const source = 'the quick brown fox jumps'
+  // "brown" 10–15, "quick brown fox" 4–19
+
+  it('lets a board selection hold a term, but not cut one or sit inside one', () => {
+    const existing = [node(1, { start: 10, end: 15 })]
+    expect(validateInsertion(source, existing, { start: 4, end: 19 })).toBe('overlaps-expansion')
+    expect(validateInsertion(source, existing, { start: 4, end: 19, nest: true })).toBeNull()
+    expect(validateInsertion(source, existing, { start: 4, end: 12, nest: true })).toBe(
+      'overlaps-expansion'
+    )
+    expect(validateInsertion(source, existing, { start: 11, end: 14, nest: true })).toBe(
+      'inside-expansion'
+    )
+    expect(isStrictlyInside({ start: 10, end: 15 }, { start: 4, end: 19 })).toBe(true)
+    expect(isStrictlyInside({ start: 4, end: 19 }, { start: 4, end: 19 })).toBe(false)
+  })
+
+  it('keeps both terms, outer and inner, in order', () => {
+    const result = insertExpansion(
+      source,
+      [node(1, { start: 10, end: 15 })],
+      {
+        start: 4,
+        end: 19,
+        nest: true
+      },
+      2
+    )
+    expect(result.ok && result.expansions.map((item) => [item.id, item.start, item.end])).toEqual([
+      [2, 4, 19],
+      [1, 10, 15]
+    ])
+    expect(result.ok && result.node.originalText).toBe('quick brown fox')
+    expect(result.ok && 'nest' in result.node).toBe(false)
   })
 })

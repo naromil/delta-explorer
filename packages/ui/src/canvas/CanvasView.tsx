@@ -915,7 +915,9 @@ function CanvasBoard({
     onHighlight: canvas.toggleHighlight,
     // Only where the host can ask a model for it: the desktop, not the extension (T90).
     ...(host.transform ? { onTransform: canvas.transform } : {}),
-    onLinkSelection: linkPassage
+    onLinkSelection: linkPassage,
+    // A selection may hold terms already expanded, drawn inside the new term (T120).
+    nestExpansions: true
   })
 
   /* ---- Presses ---- */

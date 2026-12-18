@@ -121,6 +121,11 @@ export interface ExpansionTarget extends ExpansionRange {
    * boundary check does not apply.
    */
   atomic?: boolean
+  /**
+   * The range may strictly contain expansions already there (T120): the boards draw a term
+   * inside the term that holds it. The chat's inline frames, which replace their words, refuse.
+   */
+  nest?: boolean
 }
 
 /** Fields a caller may change on an existing node. Structure is immutable. */
@@ -246,6 +251,11 @@ export function isSameRange(a: ExpansionRange, b: ExpansionRange): boolean {
   return a.start === b.start && a.end === b.end
 }
 
+/** Whether `inner` lies inside `outer` and is not the same range (T120). */
+export function isStrictlyInside(inner: ExpansionRange, outer: ExpansionRange): boolean {
+  return outer.start <= inner.start && inner.end <= outer.end && !isSameRange(inner, outer)
+}
+
 /** The one expansion a range shows: the open one, else the newest. */
 export function activeExpansion(group: ExpansionNode[]): ExpansionNode | undefined {
   return group.findLast((node) => !node.folded) ?? group[group.length - 1]
@@ -255,7 +265,7 @@ export function activeExpansion(group: ExpansionNode[]): ExpansionNode | undefin
 export function validateInsertion(
   source: string,
   expansions: ExpansionNode[],
-  range: ExpansionRange & { atomic?: boolean }
+  range: ExpansionRange & { atomic?: boolean; nest?: boolean }
 ): InsertionRefusal | null {
   const { start, end } = range
   const inBounds =
@@ -273,6 +283,7 @@ export function validateInsertion(
     // The same range again is another question about that passage, not a conflict.
     if (start === node.start && end === node.end) continue
     if (start >= node.start && end <= node.end) return 'inside-expansion'
+    if (range.nest && isStrictlyInside(node, range)) continue
     return 'overlaps-expansion'
   }
 

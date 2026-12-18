@@ -29,6 +29,7 @@ import {
   EXPANSION_NODE,
   SOURCED_TEXT,
   codeContentStart,
+  expansionsInside,
   isDisplayMath,
   prepareMarkdownTree
 } from '../lib/markdown'
@@ -46,11 +47,24 @@ export interface MarkdownActions {
   onUnfold: (id: number) => void
 }
 
-/** `group` is every expansion on the node's range, including the node. */
-export type RenderExpansion = (node: ExpansionNode, group: ExpansionNode[]) => React.ReactNode
+/**
+ * `group` is every expansion on the node's range, including the node; `inside` the expansions
+ * strictly inside it (T120, only on the boards), with offsets into its `originalText`.
+ */
+export type RenderExpansion = (
+  node: ExpansionNode,
+  group: ExpansionNode[],
+  inside: ExpansionNode[]
+) => React.ReactNode
+
+interface ExpansionEntry {
+  node: ExpansionNode
+  group: ExpansionNode[]
+  inside: ExpansionNode[]
+}
 
 interface ExpansionRenderContext extends MarkdownActions {
-  nodes: ReadonlyMap<number, { node: ExpansionNode; group: ExpansionNode[] }>
+  nodes: ReadonlyMap<number, ExpansionEntry>
   renderExpansion: RenderExpansion
 }
 
@@ -66,7 +80,7 @@ function ExpansionSlot(props: ExpansionSlotProps): React.ReactNode {
   const id = props['data-expansion-id']
   const entry = typeof id === 'number' ? context.nodes.get(id) : undefined
   if (!entry) return null
-  return context.renderExpansion(entry.node, entry.group)
+  return context.renderExpansion(entry.node, entry.group, entry.inside)
 }
 
 interface InlineElementProps {
@@ -492,13 +506,15 @@ export interface MarkdownProps extends MarkdownActions {
   renderExpansion: RenderExpansion
 }
 
-function buildNodeEntries(
-  expansions: ExpansionNode[]
-): Map<number, { node: ExpansionNode; group: ExpansionNode[] }> {
+function buildNodeEntries(expansions: ExpansionNode[]): Map<number, ExpansionEntry> {
   return new Map(
     expansions.map((node) => [
       node.id,
-      { node, group: expansions.filter((other) => isSameRange(other, node)) }
+      {
+        node,
+        group: expansions.filter((other) => isSameRange(other, node)),
+        inside: expansionsInside(node, expansions)
+      }
     ])
   )
 }

@@ -10,8 +10,8 @@ import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/ric
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../../conversation/Markdown'
 import type { GuidanceAction } from '../../conversation/useGuidanceHover'
-import { OriginalText } from '../../conversation/ExpansionFrame'
-import { selectingIn } from '../../lib/editable'
+import { TermText } from '../TermText'
+import { ownPress, selectingIn } from '../../lib/editable'
 import ToolActivityLine from '../../conversation/ToolActivityLine'
 import { useToolActivity } from '../../lib/tool-activity'
 import { nextPinned } from '../../lib/stick-to-bottom'
@@ -172,27 +172,29 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   }
 
   const renderExpansion = useCallback(
-    (node: ExpansionNode, group: ExpansionNode[]) => {
+    function renderTerm(node: ExpansionNode, group: ExpansionNode[], inside: ExpansionNode[]) {
       const flat = flattenMarkdown(node.originalText).slice(0, 80)
       return (
         <span
           className={`queried canvas-term${group.some((item) => item.id === pulseTermId) ? ' is-pulsing' : ''}`}
           data-expansion-id={node.id}
           data-canvas-terms={group.map((item) => item.id).join(' ')}
+          data-term-start={node.start}
+          data-term-end={node.end}
           role="button"
           tabIndex={0}
           aria-label={`Go to the expansion of ${flat}`}
           title={node.title || node.prompt?.trim() || 'Go to this expansion'}
           onClick={(e) => {
-            if (!selectingIn(e.currentTarget)) onOpenExpansion(node.id)
+            if (ownPress(e) && !selectingIn(e.currentTarget)) onOpenExpansion(node.id)
           }}
           onKeyDown={(e) => {
-            if (e.key !== 'Enter' && e.key !== ' ') return
+            if (!ownPress(e) || (e.key !== 'Enter' && e.key !== ' ')) return
             e.preventDefault()
             onOpenExpansion(node.id)
           }}
         >
-          <OriginalText text={node.originalText} />
+          <TermText node={node} inside={inside} renderExpansion={renderTerm} />
         </span>
       )
     },
