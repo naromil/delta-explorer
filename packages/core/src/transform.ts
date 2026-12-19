@@ -6,7 +6,7 @@
  */
 
 import type { ProviderMessage } from './messages'
-import { TRANSFORM_REMOVED, TRANSFORM_UNCHANGED } from './prompts'
+import { TRANSFORM_PASSAGE, TRANSFORM_REMOVED, TRANSFORM_UNCHANGED } from './prompts'
 import { flattenMarkdown, soundHighlights } from './rich-text'
 import type {
   ExpansionNode,
@@ -520,7 +520,8 @@ const WRAPPING_FENCE = /^```[\w-]*\n([\s\S]*?)\n```$/
  * off (unless the passage was one), and the passage's own leading and trailing whitespace is
  * kept, so the text around it joins as before. `null` for an empty reply, which is a failure,
  * never a removal: removal is `TRANSFORM_REMOVED`, giving ''. `TRANSFORM_UNCHANGED` gives the
- * passage back.
+ * passage back, and `TRANSFORM_PASSAGE` stands for it wherever it is written (T129), so that
+ * `[[passage]]` and new text adds the text after it.
  */
 export function parseTransformReply(reply: string, passage: string): string | null {
   let text = reply.trim()
@@ -531,7 +532,8 @@ export function parseTransformReply(reply: string, passage: string): string | nu
   if (text === '') return null
   const lead = /^\s*/.exec(passage)?.[0] ?? ''
   const trail = /\s*$/.exec(passage)?.[0] ?? ''
-  return lead + text + trail
+  const kept = passage.slice(lead.length, passage.length - trail.length)
+  return lead + text.split(TRANSFORM_PASSAGE).join(kept) + trail
 }
 
 /* ---- A rewrite while it is written ---- */
@@ -553,11 +555,15 @@ export interface PendingTransform {
 export function partialTransformText(reply: string, passage: string): string | null {
   const text = reply.trim()
   if (text === '') return null
-  if ([TRANSFORM_REMOVED, TRANSFORM_UNCHANGED].some((reply) => reply.startsWith(text))) return null
+  const keywords = [TRANSFORM_REMOVED, TRANSFORM_UNCHANGED, TRANSFORM_PASSAGE]
+  if (keywords.some((reply) => reply.startsWith(text))) return null
   if (text.startsWith('`') && !passage.trim().startsWith('`')) {
     if (text.startsWith('```') || '```'.startsWith(text)) return null
   }
-  return parseTransformReply(text, passage)
+  // A keyword still being written at the end is not shown as text.
+  const cut = text.lastIndexOf('[[')
+  const unfinished = cut >= 0 && TRANSFORM_PASSAGE.startsWith(text.slice(cut))
+  return parseTransformReply(unfinished ? text.slice(0, cut) : text, passage)
 }
 
 /**

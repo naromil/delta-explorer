@@ -220,6 +220,26 @@ describe('parseTransformReply', () => {
   })
 })
 
+describe('the passage kept by its keyword (T129)', () => {
+  it('adds new text after the passage without the model writing it out again', () => {
+    expect(parseTransformReply('[[passage]]\n\nA new paragraph.', ' Old text.\n')).toBe(
+      ' Old text.\n\nA new paragraph.\n'
+    )
+    expect(parseTransformReply('[[passage]] And more.', 'Old text.')).toBe('Old text. And more.')
+  })
+
+  it('also stands where the model puts it, and alone leaves the passage as it is', () => {
+    expect(parseTransformReply('First: [[passage]]', 'Old text.')).toBe('First: Old text.')
+    expect(parseTransformReply('[[passage]]', ' Old text.\n')).toBe(' Old text.\n')
+  })
+
+  it('is never shown half written while the reply comes in', () => {
+    expect(partialTransformText('[[pass', 'Old text.')).toBeNull()
+    expect(partialTransformText('[[passage]]\n\nA ne', 'Old text.')).toBe('Old text.\n\nA ne')
+    expect(partialTransformText('Before [[pa', 'Old text.')).toBe('Before')
+  })
+})
+
 describe('a rewrite while it is written (T98)', () => {
   it('shows words as they come, and waits on a removal or a fence around the reply', () => {
     expect(partialTransformText('Short', ' Long text.\n')).toBe(' Short\n')
