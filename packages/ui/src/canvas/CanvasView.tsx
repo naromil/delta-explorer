@@ -2168,6 +2168,7 @@ function CanvasBoard({
               thread={threadIds}
               mainId={mainId}
               size={surfaceBox}
+              shape={preferences.treeShape}
               leaving={tree === 'leaving'}
               onPick={pickInTree}
               onClose={closeTree}

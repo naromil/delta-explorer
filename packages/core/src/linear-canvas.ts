@@ -18,6 +18,7 @@
 import type { CanvasCard, CanvasExpansionSide, CanvasRect } from './canvas'
 import { COLLAPSED_CARD_HEIGHT, openCardSize } from './canvas'
 import type { CanvasChildren } from './main-thread'
+import type { TreeShape } from './board-preferences'
 import { canvasChildren, forkOf, isSideCard, mainThread, upstreamOf } from './main-thread'
 
 /** The id the composer's draft takes in a layout. */
@@ -644,8 +645,16 @@ function clearOf(placed: TreePart, part: TreePart, row: number, side: CanvasExpa
  * display in such way"). Expansions nothing hangs from stand nearest their card, one a row;
  * those with a tree stand below them and as far out as that tree needs, so no line between two
  * cards runs through a third.
+ *
+ * `shape` (T125) can put expansions on the level below instead, laid out like branches: those
+ * on the left side left of the branches, those on the right right of them, the first of each
+ * nearest. `branches` keeps the card over its branches, so the thread runs straight; `balanced`
+ * centres it over all of them.
  */
-export function canvasTree(cards: readonly CanvasCard[]): CanvasTreeNode[] {
+export function canvasTree(
+  cards: readonly CanvasCard[],
+  shape: TreeShape = 'beside'
+): CanvasTreeNode[] {
   const children = canvasChildren(cards)
   const byId = new Map(cards.map((card) => [card.id, card]))
 
@@ -666,6 +675,29 @@ export function canvasTree(cards: readonly CanvasCard[]): CanvasTreeNode[] {
       const side = expansionSide(byId.get(id) as CanvasCard, card)
       sides[side].push(childPart(id, side))
     }
+    const next = (children.successors.get(card.id) ?? []).map((id) => childPart(id))
+
+    if (shape !== 'beside') {
+      // Every child on the level below: left expansions, the branches, right expansions.
+      const level = [...sides.left.slice().reverse(), ...next, ...sides.right]
+      if (level.length === 0) return part
+      const row: TreePart = { nodes: [], reach: new Map() }
+      const xs = level.map((child) => {
+        const x = row.nodes.length === 0 ? 0 : clearOf(row, child, 0, 'right')
+        addPart(row, child, x, 0)
+        return x
+      })
+      const over = (from: number, to: number): number => (xs[from] + xs[to]) / 2
+      const first = sides.left.length
+      const middle =
+        shape === 'balanced' || next.length === 0
+          ? over(0, xs.length - 1)
+          : over(first, first + next.length - 1)
+      for (let at = 0; at < TREE_LEVEL_ROWS; at++) reachOver(part, at, 0, 0)
+      reachOver(part, TREE_LEVEL_ROWS - 1, xs[0] - middle, xs[xs.length - 1] - middle)
+      addPart(part, row, -middle, TREE_LEVEL_ROWS)
+      return part
+    }
     // The row under the last expansion on either side: where what follows the card may begin.
     let below = 0
     const trees: { tree: TreePart; row: number; side: CanvasExpansionSide }[] = []
@@ -682,7 +714,6 @@ export function canvasTree(cards: readonly CanvasCard[]): CanvasTreeNode[] {
       below = Math.max(below, row)
     }
 
-    const next = (children.successors.get(card.id) ?? []).map((id) => childPart(id))
     if (next.length > 0) {
       const row: TreePart = { nodes: [], reach: new Map() }
       const xs = next.map((child) => {
@@ -732,13 +763,16 @@ export type TreeDirection = 'up' | 'down' | 'left' | 'right'
 export function treeStep(
   nodes: readonly CanvasTreeNode[],
   from: CanvasTreeNode,
-  direction: TreeDirection
+  direction: TreeDirection,
+  shape: TreeShape = 'beside'
 ): CanvasTreeNode | undefined {
-  if (direction === 'up' && !from.side && from.parentId !== undefined) {
+  // Expansions hang below their card like branches in the other shapes, so ↑/↓ take them too.
+  const below = (node: CanvasTreeNode): boolean => shape !== 'beside' || !node.side
+  if (direction === 'up' && below(from) && from.parentId !== undefined) {
     return nodes.find((node) => node.id === from.parentId)
   }
   const next =
-    direction === 'down' ? nodes.filter((node) => node.parentId === from.id && !node.side) : []
+    direction === 'down' ? nodes.filter((node) => node.parentId === from.id && below(node)) : []
   const upright = direction === 'up' || direction === 'down'
   const sign = direction === 'down' || direction === 'right' ? 1 : -1
   let best: CanvasTreeNode | undefined

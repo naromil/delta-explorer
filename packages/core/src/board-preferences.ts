@@ -15,6 +15,14 @@ export type CardTextSize = 'small' | 'normal' | 'large'
 /** Full motion, or calm: a shorter, smaller zoom into the tree view. */
 export type MotionSetting = 'full' | 'calm'
 
+/**
+ * Where the tree view puts expansions (T125): `beside` their card on its own row (as before),
+ * `branches` on the level below like branches, the thread kept straight under its card, or
+ * `balanced`, the same with each card centred over everything below it.
+ */
+export type TreeShape = 'beside' | 'branches' | 'balanced'
+export const TREE_SHAPES: readonly TreeShape[] = ['beside', 'branches', 'balanced']
+
 export interface BoardPreferences {
   /** How many guidance marks an answer gets for its length. */
   markDensity: MarkDensity
@@ -27,6 +35,7 @@ export interface BoardPreferences {
   transformDefault: string
   cardTextSize: CardTextSize
   motion: MotionSetting
+  treeShape: TreeShape
 }
 
 /** The longest own default for an empty Transform: an instruction, not a document. */
@@ -39,7 +48,8 @@ export const DEFAULT_BOARD_PREFERENCES: BoardPreferences = {
   expansionSide: 'room',
   transformDefault: '',
   cardTextSize: 'normal',
-  motion: 'full'
+  motion: 'full',
+  treeShape: 'beside'
 }
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>
@@ -81,7 +91,8 @@ export function normalizeBoardPreferences(raw: unknown): BoardPreferences {
       ['small', 'normal', 'large'],
       DEFAULT_BOARD_PREFERENCES.cardTextSize
     ),
-    motion: oneOf(record.motion, ['full', 'calm'], DEFAULT_BOARD_PREFERENCES.motion)
+    motion: oneOf(record.motion, ['full', 'calm'], DEFAULT_BOARD_PREFERENCES.motion),
+    treeShape: oneOf(record.treeShape, TREE_SHAPES, DEFAULT_BOARD_PREFERENCES.treeShape)
   }
 }
 

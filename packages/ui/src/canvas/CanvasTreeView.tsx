@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { CanvasCard, CanvasViewport } from '@delta/core/canvas'
 import type { CanvasTreeNode, TreeDirection } from '@delta/core/linear-canvas'
+import type { TreeShape } from '@delta/core/board-preferences'
 import { TREE_ROW, canvasTree, treeStep } from '@delta/core/linear-canvas'
 import type { ViewportMotion } from '../lib/viewport-motion'
 import { createViewportMotion } from '../lib/viewport-motion'
@@ -29,6 +30,8 @@ interface CanvasTreeViewProps {
   thread: ReadonlySet<string>
   mainId: string | null
   size: { width: number; height: number }
+  /** Where expansions stand (T125): beside their card, or below it like branches. */
+  shape?: TreeShape
   /** On its way out: it eases back to the size of the cards and takes no more input. */
   leaving: boolean
   onPick: (id: string) => void
@@ -67,11 +70,12 @@ export default function CanvasTreeView({
   thread,
   mainId,
   size,
+  shape = 'beside',
   leaving,
   onPick,
   onClose
 }: CanvasTreeViewProps): React.JSX.Element {
-  const nodes = useMemo(() => canvasTree(cards), [cards])
+  const nodes = useMemo(() => canvasTree(cards, shape), [cards, shape])
   const byId = useMemo(() => new Map(cards.map((card) => [card.id, card])), [cards])
   const nodeById = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
   const [shown, setShown] = useState(false)
@@ -215,7 +219,7 @@ export default function CanvasTreeView({
     if (!direction || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
     e.preventDefault()
     e.stopPropagation()
-    const next = treeStep(nodes, node, direction)
+    const next = treeStep(nodes, node, direction, shape)
     if (next) buttonsRef.current.get(next.id)?.focus({ preventScroll: true })
   }
 
@@ -231,9 +235,10 @@ export default function CanvasTreeView({
       .join(' ')
     // A fork spreads only on the way into its row, clear of what stands beside the card.
     const bend = node.y - TREE_ROW * 1.5
-    const d = node.side
-      ? sideLine(parent, node)
-      : `M ${parent.x} ${parent.y} V ${bend} C ${parent.x} ${bend + TREE_ROW}, ${node.x} ${bend}, ${node.x} ${node.y}`
+    const d =
+      node.side && shape === 'beside'
+        ? sideLine(parent, node)
+        : `M ${parent.x} ${parent.y} V ${bend} C ${parent.x} ${bend + TREE_ROW}, ${node.x} ${bend}, ${node.x} ${node.y}`
     return <path key={node.id} className={classes} d={d} />
   }
 

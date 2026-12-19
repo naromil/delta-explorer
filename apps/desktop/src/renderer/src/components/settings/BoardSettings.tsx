@@ -65,6 +65,17 @@ const SIDE: ChoiceSetting<'expansionSide'> = {
   hint: 'Which side an expansion opens on. Alt+←/→ still flips it.'
 }
 
+const TREE: ChoiceSetting<'treeShape'> = {
+  key: 'treeShape',
+  label: 'Expansions in the tree view',
+  options: [
+    { value: 'beside', label: 'Beside their card (as now)' },
+    { value: 'branches', label: 'Below, like branches' },
+    { value: 'balanced', label: 'Below, balanced' }
+  ],
+  hint: 'Where the tree view puts expansions. Balanced centres each card over everything below it; the other keeps the thread straight.'
+}
+
 const TEXT: ChoiceSetting<'cardTextSize'> = {
   key: 'cardTextSize',
   label: 'Text size on cards',
@@ -170,6 +181,7 @@ function BoardSettings(): React.JSX.Element {
           &quot;give an example&quot;. Leave it empty to simplify.
         </p>
       </div>
+      {choice(TREE)}
       {choice(TEXT)}
       {choice(MOTION)}
       {error && <p className="settings-hint settings-hint--notice">{error}</p>}

@@ -548,6 +548,61 @@ describe('the tree view', () => {
     expect(step('c', 'up')).toBe('b')
   })
 
+  describe('with expansions below, like branches (T125)', () => {
+    const shaped = (
+      all: CanvasCard[],
+      shape: 'branches' | 'balanced'
+    ): Map<string, CanvasTreeNode> => new Map(canvasTree(all, shape).map((node) => [node.id, node]))
+    const fan: CanvasCard[] = [
+      message('a'),
+      expansion('l1', 'a', { side: 'left' }),
+      expansion('l2', 'a', { side: 'left' }),
+      expansion('r1', 'a', { side: 'right' }),
+      message('b', { parentId: 'a' }),
+      expansion('bx', 'b', { side: 'right' }),
+      message('bxx', { parentId: 'bx' })
+    ]
+
+    it('puts every expansion on the level below: left ones left of the branches, the first nearest', () => {
+      const nodes = shaped(fan, 'branches')
+      const at = (id: string): CanvasTreeNode => nodes.get(id)!
+      for (const id of ['l1', 'l2', 'r1', 'b']) expect(at(id).y).toBe(at('a').y + 3 * TREE_ROW)
+      expect(at('l2').x).toBeLessThan(at('l1').x)
+      expect(at('l1').x).toBeLessThan(at('b').x)
+      expect(at('b').x).toBeLessThan(at('r1').x)
+      expect(at('r1')).toMatchObject({ side: 'right', parentId: 'a', width: TREE_SIDE_WIDTH })
+      // What continues an expansion hangs below it as before.
+      expect(at('bxx')).toMatchObject({ parentId: 'bx', x: at('bx').x })
+      expect(at('bxx').y).toBeGreaterThan(at('bx').y)
+      expectClear(nodes.values())
+    })
+
+    it('keeps the thread straight, or centres each card over all it has when balanced', () => {
+      const straight = shaped(fan, 'branches')
+      expect(straight.get('b')!.x).toBe(straight.get('a')!.x)
+      const balanced = shaped(fan, 'balanced')
+      const a = balanced.get('a')!
+      expect(a.x).toBeCloseTo((balanced.get('l2')!.x + balanced.get('r1')!.x) / 2)
+      expect(balanced.get('b')!.x).not.toBe(a.x)
+      expectClear(balanced.values())
+    })
+
+    it('steps down into expansions and back up', () => {
+      const all = canvasTree(fan, 'branches')
+      const step = (id: string, to: TreeDirection): string | undefined =>
+        treeStep(
+          all,
+          all.find((node) => node.id === id)!,
+          to,
+          'branches'
+        )?.id
+      expect(step('a', 'down')).toBe('b')
+      expect(step('r1', 'up')).toBe('a')
+      expect(step('b', 'down')).toBe('bx')
+      expect(step('b', 'left')).toBe('l1')
+    })
+  })
+
   it('stands sessions side by side', () => {
     const nodes = treeOf([message('a'), expansion('ax', 'a', { side: 'right' }), message('z')])
     expect(nodes.get('z')!.x - TREE_NODE_WIDTH / 2).toBeGreaterThan(
