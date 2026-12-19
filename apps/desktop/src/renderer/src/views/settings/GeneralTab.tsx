@@ -2,6 +2,7 @@ import HotkeyInput from '../../components/settings/HotkeyInput'
 import GuidanceMarksToggle from '../../components/settings/GuidanceMarksToggle'
 import BeliefNotesToggle from '../../components/settings/BeliefNotesToggle'
 import FeatureToggles from '../../components/settings/FeatureToggles'
+import BoardSettings from '../../components/settings/BoardSettings'
 import { useFeatures } from '../../hooks/useFeatures'
 import type { LookupContextMode, ThemeMode } from '../../../../shared/models'
 
@@ -102,6 +103,7 @@ function GeneralTab({
       </div>
       <GuidanceMarksToggle />
       <BeliefNotesToggle />
+      <BoardSettings />
       <div className="settings-section">
         <label className="settings-label">Close to system tray</label>
         <label className="toggle-row">

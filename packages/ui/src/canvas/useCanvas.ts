@@ -50,6 +50,7 @@ import {
   beliefFeedbackFor
 } from '@delta/core/guidance'
 import { guidanceMarkLimit } from '@delta/core/prompts'
+import { useBoardPreferences } from '../lib/board-preferences'
 import type { ExpansionRange, ExpansionTarget, GuidanceStatus } from '@delta/core/rich-text'
 import {
   applyExpansionChunk,
@@ -138,6 +139,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   const noun = options?.noun ?? 'canvas'
   const isFree = board === 'free'
   const host = useUiHost()
+  /** How many marks an answer gets (#183), read when its guidance comes back. */
+  const markDensity = useBoardPreferences().markDensity
+  const markDensityRef = useRef(markDensity)
+  useEffect(() => {
+    markDensityRef.current = markDensity
+  }, [markDensity])
   const [doc, setDoc] = useState<CanvasDoc>(() => emptyDoc(board))
   const [loaded, setLoaded] = useState(false)
   const [sessions, setSessions] = useState<ConversationMeta[]>([])
@@ -719,7 +726,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
             source,
             current.expansions,
             proposals,
-            guidanceMarkLimit(source),
+            guidanceMarkLimit(source, markDensityRef.current),
             guidanceAnchor(source)
           )
           if (marks.length === 0 && !answerTitle) return

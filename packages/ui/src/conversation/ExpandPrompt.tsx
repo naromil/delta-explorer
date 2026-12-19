@@ -8,6 +8,7 @@ import { AnswerLengthChip } from './AnswerLengthChip'
 import { useImageAttachments } from './useImageAttachments'
 import { attachmentSrc } from '../lib/image-attachments'
 import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
+import { useBoardPreferences } from '../lib/board-preferences'
 
 /** Where a canvas expansion stands and how wide it is (T89: "Expansions have layout configuration"). */
 export interface ExpandPlacement {
@@ -56,6 +57,7 @@ function ExpandPromptPanel({
 }): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
+  const { transformDefault } = useBoardPreferences()
   const fileInputRef = useRef<HTMLInputElement>(null)
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   /** How far the passage has moved since the field opened on it. */
@@ -199,7 +201,9 @@ function ExpandPromptPanel({
           className="expand-prompt-input"
           placeholder={
             transforming
-              ? 'How to rewrite it, or Enter to simplify'
+              ? transformDefault
+                ? `How to rewrite it, or Enter for "${transformDefault}"`
+                : 'How to rewrite it, or Enter to simplify'
               : editing
                 ? 'Blank for a plain explanation'
                 : 'Ask about it, or Enter to expand'

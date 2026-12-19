@@ -22,6 +22,7 @@ import type { ExpandPlacement, ExpandPromptState } from './ExpandPrompt'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
 import type { FramePopupAt } from './ExpansionFrame'
 import { confirmAction } from './confirm-action'
+import { useBoardPreferences } from '../lib/board-preferences'
 import type { ExpandOutcome } from './expand-outcome'
 
 export type { ExpansionTarget }
@@ -645,6 +646,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   closeExpandPrompt: () => void
   dismissNotice: () => void
 } {
+  /** What an empty Transform field stands for, set in Settings; '' is the built-in simplify (#183). */
+  const { transformDefault } = useBoardPreferences()
   const host = useUiHost()
   const [ctxMenu, setCtxMenu] = useState<ContextMenuState | null>(null)
   const [expandPrompt, setExpandPrompt] = useState<ExpandPromptState | null>(null)
@@ -836,10 +839,15 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         ...(kept ? { passage: kept } : {}),
         mode: 'transform',
         onSubmit: (instruction) =>
-          void runTransform(transform.target, transform.passage, instruction.trim(), kept)
+          void runTransform(
+            transform.target,
+            transform.passage,
+            instruction.trim() || transformDefault,
+            kept
+          )
       })
     },
-    [runTransform, tintPassage]
+    [runTransform, tintPassage, transformDefault]
   )
 
   const handleContextMenu = useCallback(

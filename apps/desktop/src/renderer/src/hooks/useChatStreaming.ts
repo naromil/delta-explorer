@@ -29,6 +29,7 @@ import {
   beliefFeedbackFor
 } from '@delta/core/guidance'
 import { guidanceMarkLimit } from '@delta/core/prompts'
+import { useBoardPreferences } from '@delta/ui/lib/board-preferences'
 import {
   expansionMessageInput,
   expansionSubtreeIds,
@@ -210,6 +211,12 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   const [activityLabels, setActivityLabels] = useState<ActivityLabels>(NO_ACTIVITY_LABELS)
   const [rewriting, setRewriting] = useState<readonly PendingTransform[]>([])
   const requestsRef = useRef<RequestBookkeeping>(createRequests())
+  /** How many marks an answer gets (#183), read when its guidance comes back. */
+  const markDensity = useBoardPreferences().markDensity
+  const markDensityRef = useRef(markDensity)
+  useEffect(() => {
+    markDensityRef.current = markDensity
+  }, [markDensity])
   const expansionIdCounterRef = useRef(1)
   const hasSentRef = useRef(false)
   const conversationMetaRef = useRef<ConversationMeta | null>(null)
@@ -831,7 +838,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
               source,
               target.expansions,
               proposals,
-              guidanceMarkLimit(source),
+              guidanceMarkLimit(source, markDensityRef.current),
               guidanceAnchor(source)
             )
             if (marks.length === 0 && !title) return prev

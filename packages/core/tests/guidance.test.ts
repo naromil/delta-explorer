@@ -112,6 +112,15 @@ describe('the guidance reply', () => {
     expect(buildGuidanceInstruction(guidanceMarkLimit(words(450)), [])).toContain('at most 6')
   })
 
+  it('gives fewer or more marks at the density Settings chose (#183)', () => {
+    const words = (count: number): string => Array.from({ length: count }, () => 'word').join(' ')
+    expect(guidanceMarkLimit(words(600), 'fewer')).toBe(4)
+    expect(guidanceMarkLimit(words(600), 'normal')).toBe(8)
+    expect(guidanceMarkLimit(words(600))).toBe(8)
+    expect(guidanceMarkLimit(words(600), 'more')).toBe(12)
+    expect(guidanceMarkLimit(words(40), 'fewer')).toBe(1)
+  })
+
   it('asks for a short phrase, never a sentence', () => {
     const instruction = buildGuidanceInstruction(2, [])
     expect(instruction).toContain(`at most ${GUIDANCE_QUOTE_WORDS} words`)

@@ -21,6 +21,11 @@ import {
 } from './models/registries'
 import { migrateModelConfig } from './models/config-schema'
 import {
+  DEFAULT_BOARD_PREFERENCES,
+  normalizeBoardPreferences,
+  type BoardPreferences
+} from '@delta/core/board-preferences'
+import {
   discoverConnectionModels,
   testConnection,
   type ConnectionTestResult,
@@ -45,7 +50,8 @@ export class RoleUnassignedError extends Error {
 /* Re-export shared model-config types for main-process callers (provider.ts, handlers.ts). */
 export type { Connection, RoleAssignment, ModelConfig } from './models/registries'
 
-interface AppSettings {
+/** The stored settings: the General tab's switches plus the boards' preferences (#183). */
+interface AppSettings extends BoardPreferences {
   /** The Chat view (off by default: the canvas is where people start). */
   chatEnabled: boolean
   /** The look-up popup and its global hotkey (off by default; nothing is bound while off). */
@@ -215,7 +221,8 @@ const DEFAULT_SETTINGS: AppSettings = {
   kbAutoMaintain: true,
   guidanceMarks: true,
   beliefNotes: false,
-  theme: 'dark'
+  theme: 'dark',
+  ...DEFAULT_BOARD_PREFERENCES
 }
 
 /** Accept only the shapes the app can honour; a hand-edited file must not poison them. */
@@ -255,7 +262,8 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
     theme:
       record.theme === 'system' || record.theme === 'light' || record.theme === 'dark'
         ? record.theme
-        : DEFAULT_SETTINGS.theme
+        : DEFAULT_SETTINGS.theme,
+    ...normalizeBoardPreferences(record)
   }
 }
 

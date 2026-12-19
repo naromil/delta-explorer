@@ -47,7 +47,7 @@ async function runGuidancePass(raw: unknown): Promise<GuidancePass> {
   if (!messages || messages.at(-1)?.role !== 'assistant') return { result: NONE }
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
   if (!fitted) return { result: NONE }
-  const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '')
+  const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '', settings.markDensity)
   // Belief notes (#129): what this user said on the answer's subjects, so a Delta mark can
   // push against it. Switched off, or with none on these subjects, the request is as before.
   const beliefs =

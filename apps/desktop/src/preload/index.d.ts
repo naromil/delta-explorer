@@ -1,3 +1,4 @@
+import type { BoardPreferences } from '@delta/core/board-preferences'
 import type {
   ConversationState,
   ConversationRecord,
@@ -25,29 +26,33 @@ declare global {
         connection: Connection,
         probeModel?: string
       ) => Promise<ConnectionTestResult>
-      loadSettings: () => Promise<{
-        chatEnabled: boolean
-        lookupEnabled: boolean
-        hotkey: string
-        closeToTray: boolean
-        lookupContextMode: string
-        kbAutoMaintain: boolean
-        guidanceMarks: boolean
-        beliefNotes: boolean
-        theme: string
-      }>
+      loadSettings: () => Promise<
+        {
+          chatEnabled: boolean
+          lookupEnabled: boolean
+          hotkey: string
+          closeToTray: boolean
+          lookupContextMode: string
+          kbAutoMaintain: boolean
+          guidanceMarks: boolean
+          beliefNotes: boolean
+          theme: string
+        } & BoardPreferences
+      >
       /** A partial update: omitted fields keep their stored value. */
-      saveSettings: (settings: {
-        chatEnabled?: boolean
-        lookupEnabled?: boolean
-        hotkey?: string
-        closeToTray?: boolean
-        lookupContextMode?: string
-        kbAutoMaintain?: boolean
-        guidanceMarks?: boolean
-        beliefNotes?: boolean
-        theme?: string
-      }) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
+      saveSettings: (
+        settings: {
+          chatEnabled?: boolean
+          lookupEnabled?: boolean
+          hotkey?: string
+          closeToTray?: boolean
+          lookupContextMode?: string
+          kbAutoMaintain?: boolean
+          guidanceMarks?: boolean
+          beliefNotes?: boolean
+          theme?: string
+        } & Partial<BoardPreferences>
+      ) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
       /**
        * A dropped file or folder: main grants it an id, which the conversation it was dropped
        * on keeps and its requests name (no copy, no path in the renderer's hands; T77).

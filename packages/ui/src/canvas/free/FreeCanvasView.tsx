@@ -137,6 +137,8 @@ import { useBoardNotice } from '../useBoardNotice'
 import { useCanvasKeyboard } from './useCanvasKeyboard'
 import { useEdgePan } from './useEdgePan'
 import { useUiHost } from '../../host'
+import { useBoardPreferences } from '../../lib/board-preferences'
+import { startingAnswerLength } from '@delta/core/board-preferences'
 import { useMaterialsDrop } from '../../lib/materials-drop'
 import type { DropPoint } from '../../lib/materials-drop'
 import MaterialChips from '../../conversation/MaterialChips'
@@ -205,6 +207,7 @@ function FreeBoard({
   focusExpansion
 }: CanvasViewProps): React.JSX.Element {
   const host = useUiHost()
+  const preferences = useBoardPreferences()
   const { cards, frames, links, stack, viewport, turns, setViewport, moveItems, raiseCards } =
     canvas
   const surfaceRef = useRef<HTMLDivElement>(null)
@@ -2726,7 +2729,8 @@ function FreeBoard({
               <CanvasDraft
                 key={draft.key}
                 rect={draftRect}
-                initialAnswerLength={undefined}
+                // Settings may name a length for every new card (#183).
+                initialAnswerLength={startingAnswerLength(preferences, undefined)}
                 hint="Drag a card or note here to link it"
                 resize={{
                   corner: cornerName(draftGrowth(draftParent ? draft.side : undefined)),

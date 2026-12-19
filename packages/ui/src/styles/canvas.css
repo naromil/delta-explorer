@@ -466,16 +466,32 @@
   color: var(--text-1);
 }
 
+/* Text size on cards, set in Settings (#183): the root's `data-card-text`, 14 px when unset. */
+:root {
+  --card-text: 14px;
+  --card-line: 22px;
+}
+
+:root[data-card-text='small'] {
+  --card-text: 13px;
+  --card-line: 20px;
+}
+
+:root[data-card-text='large'] {
+  --card-text: 15.5px;
+  --card-line: 24px;
+}
+
 .canvas-card-body .message-content {
   padding: 0;
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--card-text);
+  line-height: var(--card-line);
   animation: canvas-text-in 260ms var(--ease-out) both;
 }
 
 .canvas-card-body .markdown-body {
-  font-size: 14px;
-  line-height: 22px;
+  font-size: var(--card-text);
+  line-height: var(--card-line);
 }
 
 .canvas-card-body .markdown-body > :first-child {
@@ -494,8 +510,8 @@
 .canvas-card-body .markdown-body h2,
 .canvas-card-body .markdown-body h3 {
   margin: 10px 0 6px;
-  font-size: 15px;
-  line-height: 22px;
+  font-size: calc(var(--card-text) + 1px);
+  line-height: var(--card-line);
 }
 
 .canvas-term {
@@ -2872,6 +2888,18 @@
   border-color: var(--accent);
   box-shadow: var(--focus-ring);
   outline: none;
+}
+
+/* Calm motion, set in Settings (#183): the tree view comes in from closer and sooner. */
+:root[data-motion='calm'] .canvas-tree {
+  transform: scale(1.08);
+  transition:
+    opacity var(--dur-2) var(--ease-out),
+    transform var(--dur-2) var(--ease-out);
+}
+
+:root[data-motion='calm'] .canvas-tree.is-shown {
+  transform: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
+import type { BoardPreferences } from '@delta/core/board-preferences'
 import type {
   ConversationState,
   ConversationRecord,
@@ -26,26 +27,30 @@ const api = {
     connection: Connection,
     probeModel?: string
   ): Promise<ConnectionTestResult> => ipcRenderer.invoke('provider-test', connection, probeModel),
-  loadSettings: (): Promise<{
-    chatEnabled: boolean
-    lookupEnabled: boolean
-    hotkey: string
-    closeToTray: boolean
-    lookupContextMode: string
-    kbAutoMaintain: boolean
-    guidanceMarks: boolean
-    theme: string
-  }> => ipcRenderer.invoke('load-settings'),
-  saveSettings: (settings: {
-    chatEnabled?: boolean
-    lookupEnabled?: boolean
-    hotkey?: string
-    closeToTray?: boolean
-    lookupContextMode?: string
-    kbAutoMaintain?: boolean
-    guidanceMarks?: boolean
-    theme?: string
-  }): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> =>
+  loadSettings: (): Promise<
+    {
+      chatEnabled: boolean
+      lookupEnabled: boolean
+      hotkey: string
+      closeToTray: boolean
+      lookupContextMode: string
+      kbAutoMaintain: boolean
+      guidanceMarks: boolean
+      theme: string
+    } & BoardPreferences
+  > => ipcRenderer.invoke('load-settings'),
+  saveSettings: (
+    settings: {
+      chatEnabled?: boolean
+      lookupEnabled?: boolean
+      hotkey?: string
+      closeToTray?: boolean
+      lookupContextMode?: string
+      kbAutoMaintain?: boolean
+      guidanceMarks?: boolean
+      theme?: string
+    } & Partial<BoardPreferences>
+  ): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> =>
     ipcRenderer.invoke('save-settings', settings),
   /*
    * The path comes from the dropped `File` itself, never from a string the page passes, so only

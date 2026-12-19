@@ -264,9 +264,23 @@ export function buildExpandMemoryPrompt(autoLoaded: AutoLoadedMemory[]): string 
  */
 export const GUIDANCE_WORDS_PER_MARK = 75
 
-/** How many passages an answer may mark: one per `GUIDANCE_WORDS_PER_MARK` words, at least one. */
-export function guidanceMarkLimit(answer: string): number {
-  return Math.max(1, Math.round(readerWordCount(answer) / GUIDANCE_WORDS_PER_MARK))
+/** How many marks an answer gets, set in Settings (#183): fewer, as many as before, or more. */
+export type MarkDensity = 'fewer' | 'normal' | 'more'
+
+/** The words that earn one mark at each density; `normal` is `GUIDANCE_WORDS_PER_MARK`. */
+export const GUIDANCE_WORDS_PER_MARK_AT: Record<MarkDensity, number> = {
+  fewer: GUIDANCE_WORDS_PER_MARK * 2,
+  normal: GUIDANCE_WORDS_PER_MARK,
+  more: GUIDANCE_WORDS_PER_MARK / 1.5
+}
+
+/**
+ * How many passages an answer may mark: one per `GUIDANCE_WORDS_PER_MARK` words at the normal
+ * density (fewer or more words per mark at the others, #183), at least one.
+ */
+export function guidanceMarkLimit(answer: string, density: MarkDensity = 'normal'): number {
+  const per = GUIDANCE_WORDS_PER_MARK_AT[density] ?? GUIDANCE_WORDS_PER_MARK
+  return Math.max(1, Math.round(readerWordCount(answer) / per))
 }
 
 /**

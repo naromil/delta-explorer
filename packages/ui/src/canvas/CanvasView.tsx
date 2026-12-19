@@ -80,6 +80,8 @@ import { handleReadingKey, useCanvasKeyboard } from './useCanvasKeyboard'
 import { useBesideDrag } from './useBesideDrag'
 import { useLinearView } from './useLinearView'
 import { useUiHost } from '../host'
+import { useBoardPreferences } from '../lib/board-preferences'
+import { startingAnswerLength } from '@delta/core/board-preferences'
 import { useMaterialsDrop } from '../lib/materials-drop'
 import MaterialChips from '../conversation/MaterialChips'
 import type { MaterialRef } from '@delta/core/materials'
@@ -190,6 +192,8 @@ function CanvasBoard({
   focusExpansion
 }: CanvasViewProps): React.JSX.Element {
   const host = useUiHost()
+  const preferences = useBoardPreferences()
+  const { expansionWidth, expansionSide: sideSetting } = preferences
   const { cards, links, viewport, turns, setViewport, moveItems } = canvas
   const surfaceRef = useRef<HTMLDivElement>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -890,25 +894,30 @@ function CanvasBoard({
    * The side a new expansion's field offers: where its term stands and which side has room beside
    * it (T119). The passage's card and first line tell both; without them, the right.
    */
-  const openingPlacement = useCallback((passage: Range | null): ExpandPlacement => {
-    const width = DEFAULT_EXPANSION_SIZE.w
-    const start = passage?.startContainer
-    const element = start instanceof Element ? start : start?.parentElement
-    const hostId = element?.closest<HTMLElement>('[data-canvas-card]')?.dataset.canvasCard
-    const box = surfaceRef.current?.getBoundingClientRect()
-    const line = passage?.getClientRects()[0] ?? passage?.getBoundingClientRect()
-    if (hostId === undefined || !box || !line) return { side: 'right', width }
-    const term = screenToWorld(viewportRef.current, {
-      x: line.left + line.width / 2 - box.left,
-      y: line.top - box.top
-    })
-    return { side: openingSide(layoutRef.current.items, hostId, term), width }
-  }, [])
+  const openingPlacement = useCallback(
+    (passage: Range | null): ExpandPlacement => {
+      // Settings may fix the width and the side (#183); by room is T119's choice below.
+      const width = expansionWidth
+      if (sideSetting !== 'room') return { side: sideSetting, width }
+      const start = passage?.startContainer
+      const element = start instanceof Element ? start : start?.parentElement
+      const hostId = element?.closest<HTMLElement>('[data-canvas-card]')?.dataset.canvasCard
+      const box = surfaceRef.current?.getBoundingClientRect()
+      const line = passage?.getClientRects()[0] ?? passage?.getBoundingClientRect()
+      if (hostId === undefined || !box || !line) return { side: 'right', width }
+      const term = screenToWorld(viewportRef.current, {
+        x: line.left + line.width / 2 - box.left,
+        y: line.top - box.top
+      })
+      return { side: openingSide(layoutRef.current.items, hostId, term), width }
+    },
+    [expansionWidth, sideSetting]
+  )
 
   const selection = useExpansionContextMenu({
     turns,
     onExpand: expandSelection,
-    defaultAnswerLength: defaultAnswerLengthForWidth(DEFAULT_EXPANSION_SIZE.w),
+    defaultAnswerLength: defaultAnswerLengthForWidth(expansionWidth),
     defaultPlacement: openingPlacement,
     onUnfold: () => {},
     canExpandTurn,
@@ -2072,7 +2081,11 @@ function CanvasBoard({
                 rect={draftRect}
                 square={layout.draftSquare}
                 // A width carries a default length (T87): a narrower card is a shorter answer.
-                initialAnswerLength={defaultAnswerLengthForWidth(draftRect.w)}
+                // Settings may name a length for every new card (#183).
+                initialAnswerLength={startingAnswerLength(
+                  preferences,
+                  defaultAnswerLengthForWidth(draftRect.w)
+                )}
                 held={false}
                 sessions={draftSessions}
                 parentId={draftParent?.id}

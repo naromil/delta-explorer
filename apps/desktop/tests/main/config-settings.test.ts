@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nativeTheme } from 'electron'
 import { applyAppSettings, mergeAppSettings, normalizeAppSettings } from '../../src/main/config'
+import { DEFAULT_BOARD_PREFERENCES } from '@delta/core/board-preferences'
 
 // config.ts pulls in Electron, the portal and the lookup orchestrator. Everything
 // under test (settings normalization) is pure, so replace the heavy edges.
@@ -42,7 +43,8 @@ const DEFAULTS = {
   kbAutoMaintain: true,
   guidanceMarks: true,
   beliefNotes: false,
-  theme: 'dark'
+  theme: 'dark',
+  ...DEFAULT_BOARD_PREFERENCES
 }
 
 describe('normalizeAppSettings', () => {
@@ -112,6 +114,42 @@ describe('normalizeAppSettings', () => {
     expect(normalizeAppSettings({ beliefNotes: true }).beliefNotes).toBe(true)
     expect(normalizeAppSettings({ beliefNotes: 'yes' }).beliefNotes).toBe(false)
   })
+
+  it("keeps the boards' preferences it can honour and defaults the rest (#183)", () => {
+    expect(
+      normalizeAppSettings({
+        markDensity: 'fewer',
+        defaultLength: 'brief',
+        expansionWidth: 560,
+        expansionSide: 'left',
+        transformDefault: '  give an example  ',
+        cardTextSize: 'large',
+        motion: 'calm'
+      })
+    ).toMatchObject({
+      markDensity: 'fewer',
+      defaultLength: 'brief',
+      expansionWidth: 560,
+      expansionSide: 'left',
+      transformDefault: 'give an example',
+      cardTextSize: 'large',
+      motion: 'calm'
+    })
+    expect(
+      normalizeAppSettings({
+        markDensity: 'lots',
+        defaultLength: 'huge',
+        expansionWidth: 333,
+        expansionSide: 'up',
+        transformDefault: 7,
+        cardTextSize: 'xl',
+        motion: 'fast'
+      })
+    ).toMatchObject(DEFAULT_BOARD_PREFERENCES)
+    expect(
+      normalizeAppSettings({ transformDefault: 'x'.repeat(500) }).transformDefault
+    ).toHaveLength(300)
+  })
 })
 
 describe('mergeAppSettings', () => {
@@ -124,7 +162,10 @@ describe('mergeAppSettings', () => {
     kbAutoMaintain: false,
     guidanceMarks: false,
     beliefNotes: true,
-    theme: 'dark'
+    theme: 'dark',
+    ...DEFAULT_BOARD_PREFERENCES,
+    markDensity: 'more' as const,
+    expansionWidth: 400
   }
 
   it('changes only the fields in the patch', () => {
