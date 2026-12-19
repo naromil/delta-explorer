@@ -11,6 +11,7 @@ import {
   WebFetchError
 } from '../../src/main/web/fetch'
 import type { FetchedPage } from '../../src/main/web/fetch'
+import { WEB_NO_SEARCH } from '@delta/core/prompts'
 import { createWebTools, splitIntoParts, withWeb } from '../../src/main/web/tools'
 import type { WebRenderer } from '../../src/main/web/tools'
 import { AllowedWebUrls, webUrlKeysIn } from '../../src/main/web/urls'
@@ -296,6 +297,12 @@ describe('the web_fetch tool', () => {
     expect(agent?.instructions).toMatch(/web_fetch/)
     expect(agent?.maxSteps).toBe(16)
   })
+
+  it('says it cannot search in words Claude Code swaps out, and takes in search results (T130)', () => {
+    const agent = withWeb({ tools: {}, instructions: 'base', maxSteps: 10 }, 'yes', [])
+    expect(agent?.instructions).toContain(WEB_NO_SEARCH)
+    expect(typeof agent?.webSearch).toBe('function')
+  })
 })
 
 describe('splitIntoParts', () => {
@@ -306,6 +313,12 @@ describe('splitIntoParts', () => {
 })
 
 describe('tool activity', () => {
+  it('names what the web is searched for (T130)', () => {
+    expect(toolActivityLabel('WebSearch', { query: 'node lts' })).toBe(
+      'Searching the web for “node lts”'
+    )
+  })
+
   it('names the site being read', () => {
     expect(toolActivityLabel('web_fetch', { url: 'https://www.example.com/a/b' })).toBe(
       'Reading a web page: example.com'

@@ -9,10 +9,15 @@ import type { MemoryMcpServer } from '../memory/mcp-server'
 
 /* ---- Claude Code headless provider ----
  * Runs `claude -p` and reads its stream-json output. The request may carry untrusted
- * screen text, so the CLI gets none of its own tools, no MCP servers but ours and no
- * settings (which would load the user's hooks), and runs in a temporary directory so it
- * reads no CLAUDE.md. Application tools reach it over MCP (`memory/mcp-server.ts`).
+ * screen text, so the CLI gets none of its own tools but WebSearch where the answer may read
+ * the web (T130: a search reaches only the search engine, through Anthropic), no MCP servers
+ * but ours and no settings (which would load the user's hooks), and runs in a temporary
+ * directory so it reads no CLAUDE.md. Application tools reach it over MCP
+ * (`memory/mcp-server.ts`).
  */
+
+/** Claude Code's own search tool, the one of its tools it may be given. */
+export const CLAUDE_CODE_SEARCH_TOOL = 'WebSearch'
 
 const IDLE_TIMEOUT_MS = 120_000
 const CANCEL_MESSAGE = 'Generation stopped.'
@@ -22,6 +27,10 @@ const STDERR_LIMIT = 500
 export interface ClaudeCodeTools {
   tools: ToolSet
   maxSteps: number
+  /** Allows searching the web, and hears the text of each search's results. */
+  webSearch?: (results: string) => void
+  /** Hears each search as the model starts it. */
+  onSearchStart?: (query: string) => void
 }
 
 /** A desktop launch often lacks the shell's PATH, so the usual install spots are tried too. */
@@ -65,7 +74,7 @@ export function claudeCodePrompt(messages: ProviderMessage[]): {
   }
 }
 
-export function claudeCodeArgs(model: string, system: string): string[] {
+export function claudeCodeArgs(model: string, system: string, webSearch = false): string[] {
   const args = [
     '-p',
     '--output-format',
@@ -73,7 +82,7 @@ export function claudeCodeArgs(model: string, system: string): string[] {
     '--include-partial-messages',
     '--verbose',
     '--tools',
-    '',
+    webSearch ? CLAUDE_CODE_SEARCH_TOOL : '',
     '--strict-mcp-config',
     '--setting-sources',
     '',
@@ -108,7 +117,10 @@ export function claudeCodeMcpArgs(
     JSON.stringify(config),
     // A headless run refuses any tool not allowed up front.
     '--allowedTools',
-    Object.keys(tools.tools).map(claudeCodeToolName).join(','),
+    [
+      ...Object.keys(tools.tools).map(claudeCodeToolName),
+      ...(tools.webSearch ? [CLAUDE_CODE_SEARCH_TOOL] : [])
+    ].join(','),
     '--max-turns',
     String(tools.maxSteps)
   ]
@@ -122,6 +134,34 @@ export interface ClaudeCodeEvent {
   step?: boolean
   /** The turn limit was reached, which is only a failure when nothing was answered. */
   outOfTurns?: boolean
+  /** The searches the model starts in this message. */
+  searches?: { id: string; query: string }[]
+  /** What tool calls gave back, by the id of the call. */
+  results?: { id: string; text: string }[]
+}
+
+type Block = Record<string, unknown>
+
+function blocksOf(record: Record<string, unknown>): Block[] {
+  const message = record.message as Record<string, unknown> | undefined
+  const content = message?.content
+  return Array.isArray(content)
+    ? content.filter((block): block is Block => typeof block === 'object' && block !== null)
+    : []
+}
+
+function queryOf(input: unknown): string {
+  const query = (input as Record<string, unknown> | null)?.query
+  return typeof query === 'string' ? query : ''
+}
+
+/** A tool result's text, whether it came as a string or as text blocks. */
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((part) => (typeof part?.text === 'string' ? (part.text as string) : ''))
+    .join('\n')
 }
 
 /** Reads one stream-json line. */
@@ -143,6 +183,24 @@ export function readClaudeCodeEvent(line: string): ClaudeCodeEvent {
     }
     return {}
   }
+  if (record.type === 'assistant') {
+    const searches = blocksOf(record).flatMap((block) =>
+      block.type === 'tool_use' &&
+      block.name === CLAUDE_CODE_SEARCH_TOOL &&
+      typeof block.id === 'string'
+        ? [{ id: block.id, query: queryOf(block.input) }]
+        : []
+    )
+    return searches.length > 0 ? { searches } : {}
+  }
+  if (record.type === 'user') {
+    const results = blocksOf(record).flatMap((block) =>
+      block.type === 'tool_result' && typeof block.tool_use_id === 'string'
+        ? [{ id: block.tool_use_id, text: resultText(block.content) }]
+        : []
+    )
+    return results.length > 0 ? { results } : {}
+  }
   if (record.type === 'result' && record.subtype === 'error_max_turns') {
     return { error: 'Claude Code used all its turns without answering.', outOfTurns: true }
   }
@@ -158,7 +216,8 @@ async function* runClaudeCode(
   executable: string,
   args: string[],
   prompt: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  search: Pick<ClaudeCodeTools, 'webSearch' | 'onSearchStart'> = {}
 ): AsyncGenerator<string> {
   const child = spawn(executable, args, {
     cwd: tmpdir(),
@@ -175,6 +234,7 @@ async function* runClaudeCode(
   let answered = false
   let stepEnded = false
   let endedOutOfTurns = false
+  const searches = new Set<string>()
   let timer: NodeJS.Timeout | undefined
 
   const notify = (): void => {
@@ -195,7 +255,16 @@ async function* runClaudeCode(
   }
   const onAbort = (): void => fail(new Error(CANCEL_MESSAGE))
   const readLine = (line: string): void => {
-    const { text, error, step, outOfTurns } = readClaudeCodeEvent(line)
+    const event = readClaudeCodeEvent(line)
+    const { text, error, step, outOfTurns } = event
+    for (const { id, query } of event.searches ?? []) {
+      searches.add(id)
+      search.onSearchStart?.(query)
+    }
+    // Only a search's results open addresses: other tools' results are not taken as the user's.
+    for (const result of event.results ?? []) {
+      if (searches.has(result.id)) search.webSearch?.(result.text)
+    }
     if (outOfTurns && answered) {
       endedOutOfTurns = true
     } else if (error) {
@@ -278,10 +347,10 @@ export async function* streamClaudeCode(
   const server = tools ? await startMemoryMcpServer(tools.tools) : null
   try {
     const args = [
-      ...claudeCodeArgs(model, system),
+      ...claudeCodeArgs(model, system, Boolean(tools?.webSearch)),
       ...(server && tools ? claudeCodeMcpArgs(server, tools) : [])
     ]
-    yield* runClaudeCode(executable, args, prompt, signal)
+    yield* runClaudeCode(executable, args, prompt, signal, tools ?? {})
   } finally {
     server?.close()
   }

@@ -256,7 +256,8 @@ export function withWeb(
       tools: { ...agent.tools, ...tools },
       instructions: `${agent.instructions}\n\n${WEB_PROMPT}`,
       maxSteps: Math.max(agent.maxSteps, WEB_MAX_STEPS),
-      toolImages
+      toolImages,
+      webSearch: (results) => allowed.addText(results)
     }
   } catch (err) {
     console.warn('Web reading is unavailable for this request:', err)

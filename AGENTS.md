@@ -362,7 +362,9 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   and `--allowedTools` names exactly those tools (`mcp__delta-memory__*`, explained to the model by
   `buildMcpToolNamesNote`), with `--max-turns` as the step limit. Only our tool code touches the disk,
   so `store.ts`'s path rules hold. It reads no images (`modelImageSupport`). Google uses `…/v1beta/openai`. Web-search grounding is deliberately absent (reading a page by its address is our own `web_fetch` tool, below): the AI
-  SDK only exposes search as provider-specific tools, which would reintroduce the special case.
+  SDK only exposes search as provider-specific tools, which would reintroduce the special case. The one
+  exception is Claude Code's own WebSearch (T130), given with `--tools WebSearch` wherever `web_fetch`
+  is offered (`AgentTools.webSearch`): it is a flag on the CLI, not a second wire format.
 - **The lookup popup is a 420×320 always-on-top frameless `BrowserWindow`** created in
   `lookup/window.ts` via `createLookupSession`. It loads the **same renderer bundle** as the
   main window, with `?role=lookup` query param (see `Root.tsx`). Position is clamped to the
@@ -602,7 +604,10 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     the user never sees them. Checked headless (xvfb, mock model calling the tool).
 - **The assistant can read web pages by their address (`web_fetch`).** `withWeb` adds the tool to
   every assistant request that holds tools (chat, canvas, look-up, expansions; never the curator),
-  with `WEB_PROMPT`. There is no search: the model reads a link the user gave or a page links to.
+  with `WEB_PROMPT`. HTTP routes cannot search: the model reads a link the user gave or a page links to.
+  Through Claude Code it may also search with the CLI's WebSearch (T130); the provider swaps
+  `WEB_NO_SEARCH` for `WEB_SEARCH` in the prompt, shows "Searching the web for …" as activity, and the
+  addresses in a search's results may then be opened (only a WebSearch call's results, by its id).
   - **Which addresses.** Only ones written in the request's messages (user turns, screen or page
     context, earlier answers) or in a page read during the same answer (`AllowedWebUrls`); a model
     that read hostile text must not be able to compose an address that carries the user's notes out

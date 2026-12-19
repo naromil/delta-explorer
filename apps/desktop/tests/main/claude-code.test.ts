@@ -42,6 +42,11 @@ describe('claudeCodeArgs', () => {
   it('leaves the model to Claude Code when none is chosen', () => {
     expect(claudeCodeArgs(' ', '')).not.toContain('--model')
   })
+
+  it('gives it WebSearch, and none of its other tools, where the answer may search (T130)', () => {
+    const args = claudeCodeArgs('sonnet', 'sys', true)
+    expect(args[args.indexOf('--tools') + 1]).toBe('WebSearch')
+  })
 })
 
 describe('readClaudeCodeEvent', () => {
@@ -53,6 +58,43 @@ describe('readClaudeCodeEvent', () => {
     expect(readClaudeCodeEvent(JSON.stringify(delta))).toEqual({ text: 'Hi' })
     expect(readClaudeCodeEvent('{"type":"system","subtype":"init"}')).toEqual({})
     expect(readClaudeCodeEvent('not json')).toEqual({})
+  })
+
+  it('reads which calls are searches and what each call gave back (T130)', () => {
+    const call = {
+      type: 'assistant',
+      message: {
+        content: [
+          { type: 'tool_use', id: 's1', name: 'WebSearch', input: { query: 'node lts' } },
+          { type: 'tool_use', id: 'm1', name: 'mcp__delta-memory__memory_cat', input: {} }
+        ]
+      }
+    }
+    expect(readClaudeCodeEvent(JSON.stringify(call))).toEqual({
+      searches: [{ id: 's1', query: 'node lts' }]
+    })
+    const result = {
+      type: 'user',
+      message: {
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: 's1',
+            content: 'Links: [{"title":"Node","url":"https://nodejs.org/en/about/releases"}]'
+          },
+          { type: 'tool_result', tool_use_id: 'm1', content: [{ type: 'text', text: 'notes' }] }
+        ]
+      }
+    }
+    expect(readClaudeCodeEvent(JSON.stringify(result))).toEqual({
+      results: [
+        {
+          id: 's1',
+          text: 'Links: [{"title":"Node","url":"https://nodejs.org/en/about/releases"}]'
+        },
+        { id: 'm1', text: 'notes' }
+      ]
+    })
   })
 
   it('turns an error result into an error', () => {
@@ -78,6 +120,11 @@ describe('claudeCodeMcpArgs', () => {
       `${claudeCodeToolName('memory_cat')},${claudeCodeToolName('memory_write')}`
     )
     expect(args[args.indexOf('--max-turns') + 1]).toBe('10')
+    const searching = claudeCodeMcpArgs(
+      { url: 'http://127.0.0.1:1/mcp', token: 't' },
+      { tools, maxSteps: 10, webSearch: () => {} }
+    )
+    expect(searching[searching.indexOf('--allowedTools') + 1].split(',')).toContain('WebSearch')
   })
 })
 

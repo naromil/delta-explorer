@@ -38,6 +38,8 @@ function webHost(input: unknown): string {
 /** A short, human description of one tool call; input is model-written, so nothing is trusted. */
 export function toolActivityLabel(name: string, input: unknown): string {
   switch (name) {
+    case 'WebSearch':
+      return quoted('Searching the web', field(input, 'query'))
     case 'memory_ls':
       return 'Looking through your notes'
     case 'memory_cat':
@@ -105,5 +107,5 @@ export function withToolActivity(
   report: (label: string) => void
 ): AgentTools | undefined {
   if (!agent) return agent
-  return { ...agent, tools: reportToolActivity(agent.tools, report) }
+  return { ...agent, tools: reportToolActivity(agent.tools, report), activity: report }
 }

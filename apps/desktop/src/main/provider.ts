@@ -6,8 +6,18 @@ import type { Connection } from './models/registries'
 import type { ProviderMessage, ProviderType, RoleId } from './models/registries'
 import type { ImageInput } from '@delta/core/messages'
 import { withInstructions } from './streaming'
-import { buildMcpToolNamesNote, TOOL_IMAGES_NOTE } from '@delta/core/prompts'
-import { claudeCodeToolName, streamClaudeCode } from './services/claude-code'
+import {
+  buildMcpToolNamesNote,
+  TOOL_IMAGES_NOTE,
+  WEB_NO_SEARCH,
+  WEB_SEARCH
+} from '@delta/core/prompts'
+import {
+  CLAUDE_CODE_SEARCH_TOOL,
+  claudeCodeToolName,
+  streamClaudeCode
+} from './services/claude-code'
+import { toolActivityLabel } from './tool-activity'
 import { cachedTokensOf, logRequest } from './request-log'
 import type { RequestKind } from './request-log'
 export type { ProviderMessage }
@@ -44,6 +54,14 @@ export interface AgentTools {
    * step's first, with why it ended ('tool-calls' when tools ran). Not heard from Claude Code.
    */
   onStepEnd?: (finishReason: string) => void
+  /**
+   * Set with the web tools (T130): a provider that can search the web itself, which is only
+   * Claude Code, may, and hands each search's results here so that their addresses can be
+   * opened. HTTP routes ignore it: one wire format, no provider tools.
+   */
+  webSearch?: (results: string) => void
+  /** Shows what the model is doing, for steps that run outside these tools (a search). */
+  activity?: (label: string) => void
 }
 
 const REJECTED_REQUEST_STATUSES = new Set([400, 404, 422])
@@ -360,13 +378,26 @@ export async function* callProviderStream(
   const { connection, model } = resolved
   // The one provider that is not an HTTP route: a local CLI, which reaches our tools over MCP.
   if (connection.providerType === 'claude-code') {
+    const instructions = agent?.webSearch
+      ? agent.instructions.replace(WEB_NO_SEARCH, WEB_SEARCH)
+      : agent?.instructions
     const instructed = agent
       ? withInstructions(
           messages,
-          `${agent.instructions}\n\n${buildMcpToolNamesNote(claudeCodeToolName(''))}`
+          `${instructions}\n\n${buildMcpToolNamesNote(claudeCodeToolName(''))}`
         )
       : messages
-    const tools = agent && { tools: agent.tools, maxSteps: agent.maxSteps }
+    const tools = agent && {
+      tools: agent.tools,
+      maxSteps: agent.maxSteps,
+      ...(agent.webSearch
+        ? {
+            webSearch: agent.webSearch,
+            onSearchStart: (query: string) =>
+              agent.activity?.(toolActivityLabel(CLAUDE_CODE_SEARCH_TOOL, { query }))
+          }
+        : {})
+    }
     // The CLI reports no usage per step here: the log counts the request only.
     logRequest({
       at: new Date().toISOString(),
