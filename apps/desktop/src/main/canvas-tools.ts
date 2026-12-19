@@ -123,10 +123,19 @@ export function createCanvasTools(
             inputSchema: z.object({
               question: z.string().describe(CANVAS_TOOL_FIELDS.question),
               role: z.enum([...EXPLORE_ROLES]).describe(CANVAS_TOOL_FIELDS.role),
+              length: z
+                .enum(['none', 'brief', 'standard', 'detailed'])
+                .describe(CANVAS_TOOL_FIELDS.length),
               relation
             }),
-            execute: ({ question, role, relation }) =>
-              add({ kind: 'explore', question, relation, role })
+            execute: ({ question, role, length, relation }) =>
+              add({
+                kind: 'explore',
+                question,
+                relation,
+                role,
+                ...(length === 'none' ? {} : { length })
+              })
           })
         }
       : {})

@@ -1525,12 +1525,26 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       explores: Extract<CanvasSpawn, { kind: 'explore' }>[]
     ): void => {
       for (const spawn of explores) {
-        const rect = spawnRect(docRef.current.layout.cards, parent.id, 'explore', spawnRole(spawn))
+        const rect = spawnRect(
+          docRef.current.layout.cards,
+          parent.id,
+          'explore',
+          spawnRole(spawn),
+          spawn.length
+        )
         if (!rect) return
-        const id = askRef.current(rect, spawn.question, parent.id, [], [], {
-          spawned: true,
-          ...(spawn.relation ? { relation: spawn.relation } : {})
-        })
+        // The length the model chose is asked of the card's answer, as a user's pick is (T123).
+        const id = askRef.current(
+          rect,
+          spawn.question,
+          parent.id,
+          [],
+          [],
+          { spawned: true, ...(spawn.relation ? { relation: spawn.relation } : {}) },
+          BOTH_AXES,
+          false,
+          spawn.length
+        )
         agentPlacedRef.current.add(id)
       }
     }

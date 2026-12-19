@@ -1196,6 +1196,19 @@ export function defaultAnswerLengthForWidth(w: number): AnswerLength | undefined
   return preset === 560 ? 'detailed' : preset === 480 ? 'standard' : 'brief'
 }
 
+/**
+ * The width that carries `length` (T87, the other way round from `defaultAnswerLengthForWidth`):
+ * brief 400, standard 480, detailed 560, so a card the model sizes by its length matches the
+ * presets the user steps through (T123).
+ */
+export function cardWidthForAnswerLength(length: AnswerLength): number {
+  return length === 'detailed'
+    ? CARD_WIDTHS[1]
+    : length === 'standard'
+      ? CARD_WIDTHS[2]
+      : CARD_WIDTHS[3]
+}
+
 /** The size a card has when open, whether or not it is collapsed now. */
 export function openCardSize(card: CanvasCard): { w: number; h: number } {
   const collapsedFrom = card.kind === 'note' ? undefined : card.collapsedFrom

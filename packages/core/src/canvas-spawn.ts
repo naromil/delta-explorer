@@ -8,7 +8,8 @@
  */
 import type { CanvasArrangeResult } from './canvas-arrange'
 import type { CanvasCard, CanvasRect } from './canvas'
-import { cardRects, rectClearOf, rectsOverlap } from './canvas'
+import { cardRects, cardWidthForAnswerLength, rectClearOf, rectsOverlap } from './canvas'
+import type { AnswerLength } from './prompts'
 import { tidySelection } from './canvas-tidy'
 import type { TidyItems } from './canvas-tidy'
 import type { GuidanceMark, GuidanceSide, GuidanceSize } from './rich-text'
@@ -24,11 +25,22 @@ export type ExploreRole = (typeof EXPLORE_ROLES)[number]
 export type SpawnRole = ExploreRole | 'visual'
 
 export type CanvasSpawn =
-  | { kind: 'explore'; question: string; relation: string; role?: ExploreRole }
+  | {
+      kind: 'explore'
+      question: string
+      relation: string
+      role?: ExploreRole
+      /** The length the model chose for the card's answer, with the width it carries (T123). */
+      length?: AnswerLength
+    }
   | { kind: 'visual'; title: string; content: string; relation: string }
 
 export function spawnRole(spawn: CanvasSpawn): SpawnRole {
   return spawn.kind === 'visual' ? 'visual' : (spawn.role ?? 'deeper')
+}
+
+function isAnswerLength(value: unknown): value is AnswerLength {
+  return value === 'brief' || value === 'standard' || value === 'detailed'
 }
 
 function isExploreRole(value: unknown): value is ExploreRole {
@@ -62,10 +74,15 @@ export function soundSpawn(raw: unknown): CanvasSpawn | null {
   if (value.kind === 'explore') {
     const question = clip(value.question, QUESTION_LIMIT)
     if (!question) return null
-    // An unknown role is not worth refusing the card over; it goes where deeper ones go.
-    return isExploreRole(value.role)
-      ? { kind: 'explore', question, relation, role: value.role }
-      : { kind: 'explore', question, relation }
+    // An unknown role is not worth refusing the card over; it goes where deeper ones go. An
+    // unknown length (or "none") leaves the length to the answer, at today's width (T123).
+    return {
+      kind: 'explore',
+      question,
+      relation,
+      ...(isExploreRole(value.role) ? { role: value.role } : {}),
+      ...(isAnswerLength(value.length) ? { length: value.length } : {})
+    }
   }
   if (value.kind === 'visual' && typeof value.content === 'string') {
     const content = value.content.trim().slice(0, CONTENT_LIMIT)
@@ -117,10 +134,15 @@ export function spawnRect(
   cards: CanvasCard[],
   parentId: string,
   kind: CanvasSpawn['kind'],
-  role: SpawnRole = kind === 'visual' ? 'visual' : 'deeper'
+  role: SpawnRole = kind === 'visual' ? 'visual' : 'deeper',
+  length?: AnswerLength
 ): CanvasRect | null {
   const parent = cards.find((card) => card.id === parentId)
-  return parent ? rectBeside(cards, parent, SPAWN_SIZES[kind], ROLE_SIDES[role]) : null
+  // A length the model chose brings its preset's width (T123); none keeps the usual size.
+  const size = length
+    ? { ...SPAWN_SIZES[kind], w: cardWidthForAnswerLength(length) }
+    : SPAWN_SIZES[kind]
+  return parent ? rectBeside(cards, parent, size, ROLE_SIDES[role]) : null
 }
 
 /**

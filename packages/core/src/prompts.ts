@@ -754,6 +754,8 @@ export const CANVAS_TOOL_FIELDS = {
   stage:
     'For a visual with stages or steps: how many times to press Next before the picture is taken; 0 is how the reader first sees it.',
   role: 'What the card is for, which decides where it goes: "background" for something your answer builds on that the user may not know (placed left of your answer), "deeper" for going further into a point (right, the default), "example" for a worked example or application (below).',
+  length:
+    'How long the new card\'s answer should be, which also sets the card\'s width: "brief" (2 to 3 sentences, narrow), "standard" (5 to 8), "detailed" (12 to 20, wide), or "none" to let that answer choose.',
   relation:
     'How your answer relates to the new card, as a 1 to 4 word phrase read from your answer to the card, shown on the line between them (for example "graphed as", "depends on", "is a kind of").'
 } as const

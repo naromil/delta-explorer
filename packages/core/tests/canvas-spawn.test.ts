@@ -1,7 +1,12 @@
 import type { TidyItems } from '../src/canvas-tidy'
 import { describe, expect, it } from 'vitest'
 import type { CanvasCard, CanvasMessageCard } from '../src/canvas'
-import { normalizeCanvasLayout, rectsOverlap } from '../src/canvas'
+import {
+  cardWidthForAnswerLength,
+  defaultAnswerLengthForWidth,
+  normalizeCanvasLayout,
+  rectsOverlap
+} from '../src/canvas'
 import {
   GUIDANCE_CARD_SIZES,
   SPAWN_SIZES,
@@ -51,6 +56,18 @@ describe('soundSpawn', () => {
     expect(spawnRole({ kind: 'visual', title: 't', content: 'c', relation: '' })).toBe('visual')
   })
 
+  it('keeps the length the model chose for the card, and drops none or an unknown one (T123)', () => {
+    expect(soundSpawn({ kind: 'explore', question: 'Why?', length: 'brief' })).toMatchObject({
+      length: 'brief'
+    })
+    expect(soundSpawn({ kind: 'explore', question: 'Why?', length: 'none' })).not.toHaveProperty(
+      'length'
+    )
+    expect(soundSpawn({ kind: 'explore', question: 'Why?', length: 'huge' })).not.toHaveProperty(
+      'length'
+    )
+  })
+
   it('refuses what cannot become a card', () => {
     expect(soundSpawn(null)).toBeNull()
     expect(soundSpawn({ kind: 'explore', question: '  ' })).toBeNull()
@@ -74,6 +91,16 @@ describe('spawnRect', () => {
     const rect = spawnRect([answer], 'a', 'explore')
     expect(rect).toMatchObject({ y: 0, ...SPAWN_SIZES.explore })
     expect(rect!.x).toBeGreaterThan(400)
+  })
+
+  it('gives a card the width its length carries, and the usual one without (T123)', () => {
+    expect(spawnRect([answer], 'a', 'explore', 'deeper', 'brief')!.w).toBe(400)
+    expect(spawnRect([answer], 'a', 'explore', 'deeper', 'standard')!.w).toBe(480)
+    expect(spawnRect([answer], 'a', 'explore', 'deeper', 'detailed')!.w).toBe(560)
+    expect(spawnRect([answer], 'a', 'explore', 'deeper')!.w).toBe(SPAWN_SIZES.explore.w)
+    for (const length of ['brief', 'standard', 'detailed'] as const) {
+      expect(defaultAnswerLengthForWidth(cardWidthForAnswerLength(length))).toBe(length)
+    }
   })
 
   it('puts background on the left, and examples and visuals below', () => {
