@@ -75,7 +75,14 @@ import { useFocusOnPlane, useWheelOnPlane } from './useBoardSurface'
 import { useBoardNavigation } from './useBoardNavigation'
 import { useBoardNotice } from './useBoardNotice'
 import type { ViewAim } from './reading-position'
-import { jumpView, readerShift, revealView, scrolledView, viewFor } from './reading-position'
+import {
+  cardAtMiddle,
+  jumpView,
+  readerShift,
+  revealView,
+  scrolledView,
+  viewFor
+} from './reading-position'
 import { handleReadingKey, useCanvasKeyboard } from './useCanvasKeyboard'
 import { useBesideDrag } from './useBesideDrag'
 import { useLinearView } from './useLinearView'
@@ -261,6 +268,10 @@ function CanvasBoard({
   const worldRef = useRef<HTMLDivElement>(null)
   const motionRef = useRef<ViewportMotion | null>(null)
   const viewportRef = useRef(viewport)
+  /** True while the view rests where the reader scrolled it, so the selection follows (T124). */
+  const handScrolledRef = useRef(false)
+  /** The main card the selection moved to by a scroll, which asks nothing of the view. */
+  const scrolledToRef = useRef<string | null>(null)
 
   /* ---- The linear layout ---- */
 
@@ -372,6 +383,7 @@ function CanvasBoard({
       motionRef.current?.settle()
       const current = viewportRef.current
       if (Math.abs(current.x - next.x) < 0.5 && Math.abs(current.y - next.y) < 0.5) return
+      handScrolledRef.current = false
       setAnimating(true)
       const target = { x: next.x, y: next.y, zoom: 1 }
       setViewport(target)
@@ -390,6 +402,7 @@ function CanvasBoard({
   const placeAt = useCallback(
     (next: { x: number; y: number }): void => {
       motionRef.current?.settle()
+      handScrolledRef.current = false
       const view = { x: next.x, y: next.y, zoom: 1 }
       paintViewport(view)
       setViewport(view)
@@ -454,6 +467,7 @@ function CanvasBoard({
       const { items, draft: draftRect } = layoutRef.current
       const spans = [...items.values()].map((item) => item.rect)
       if (draftRect) spans.push(draftRect)
+      handScrolledRef.current = true
       motionRef.current?.steer((view) => ({
         ...view,
         y: scrolledView(view.y, view.y + dy, spans, height)
@@ -492,6 +506,7 @@ function CanvasBoard({
     (ids: Iterable<string>, aim?: ViewAim): void => {
       const next = new Set(ids)
       selectedRef.current = next
+      scrolledToRef.current = null
       setSelectedIds(next)
       const only = next.size === 1 ? [...next][0] : undefined
       // A card just asked is not in the list yet, so only a connection is told apart.
@@ -544,6 +559,7 @@ function CanvasBoard({
     }
     const asked = aimRef.current?.id === mainId ? aimRef.current : null
     if (!asked && placed.mainId === mainId) return
+    if (!asked && scrolledToRef.current === mainId) return
     aimRef.current = null
     const view = viewportRef.current.y
     const y = asked?.line
@@ -551,6 +567,36 @@ function CanvasBoard({
       : viewFor(asked?.aim ?? 'stay', item.rect, view, height)
     glideTo({ x: columnCentre(), y })
   }, [columnCentre, glideTo, layout, mainId, placeAt, surfaceBox, treeOpen])
+
+  /*
+   * The selection follows the reader's scroll (T124): once the view rests where they scrolled it,
+   * the card under the middle of the view becomes the one selected and read, and keeps the focus
+   * if a card had it. The view itself does not move for it. Not while text is selected (the arrows
+   * belong to it), a composer is open, or the tree is shown.
+   */
+  useEffect(() => {
+    if (!handScrolledRef.current || treeOpen || draftRef.current) return
+    const selection = window.getSelection()
+    if (selection && !selection.isCollapsed) return
+    const { height } = surfaceSize()
+    const { thread, items } = layoutRef.current
+    const id = cardAtMiddle(thread, items, viewport.y, height)
+    if (id === null || id === mainRef.current) return
+    scrolledToRef.current = id
+    currentIdRef.current = id
+    selectedRef.current = new Set([id])
+    setSelectedIds(new Set([id]))
+    setMain(id)
+    const surface = surfaceRef.current
+    const focused = document.activeElement
+    if (!surface || !(focused instanceof HTMLElement) || !surface.contains(focused)) return
+    if (!focused.matches('[data-canvas-card]')) return
+    requestAnimationFrame(() => {
+      surface
+        .querySelector<HTMLElement>(`[data-canvas-card="${CSS.escape(id)}"]`)
+        ?.focus({ preventScroll: true })
+    })
+  }, [setMain, surfaceSize, treeOpen, viewport])
 
   const recentre = useCallback((): void => {
     if (mainRef.current !== null) aimAt(mainRef.current, 'jump')

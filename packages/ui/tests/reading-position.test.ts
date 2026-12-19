@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { LinearItem } from '@delta/core/linear-canvas'
 import {
   READING_TOP,
+  cardAtMiddle,
   jumpView,
   readerShift,
   revealView,
@@ -105,5 +106,41 @@ describe('a layout that changes under the reader', () => {
     expect(readerShift(before, after, -300, HEIGHT)).toBe(-440)
     after.delete('next')
     expect(readerShift(before, after, -300, HEIGHT)).toBe(50)
+  })
+})
+
+describe('the card scrolled to (T124)', () => {
+  const thread = ['a', 'b', 'c']
+  const items = new Map<string, LinearItem>([
+    ['a', item(0, 200)],
+    ['b', item(200, 1200)],
+    ['c', item(1400, 600)]
+  ])
+
+  it('is the card under the middle of the view', () => {
+    expect(cardAtMiddle(thread, items, -500, HEIGHT)).toBe('b')
+    expect(cardAtMiddle(thread, items, -1200, HEIGHT)).toBe('c')
+  })
+
+  it('is the last card when the thread is scrolled to its end', () => {
+    // scrolledView stops with the last card's end in the middle of the view.
+    expect(cardAtMiddle(thread, items, HEIGHT / 2 - 2000, HEIGHT)).toBe('c')
+  })
+
+  it('is a short first card shown whole under the title bar', () => {
+    expect(cardAtMiddle(thread, items, READING_TOP, HEIGHT)).toBe('a')
+  })
+
+  it('never picks a title beside the thread or a layer behind', () => {
+    const layered = new Map<string, LinearItem>([
+      ['a', item(0, 200, { behind: 1 })],
+      ['x', item(400, 40, { face: 'title', role: 'expansion' })],
+      ['b', item(800, 400)]
+    ])
+    expect(cardAtMiddle(['a', 'x', 'b'], layered, 0, HEIGHT)).toBe('b')
+  })
+
+  it('has nothing to pick on an empty board', () => {
+    expect(cardAtMiddle([], new Map(), 0, HEIGHT)).toBeNull()
   })
 })

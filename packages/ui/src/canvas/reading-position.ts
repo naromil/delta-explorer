@@ -102,3 +102,32 @@ export function readerShift(
   }
   return best?.shift ?? 0
 }
+
+/**
+ * The card the reader has scrolled to (T124: "the selection moves to the other card automatically
+ * as I scroll"): of the layer being read, the card under the middle of the view, or the one
+ * nearest it in a gap. A first card shown whole under the title bar is the one read, as a short
+ * one never reaches the middle. Titles beside the thread and layers behind are never picked.
+ */
+export function cardAtMiddle(
+  thread: readonly string[],
+  items: ReadonlyMap<string, LinearItem>,
+  view: number,
+  height: number
+): string | null {
+  const read = thread.flatMap((id) => {
+    const item = items.get(id)
+    const inThread = item?.role === 'main' || item?.role === 'thread'
+    return item && inThread && item.face === 'full' && !item.behind ? [{ id, rect: item.rect }] : []
+  })
+  const first = read[0]
+  if (!first) return null
+  if (first.rect.y + view >= READING_TOP - 0.5) return first.id
+  const middle = height / 2 - view
+  let best: { id: string; distance: number } | null = null
+  for (const { id, rect } of read) {
+    const distance = Math.max(0, rect.y - middle, middle - (rect.y + rect.h))
+    if (!best || distance < best.distance) best = { id, distance }
+  }
+  return best?.id ?? null
+}
