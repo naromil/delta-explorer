@@ -1,6 +1,20 @@
 import { z } from 'zod'
-import { DEFAULT_ROLES, MODEL_CONFIG_VERSION, providerRegistry, roleRegistry } from './registries'
-import type { Connection, ModelConfig, ProviderType, RoleAssignment, RoleId } from './registries'
+import {
+  DEFAULT_ROLES,
+  MODEL_CONFIG_VERSION,
+  WEB_SEARCH_SERVICES,
+  providerRegistry,
+  roleRegistry
+} from './registries'
+import type {
+  Connection,
+  ModelConfig,
+  ProviderType,
+  RoleAssignment,
+  RoleId,
+  WebSearchConfig,
+  WebSearchService
+} from './registries'
 
 /* ---- Shape on disk ---- */
 
@@ -23,10 +37,17 @@ const roleAssignmentFileSchema = z.object({
   model: z.string().default('')
 })
 
+const webSearchFileSchema = z.object({
+  service: z.string(),
+  apiKey: z.string().optional()
+})
+
 const modelConfigFileSchema = z.object({
   schemaVersion: z.number().int(),
   connections: z.record(z.string(), connectionFileSchema).default({}),
-  roles: z.record(z.string(), roleAssignmentFileSchema).default({})
+  roles: z.record(z.string(), roleAssignmentFileSchema).default({}),
+  // A bad entry falls back to the default rather than discarding the whole file.
+  webSearch: webSearchFileSchema.optional().catch(undefined)
 })
 
 type ParsedModelConfig = z.output<typeof modelConfigFileSchema>
@@ -244,10 +265,31 @@ function normalizeRoles(
   return roles
 }
 
+function normalizeWebSearch(
+  parsed: ParsedModelConfig,
+  notes: string[]
+): WebSearchConfig | undefined {
+  const entry = parsed.webSearch
+  if (!entry) return undefined
+  if (!(WEB_SEARCH_SERVICES as readonly string[]).includes(entry.service)) {
+    notes.push(`unknown web search service "${entry.service}"; using the default`)
+    return undefined
+  }
+  const webSearch: WebSearchConfig = { service: entry.service as WebSearchService }
+  if (entry.apiKey) webSearch.apiKey = entry.apiKey
+  return webSearch
+}
+
 function normalizeModelConfig(parsed: ParsedModelConfig, notes: string[]): ModelConfig {
   const connections = normalizeConnections(parsed, notes)
   const roles = normalizeRoles(parsed, connections, notes)
-  return { schemaVersion: MODEL_CONFIG_VERSION, connections, roles }
+  const webSearch = normalizeWebSearch(parsed, notes)
+  return {
+    schemaVersion: MODEL_CONFIG_VERSION,
+    connections,
+    roles,
+    ...(webSearch ? { webSearch } : {})
+  }
 }
 
 function defaultConfigResult(note: string): MigrationResult {

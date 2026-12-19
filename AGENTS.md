@@ -214,7 +214,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Materials renderer  | `materials/render.ts`         | `renderMaterial`: hidden sandboxed window (`?role=render`) that turns PDF pages and images into JPEGs plus page text; job types in `shared/materials-render.ts`                                                                                                    |
 | Web fetch           | `web/fetch.ts`                | `fetchWebPage`: http(s) only, no credentials, every hop (redirects by hand) refused when its host resolves to this machine or the local network; size and time limits; `decodeText` by declared charset                                                            |
 | Web addresses       | `web/urls.ts`                 | `AllowedWebUrls`: the addresses a request may open, those written in its messages plus the links of pages read (matched without scheme/fragment)                                                                                                                   |
-| Web tool            | `web/tools.ts`                | `web_fetch` (url, part) + `withWeb(agent, imageSupport, messages)`: HTML → markdown in the render window, read in parts; PDFs and images through `renderMaterial`                                                                                                  |
+| Web tool            | `web/tools.ts`                | `web_fetch` (url, part), `web_search` (query; `web/search.ts`, Exa) + `withWeb(agent, imageSupport, messages, searchConfig)`: HTML → markdown in the render window, read in parts; PDFs and images through `renderMaterial`                                        |
 | Path confinement    | `services/confined-path.ts`   | `confinePath`: resolves a model-written path below a root, refusing absolute paths, `..` and symlinks (memory and materials stores)                                                                                                                                |
 | Context budget      | `context-budget.ts`           | `applyContextBudget(messages, role)`: trims sends to the cached model's window; fail-open on any missing input                                                                                                                                                     |
 | Streaming helpers   | `streaming.ts`                | IPC payload validation, `withInstructions`, `createChunkBatcher` (32 ms token deltas)                                                                                                                                                                              |
@@ -364,7 +364,9 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   so `store.ts`'s path rules hold. It reads no images (`modelImageSupport`). Google uses `…/v1beta/openai`. Web-search grounding is deliberately absent (reading a page by its address is our own `web_fetch` tool, below): the AI
   SDK only exposes search as provider-specific tools, which would reintroduce the special case. The one
   exception is Claude Code's own WebSearch (T130), given with `--tools WebSearch` wherever `web_fetch`
-  is offered (`AgentTools.webSearch`): it is a flag on the CLI, not a second wire format.
+  is offered (`AgentTools.webSearch`): it is a flag on the CLI, not a second wire format. Search
+  apart from the provider (#186) is our own tool, `web_search`, backed by a search service (Exa,
+  `web/search.ts`) and set in `ModelConfig.webSearch`, so it reaches every route the same way.
 - **The lookup popup is a 420×320 always-on-top frameless `BrowserWindow`** created in
   `lookup/window.ts` via `createLookupSession`. It loads the **same renderer bundle** as the
   main window, with `?role=lookup` query param (see `Root.tsx`). Position is clamped to the
@@ -608,6 +610,10 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   Through Claude Code it may also search with the CLI's WebSearch (T130); the provider swaps
   `WEB_NO_SEARCH` for `WEB_SEARCH` in the prompt, shows "Searching the web for …" as activity, and the
   addresses in a search's results may then be opened (only a WebSearch call's results, by its id).
+  The _Web search_ setting (Settings → Models, `ModelConfig.webSearch`, #186) picks where searches
+  come from: `model` (default; the above), `exa` (every model gets `web_search`, at most 4 per
+  answer, and Claude Code's own WebSearch is left off so there is one way to search; no key = no
+  search) or `off`. The Exa key is sealed like a connection's and reaches the renderer as `hasApiKey`.
   - **Which addresses.** Only ones written in the request's messages (user turns, screen or page
     context, earlier answers) or in a page read during the same answer (`AllowedWebUrls`); a model
     that read hostile text must not be able to compose an address that carries the user's notes out

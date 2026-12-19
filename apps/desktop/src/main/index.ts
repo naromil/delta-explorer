@@ -13,7 +13,8 @@ import {
   currentLookupEnabled,
   onAppConfigChanged,
   registerConfigIpcHandlers,
-  DEFAULT_HOTKEY
+  DEFAULT_HOTKEY,
+  loadWebSearchConfig
 } from './config'
 import { handleHotkeyPressed } from './lookup/lookup'
 import { cancelOCR } from './lookup/capture'
@@ -144,7 +145,8 @@ if (!hasSingleInstanceLock) {
             request.materials
           ),
           modelImageSupport(ASSISTANT_ROLE),
-          finalMessages
+          finalMessages,
+          loadWebSearchConfig()
         ),
         'answer'
       )
@@ -190,7 +192,8 @@ if (!hasSingleInstanceLock) {
           request.materials
         ),
         modelImageSupport(ASSISTANT_ROLE),
-        fitted
+        fitted,
+        loadWebSearchConfig()
       )
       const messages = applyContextBudget(
         agent ? fitted : withAutoLoadedMemories(fitted),

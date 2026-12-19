@@ -119,6 +119,64 @@ describe('API key storage', () => {
   })
 })
 
+describe('the web search key (#186)', () => {
+  beforeEach(() => {
+    h.userData = mkdtempSync(join(tmpdir(), 'delta-explorer-search-'))
+    h.encryptionAvailable = true
+    h.decryptFails = false
+  })
+
+  afterEach(() => {
+    rmSync(h.userData, { recursive: true, force: true })
+  })
+
+  const withSearch = (apiKey?: string): ModelConfig => ({
+    ...configWithKey('sk-secret'),
+    webSearch: { service: 'exa', ...(apiKey !== undefined ? { apiKey } : {}) }
+  })
+  const storedSearch = (): { service?: string; apiKey?: string } | undefined =>
+    JSON.parse(readFileSync(providersFile(), 'utf-8')).webSearch
+
+  it('is sealed like a connection key and read back', () => {
+    saveModelConfig(withSearch('exa-secret'))
+    expect(readFileSync(providersFile(), 'utf-8')).not.toContain('exa-secret')
+    expect(storedSearch()?.apiKey?.startsWith('enc:v1:')).toBe(true)
+    expect(loadModelConfig().webSearch).toEqual({ service: 'exa', apiKey: 'exa-secret' })
+  })
+
+  it('reaches the renderer only as hasApiKey, and survives a save without it', () => {
+    saveModelConfig(withSearch('exa-secret'))
+    const redacted = redactModelConfig(loadModelConfig())
+    expect(redacted.webSearch).toEqual({ service: 'exa', hasApiKey: true })
+    expect(saveModelConfig(withStoredApiKeys(redacted)).ok).toBe(true)
+    expect(loadModelConfig().webSearch?.apiKey).toBe('exa-secret')
+  })
+
+  it('keeps an undecryptable key, and lets Remove clear it', () => {
+    saveModelConfig(withSearch('exa-secret'))
+    const sealed = storedSearch()?.apiKey
+    h.decryptFails = true
+    const edited = redactModelConfig(loadModelConfig())
+    saveModelConfig(withStoredApiKeys(edited))
+    expect(storedSearch()?.apiKey).toBe(sealed)
+    edited.webSearch = { service: 'exa', apiKey: '' }
+    saveModelConfig(withStoredApiKeys(edited))
+    expect(storedSearch()?.apiKey).toBeUndefined()
+  })
+
+  it('is absent until chosen, and an unknown service falls back to the default', () => {
+    saveModelConfig(configWithKey('sk-secret'))
+    expect(storedSearch()).toBeUndefined()
+    mkdirSync(join(h.userData, 'config'), { recursive: true })
+    writeFileSync(
+      providersFile(),
+      JSON.stringify({ ...configWithKey('sk-x'), webSearch: { service: 'bing' } })
+    )
+    expect(loadModelConfig().webSearch).toBeUndefined()
+    expect(loadModelConfig().connections.c1.apiKey).toBe('sk-x')
+  })
+})
+
 describe('renderer-facing config', () => {
   it('redacts keys to a hasApiKey flag', () => {
     const redacted = redactModelConfig(configWithKey('sk-secret'))

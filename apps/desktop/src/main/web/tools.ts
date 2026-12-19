@@ -7,8 +7,12 @@ import {
   MATERIALS_IMAGES_UNREADABLE,
   WEB_FETCH_TOOL_DESCRIPTION,
   WEB_PART_HINT,
+  WEB_NO_SEARCH,
   WEB_PROMPT,
-  WEB_URL_HINT
+  WEB_QUERY_HINT,
+  WEB_SEARCH_TOOL_DESCRIPTION,
+  WEB_URL_HINT,
+  webSearchPrompt
 } from '@delta/core/prompts'
 import type { ImageInput, ProviderMessage } from '@delta/core/messages'
 import type { ImageSupport } from '../image-support'
@@ -18,11 +22,17 @@ import type { RenderedMaterial } from '../materials/render'
 import { decodeText, fetchWebPage, parseWebUrl, WebFetchError } from './fetch'
 import type { FetchedPage } from './fetch'
 import { AllowedWebUrls, webUrlKey } from './urls'
+import { formatSearchResults, searchExa, WebSearchError } from './search'
+import type { SearchResult } from './search'
+import type { WebSearchConfig } from '../../shared/models'
 
 /** A page or two of reading on top of the memory notes. */
 const WEB_MAX_STEPS = 16
 /** Fetches per answer, parts of one page included. */
 const MAX_FETCHES = 8
+/** Searches per answer through the search service. */
+const MAX_SEARCHES = 4
+export const WEB_SEARCH_TOOL = 'web_search'
 /** One part of a long page: a few thousand words. */
 const PART_CHARS = 12_000
 const PDF_PAGES_PER_PART = 4
@@ -45,7 +55,11 @@ export interface WebToolOptions {
   toolImages: Map<string, ImageInput[]>
   fetchPage?: WebFetcher
   render?: WebRenderer
+  /** Offers `web_search`, backed by the search service; without it there is no such tool. */
+  search?: WebSearcher
 }
+
+export type WebSearcher = (query: string, signal?: AbortSignal) => Promise<SearchResult[]>
 
 type LoadedPage =
   | { kind: 'text'; url: string; title: string; parts: string[] }
@@ -174,6 +188,7 @@ async function report(operation: () => Promise<string>): Promise<string> {
     return await operation()
   } catch (err) {
     if (err instanceof WebFetchError) return `Error: ${err.message}`
+    if (err instanceof WebSearchError) return `Error: the search failed (${err.message}).`
     const reason = err instanceof Error ? err.message : 'unknown error'
     return `Error: the page could not be read (${reason}).`
   }
@@ -219,7 +234,32 @@ export function createWebTools(options: WebToolOptions): ToolSet {
     return result
   }
 
+  const search = options.search
+  let searches = 0
+  const searchTools: ToolSet = {}
+  if (search) {
+    searchTools[WEB_SEARCH_TOOL] = tool({
+      description: WEB_SEARCH_TOOL_DESCRIPTION,
+      inputSchema: z.object({ query: z.string().describe(WEB_QUERY_HINT) }),
+      execute: ({ query }, callOptions) =>
+        report(async () => {
+          const asked = query.trim()
+          if (!asked) throw new WebFetchError('Write what to search for.')
+          if (++searches > MAX_SEARCHES) {
+            throw new WebFetchError(
+              `No more than ${MAX_SEARCHES} searches in one answer; answer with what you have.`
+            )
+          }
+          const result = formatSearchResults(asked, await search(asked, callOptions.abortSignal))
+          // The results' addresses may be opened, as links on a page read may.
+          options.allowed.addText(result)
+          return result
+        })
+    })
+  }
+
   return {
+    ...searchTools,
     web_fetch: tool({
       description: WEB_FETCH_TOOL_DESCRIPTION,
       inputSchema: z.object({
@@ -242,7 +282,9 @@ export function createWebTools(options: WebToolOptions): ToolSet {
 export function withWeb(
   agent: AgentTools | undefined,
   imageSupport: ImageSupport,
-  messages: readonly ProviderMessage[]
+  messages: readonly ProviderMessage[],
+  searchConfig: WebSearchConfig = { service: 'model' },
+  searcher: (config: WebSearchConfig) => WebSearcher | undefined = serviceSearcher
 ): AgentTools | undefined {
   if (!agent) return agent
   try {
@@ -250,17 +292,31 @@ export function withWeb(
     for (const message of messages) allowed.addText(message.content)
     // Shared with the materials and canvas tools' pictures, when they are offered too.
     const toolImages = agent.toolImages ?? new Map<string, ImageInput[]>()
-    const tools = createWebTools({ allowed, images: imageSupport !== 'no', toolImages })
+    const search = searchConfig.service === 'exa' ? searcher(searchConfig) : undefined
+    const tools = createWebTools({ allowed, images: imageSupport !== 'no', toolImages, search })
+    // A search service replaces the model's own search, so an answer has one way to search.
+    const instructions = search
+      ? WEB_PROMPT.replace(WEB_NO_SEARCH, webSearchPrompt(WEB_SEARCH_TOOL))
+      : WEB_PROMPT
     return {
       ...agent,
       tools: { ...agent.tools, ...tools },
-      instructions: `${agent.instructions}\n\n${WEB_PROMPT}`,
+      instructions: `${agent.instructions}\n\n${instructions}`,
       maxSteps: Math.max(agent.maxSteps, WEB_MAX_STEPS),
       toolImages,
-      webSearch: (results) => allowed.addText(results)
+      ...(searchConfig.service === 'model'
+        ? { webSearch: (results: string) => allowed.addText(results) }
+        : {})
     }
   } catch (err) {
     console.warn('Web reading is unavailable for this request:', err)
     return agent
   }
+}
+
+/** The search service's searcher, or none while it has no key. */
+export function serviceSearcher(config: WebSearchConfig): WebSearcher | undefined {
+  const apiKey = config.apiKey?.trim()
+  if (config.service !== 'exa' || !apiKey) return undefined
+  return (query, signal) => searchExa(query, apiKey, signal)
 }

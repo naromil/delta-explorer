@@ -5,9 +5,10 @@ import type {
   ModelConfig,
   RoleAssignment,
   RoleId,
-  ThemeMode
+  ThemeMode,
+  WebSearchConfig
 } from '../../../../shared/models'
-import { createDefaultModelConfig } from '../../../../shared/models'
+import { createDefaultModelConfig, DEFAULT_WEB_SEARCH } from '../../../../shared/models'
 import type { ModelCatalogState } from '../../../../shared/model-catalog'
 import GeneralTab from './GeneralTab'
 import ModelsTab from '../../components/settings/models/ModelsTab'
@@ -186,6 +187,13 @@ function Settings({ initialTab = 'general' }: { initialTab?: SettingsTab }): Rea
         ...prev.connections,
         [connId]: { ...prev.connections[connId], ...updates }
       }
+    }))
+  }
+
+  const updateWebSearch = (updates: Partial<WebSearchConfig>): void => {
+    setModelConfig((prev) => ({
+      ...prev,
+      webSearch: { ...(prev.webSearch ?? DEFAULT_WEB_SEARCH), ...updates }
     }))
   }
 
@@ -418,6 +426,7 @@ function Settings({ initialTab = 'general' }: { initialTab?: SettingsTab }): Rea
             onUpdateConnection={updateConnection}
             onAddConnection={addConnection}
             onDeleteConnection={deleteConnection}
+            onUpdateWebSearch={updateWebSearch}
           />
         )}
         {activeTab === 'about' && (

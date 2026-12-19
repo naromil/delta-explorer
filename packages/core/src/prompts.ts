@@ -532,8 +532,16 @@ export const WEB_NO_SEARCH =
  * What it says instead where the model can search (T130: Claude Code's own WebSearch): the
  * results' addresses can then be opened too.
  */
-export const WEB_SEARCH =
-  'You can also search the web with WebSearch. Search when the answer needs facts that are recent, specific or easy to get wrong, or when the user asks you to look something up; not for what you already know well. Only addresses that appear in the conversation, in your search results, or in a page you read in this answer can be opened: never make one up. Name the sources you drew on.'
+export function webSearchPrompt(tool: string): string {
+  return `You can also search the web with ${tool}. Search when the answer needs facts that are recent, specific or easy to get wrong, or when the user asks you to look something up; not for what you already know well. Only addresses that appear in the conversation, in your search results, or in a page you read in this answer can be opened: never make one up. Name the sources you drew on.`
+}
+
+export const WEB_SEARCH = webSearchPrompt('WebSearch')
+
+/** The search tool DEX offers itself, through a search service set in Settings (#186). */
+export const WEB_SEARCH_TOOL_DESCRIPTION =
+  'Search the web. Returns a few results, each with its title, address and the passages that match; open one with web_fetch to read further. Write the query as you would type it into a search engine.'
+export const WEB_QUERY_HINT = 'What to search for, in a few words.'
 
 export const WEB_PROMPT = [
   'You can read web pages with web_fetch. Use it when the user gives or points at a link, asks about a page, or when a page already in the conversation links to something the answer needs. Read the page rather than guessing what it says from its address, and name the page you drew on.',

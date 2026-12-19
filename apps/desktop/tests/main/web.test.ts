@@ -13,6 +13,12 @@ import {
 import type { FetchedPage } from '../../src/main/web/fetch'
 import { WEB_NO_SEARCH } from '@delta/core/prompts'
 import { createWebTools, splitIntoParts, withWeb } from '../../src/main/web/tools'
+import {
+  formatSearchResults,
+  readExaResults,
+  searchExa,
+  WebSearchError
+} from '../../src/main/web/search'
 import type { WebRenderer } from '../../src/main/web/tools'
 import { AllowedWebUrls, webUrlKeysIn } from '../../src/main/web/urls'
 import { toolActivityLabel } from '../../src/main/tool-activity'
@@ -42,6 +48,17 @@ async function runTool(
     options: { toolCallId: string; messages: []; abortSignal?: AbortSignal }
   ) => Promise<string>
   return execute(input, { toolCallId, messages: [] })
+}
+
+async function runSearch(
+  tools: ReturnType<typeof createWebTools>,
+  input: { query: string }
+): Promise<string> {
+  const execute = tools.web_search.execute as (
+    input: unknown,
+    options: { toolCallId: string; messages: [] }
+  ) => Promise<string>
+  return execute(input, { toolCallId: 'search-1', messages: [] })
 }
 
 describe('addresses the model may open', () => {
@@ -305,6 +322,111 @@ describe('the web_fetch tool', () => {
   })
 })
 
+describe('web search through a search service (#186)', () => {
+  const exaReply = {
+    results: [
+      {
+        title: 'Node.js releases',
+        url: 'https://nodejs.org/en/about/previous-releases',
+        publishedDate: '2026-10-28T00:00:00.000Z',
+        highlights: ['Node 26 is the\n current release.']
+      },
+      { title: 'No address', url: 'javascript:alert(1)', highlights: ['x'] },
+      { title: 'Text only', url: 'https://example.org/t', text: 'Plain text body.' }
+    ]
+  }
+
+  it('asks Exa with the key and reads its results defensively', async () => {
+    const fetchImpl = vi.fn(async () => new Response(JSON.stringify(exaReply), { status: 200 }))
+    const results = await searchExa('node lts', 'exa-key', undefined, fetchImpl)
+    const [url, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toBe('https://api.exa.ai/search')
+    expect((init.headers as Record<string, string>)['x-api-key']).toBe('exa-key')
+    expect(JSON.parse(String(init.body))).toMatchObject({ query: 'node lts', type: 'auto' })
+    expect(results.map((r) => r.url)).toEqual([
+      'https://nodejs.org/en/about/previous-releases',
+      'https://example.org/t'
+    ])
+    expect(results[0].published).toBe('2026-10-28')
+    expect(results[1].passages).toEqual(['Plain text body.'])
+    expect(() => readExaResults({ error: 'x' })).toThrow(WebSearchError)
+  })
+
+  it('says why a search failed', async () => {
+    const refused = vi.fn(async () => new Response('{}', { status: 401 }))
+    await expect(searchExa('q', 'bad', undefined, refused)).rejects.toThrow(/API key/)
+  })
+
+  it('offers web_search with a search service, and its results may then be opened', async () => {
+    const search = vi.fn(async () => readExaResults(exaReply))
+    const allowed = new AllowedWebUrls()
+    const tools = createWebTools({ allowed, images: true, toolImages: new Map(), search })
+    expect(Object.keys(tools)).toEqual(['web_search', 'web_fetch'])
+    const result = String(await runSearch(tools, { query: 'node lts' }))
+    expect(result).toContain('Address: https://nodejs.org/en/about/previous-releases')
+    expect(result).toContain('Node 26 is the current release.')
+    expect(allowed.has('https://nodejs.org/en/about/previous-releases')).toBe(true)
+    expect(allowed.has('https://example.com/elsewhere')).toBe(false)
+  })
+
+  it('stops after a few searches in one answer', async () => {
+    const search = vi.fn(async () => [])
+    const tools = createWebTools({
+      allowed: new AllowedWebUrls(),
+      images: true,
+      toolImages: new Map(),
+      search
+    })
+    for (let i = 0; i < 4; i++) {
+      expect(await runSearch(tools, { query: `q${i}` })).toBe(`No results for “q${i}”.`)
+    }
+    expect(await runSearch(tools, { query: 'q5' })).toMatch(/^Error: No more than 4/)
+    expect(search).toHaveBeenCalledTimes(4)
+  })
+
+  it('reports a failed search to the model', async () => {
+    const search = vi.fn(async () => {
+      throw new WebSearchError('too many searches for now; try again later')
+    })
+    const tools = createWebTools({
+      allowed: new AllowedWebUrls(),
+      images: true,
+      toolImages: new Map(),
+      search
+    })
+    expect(await runSearch(tools, { query: 'q' })).toBe(
+      'Error: the search failed (too many searches for now; try again later).'
+    )
+  })
+
+  it("replaces the model's own search with the service, or turns search off", () => {
+    const base = { tools: {}, instructions: 'base', maxSteps: 10 }
+    const searcher = () => async () => []
+    const exa = withWeb(base, 'yes', [], { service: 'exa', apiKey: 'k' }, searcher)
+    expect(Object.keys(exa?.tools ?? {})).toEqual(['web_search', 'web_fetch'])
+    expect(exa?.instructions).not.toContain(WEB_NO_SEARCH)
+    expect(exa?.instructions).toContain('search the web with web_search')
+    expect(exa?.webSearch).toBeUndefined()
+
+    const off = withWeb(base, 'yes', [], { service: 'off' }, searcher)
+    expect(Object.keys(off?.tools ?? {})).toEqual(['web_fetch'])
+    expect(off?.instructions).toContain(WEB_NO_SEARCH)
+    expect(off?.webSearch).toBeUndefined()
+
+    // Exa without a key: nothing searches, and the model is told so.
+    const keyless = withWeb(base, 'yes', [], { service: 'exa' })
+    expect(Object.keys(keyless?.tools ?? {})).toEqual(['web_fetch'])
+    expect(keyless?.instructions).toContain(WEB_NO_SEARCH)
+    expect(keyless?.webSearch).toBeUndefined()
+  })
+
+  it('lists each result with its address on a line of its own', () => {
+    expect(
+      formatSearchResults('q', [{ title: '', url: 'https://a.example/', passages: ['p'] }])
+    ).toContain('1. (untitled)\nAddress: https://a.example/\np')
+  })
+})
+
 describe('splitIntoParts', () => {
   it('cuts at paragraph breaks', () => {
     const parts = splitIntoParts(`${'a'.repeat(70)}\n\n${'b'.repeat(70)}`, 100)
@@ -315,6 +437,12 @@ describe('splitIntoParts', () => {
 describe('tool activity', () => {
   it('names what the web is searched for (T130)', () => {
     expect(toolActivityLabel('WebSearch', { query: 'node lts' })).toBe(
+      'Searching the web for “node lts”'
+    )
+  })
+
+  it('names a search through the search service the same way (#186)', () => {
+    expect(toolActivityLabel('web_search', { query: 'node lts' })).toBe(
       'Searching the web for “node lts”'
     )
   })

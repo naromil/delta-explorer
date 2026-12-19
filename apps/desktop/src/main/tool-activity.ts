@@ -39,6 +39,7 @@ function webHost(input: unknown): string {
 export function toolActivityLabel(name: string, input: unknown): string {
   switch (name) {
     case 'WebSearch':
+    case 'web_search':
       return quoted('Searching the web', field(input, 'query'))
     case 'memory_ls':
       return 'Looking through your notes'

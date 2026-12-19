@@ -17,6 +17,8 @@ import {
   type Connection,
   type LookupContextMode,
   type ThemeMode,
+  type WebSearchConfig,
+  DEFAULT_WEB_SEARCH,
   createDefaultModelConfig
 } from './models/registries'
 import { migrateModelConfig } from './models/config-schema'
@@ -340,6 +342,9 @@ export function saveModelConfig(config: ModelConfig): { ok: boolean; error?: str
   const sealed = mapConnections(normalized, (connection) =>
     connection.apiKey ? { ...connection, apiKey: sealSecret(connection.apiKey) } : connection
   )
+  if (sealed.webSearch?.apiKey) {
+    sealed.webSearch = { ...sealed.webSearch, apiKey: sealSecret(sealed.webSearch.apiKey) }
+  }
   try {
     const configDir = ensureConfigDir()
     writeFileAtomicSync(join(configDir, 'providers.json'), JSON.stringify(sealed, null, 2))
@@ -364,16 +369,18 @@ export function loadModelConfig(): ModelConfig {
 
     let hasPlaintextKey = false
     let hasUnreadableKey = false
-    const opened = mapConnections(config, (connection) => {
-      if (!connection.apiKey) return connection
-      if (!isSealedSecret(connection.apiKey)) hasPlaintextKey = true
-      const apiKey = openSecret(connection.apiKey)
-      if (apiKey !== null) return { ...connection, apiKey }
+    const openKey = <T extends { apiKey?: string }>(holder: T): T => {
+      if (!holder.apiKey) return holder
+      if (!isSealedSecret(holder.apiKey)) hasPlaintextKey = true
+      const apiKey = openSecret(holder.apiKey)
+      if (apiKey !== null) return { ...holder, apiKey }
       hasUnreadableKey = true
-      const rest = { ...connection }
+      const rest = { ...holder }
       delete rest.apiKey
       return rest
-    })
+    }
+    const opened = mapConnections(config, openKey)
+    if (opened.webSearch) opened.webSearch = openKey(opened.webSearch)
 
     if (hasUnreadableKey) {
       // The keychain may simply be locked; never write back, or the key is lost.
@@ -390,10 +397,27 @@ export function loadModelConfig(): ModelConfig {
 
 /** What the renderer may see: whether a key is stored, never the key itself. */
 export function redactModelConfig(config: ModelConfig): ModelConfig {
-  return mapConnections(config, ({ apiKey, ...connection }) => ({
+  const redacted = mapConnections(config, ({ apiKey, ...connection }) => ({
     ...connection,
     hasApiKey: !!apiKey
   }))
+  if (config.webSearch) {
+    const { apiKey, ...webSearch } = config.webSearch
+    redacted.webSearch = { ...webSearch, hasApiKey: !!apiKey }
+  }
+  return redacted
+}
+
+/** The search service's stored key, kept when the renderer sent none, as for connections. */
+function withStoredSearchKey(
+  webSearch: WebSearchConfig | undefined,
+  stored: string | undefined
+): WebSearchConfig | undefined {
+  if (!webSearch) return webSearch
+  const rest = { ...webSearch }
+  delete rest.hasApiKey
+  if (rest.apiKey !== undefined || !stored) return rest
+  return { ...rest, apiKey: stored }
 }
 
 /**
@@ -413,21 +437,23 @@ export function withStoredApiKey(connection: Connection, stored: ModelConfig): C
  * connection id. They are invisible to `loadModelConfig`, so a save must carry
  * them over or it would erase them.
  */
-function undecryptableStoredKeys(): Record<string, string> {
+function undecryptableStoredKeys(): { connections: Record<string, string>; search?: string } {
+  const unreadable = (apiKey: unknown): apiKey is string =>
+    typeof apiKey === 'string' && isSealedSecret(apiKey) && openSecret(apiKey) === null
   try {
     const raw = JSON.parse(readFileSync(modelConfigPath(), 'utf-8')) as {
       connections?: Record<string, { apiKey?: unknown } | null>
+      webSearch?: { apiKey?: unknown } | null
     }
     const keys: Record<string, string> = {}
     for (const [id, connection] of Object.entries(raw.connections ?? {})) {
       const apiKey = connection?.apiKey
-      if (typeof apiKey === 'string' && isSealedSecret(apiKey) && openSecret(apiKey) === null) {
-        keys[id] = apiKey
-      }
+      if (unreadable(apiKey)) keys[id] = apiKey
     }
-    return keys
+    const search = raw.webSearch?.apiKey
+    return { connections: keys, ...(unreadable(search) ? { search } : {}) }
   } catch {
-    return {}
+    return { connections: {} }
   }
 }
 
@@ -438,11 +464,18 @@ function undecryptableStoredKeys(): Record<string, string> {
 export function withStoredApiKeys(config: ModelConfig): ModelConfig {
   const stored = loadModelConfig()
   const sealed = undecryptableStoredKeys()
-  return mapConnections(config, (connection) => {
-    const merged = withStoredApiKey(connection, stored)
-    const kept = sealed[merged.id]
-    return merged.apiKey === undefined && kept ? { ...merged, apiKey: kept } : merged
+  const merged = mapConnections(config, (connection) => {
+    const withKey = withStoredApiKey(connection, stored)
+    const kept = sealed.connections[withKey.id]
+    return withKey.apiKey === undefined && kept ? { ...withKey, apiKey: kept } : withKey
   })
+  const webSearch = withStoredSearchKey(config.webSearch, stored.webSearch?.apiKey ?? sealed.search)
+  return webSearch ? { ...merged, webSearch } : merged
+}
+
+/** The web search setting as stored, with its key; the default when none was chosen. */
+export function loadWebSearchConfig(): WebSearchConfig {
+  return loadModelConfig().webSearch ?? { ...DEFAULT_WEB_SEARCH }
 }
 
 export function resolveRole(roleId: RoleId): { connection: Connection; model: string } | null {

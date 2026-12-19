@@ -60,10 +60,31 @@ export interface RoleAssignment {
   model: string
 }
 
+/**
+ * Where the assistant's web searches come from, apart from the model provider (#186):
+ * `model` lets a model that searches by itself do so (only Claude Code can), `exa` gives every
+ * model a `web_search` tool backed by Exa, `off` turns search off everywhere.
+ */
+export type WebSearchService = 'model' | 'exa' | 'off'
+
+export const WEB_SEARCH_SERVICES: readonly WebSearchService[] = ['model', 'exa', 'off']
+
+export interface WebSearchConfig {
+  service: WebSearchService
+  /** The search service's key; like a connection's, only present in main or while typed. */
+  apiKey?: string
+  /** Renderer-only: a key is stored (see `redactModelConfig`). */
+  hasApiKey?: boolean
+}
+
+export const DEFAULT_WEB_SEARCH: WebSearchConfig = { service: 'model' }
+
 export interface ModelConfig {
   schemaVersion: number
   connections: Record<string, Connection>
   roles: Record<RoleId, RoleAssignment>
+  /** Absent means the default, `model`, which is how DEX searched before the setting. */
+  webSearch?: WebSearchConfig
 }
 
 /**

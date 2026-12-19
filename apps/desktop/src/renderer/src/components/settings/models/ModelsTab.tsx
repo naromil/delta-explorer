@@ -5,12 +5,14 @@ import type {
   ModelConfig,
   ProviderType,
   RoleAssignment,
-  RoleId
+  RoleId,
+  WebSearchConfig
 } from '../../../../../shared/models'
 import { catalogModelsForType } from '../../../../../shared/model-catalog'
 import type { ModelCatalogState } from '../../../../../shared/model-catalog'
 import RoleRow, { ROLE_DEFS_ORDERED } from './RoleRow'
 import ConnectionCard from './ConnectionCard'
+import WebSearchSection from './WebSearchSection'
 
 interface ModelsTabProps {
   modelConfig: ModelConfig
@@ -21,6 +23,7 @@ interface ModelsTabProps {
   onUpdateConnection: (connId: string, updates: Partial<Connection>) => void
   onAddConnection: (connection: Connection) => void
   onDeleteConnection: (connId: string) => void
+  onUpdateWebSearch: (updates: Partial<WebSearchConfig>) => void
 }
 
 function describeCatalogStatus(catalog: ModelCatalogState): string {
@@ -63,7 +66,8 @@ function ModelsTab({
   onUpdateRole,
   onUpdateConnection,
   onAddConnection,
-  onDeleteConnection
+  onDeleteConnection,
+  onUpdateWebSearch
 }: ModelsTabProps): React.JSX.Element {
   const [addProviderType, setAddProviderType] = useState<ProviderType>('google-ai-studio')
 
@@ -116,6 +120,8 @@ function ModelsTab({
           />
         ))}
       </div>
+
+      <WebSearchSection webSearch={modelConfig.webSearch} onChange={onUpdateWebSearch} />
 
       {/* ---- Connections Section ---- */}
       <div className="settings-section">
