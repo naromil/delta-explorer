@@ -330,6 +330,11 @@ describe('what a transform tools did (T121)', () => {
     expect(note).not.toContain('add cards')
     expect(note).toContain(TRANSFORM_UNCHANGED)
     expect(note).toContain('RULES')
+    // #184: notes may come on its own, as after an answer; cards only when asked.
+    expect(note).toContain('Take a note on your own')
+    expect(note).not.toContain('Add cards only')
+    expect(buildTransformToolsNote('', 'CANVAS')).toContain('Add cards only when the instruction asks')
+    expect(buildTransformToolsNote('', 'CANVAS')).not.toContain('on your own')
     expect(buildTransformToolsNote('', '')).toBe('')
     const withTools = buildTransformInstruction('Passage.', 'x', [], {}, note)
     expect(withTools.endsWith(note)).toBe(true)

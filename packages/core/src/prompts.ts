@@ -435,7 +435,7 @@ export function buildTransformToolsNote(memoryRules = '', canvasRules = ''): str
     .filter(Boolean)
     .join(' and ')
   return [
-    `You also have tools here, as you had for your answer: you can ${kinds}. Use them only when the instruction asks for what they do, such as a note to keep or a card to add; a rewrite alone needs neither, and the passages a user transforms are read for notes later anyway. Call them before you write your reply: anything you write before a tool call is thrown away, and your reply is still only the passage's new markdown, ${TRANSFORM_UNCHANGED} or ${TRANSFORM_REMOVED}. When the instruction asks only for what a tool does (take a note, add a card) and not for a change to the passage, do that and reply with exactly ${TRANSFORM_UNCHANGED}.`,
+    `You also have tools here, as you had for your answer: you can ${kinds}. ${memoryRules ? 'Take a note on your own too, as you would after an answer, when the instruction or the passage shows something lasting about this user that the notes lack (what they find hard, how they want things put); most rewrites show nothing new and need no note. ' : ''}${canvasRules ? 'Add cards only when the instruction asks for one. ' : ''}Call them before you write your reply: anything you write before a tool call is thrown away, and your reply is still only the passage's new markdown, ${TRANSFORM_UNCHANGED} or ${TRANSFORM_REMOVED}. When the instruction asks only for what a tool does (take a note, add a card) and not for a change to the passage, do that and reply with exactly ${TRANSFORM_UNCHANGED}.`,
     ...(memoryRules
       ? [`Notes are written with the memory_* tools, following these rules.\n\n${memoryRules}`]
       : []),
