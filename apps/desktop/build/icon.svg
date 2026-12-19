@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <!-- Delta Explorer: a heavy Δ with a gold diamond inside, "order set up inside a new field" (#182). -->
+  <rect x="32" y="32" width="960" height="960" rx="216" fill="#22232b"/>
+  <path fill="#8aa0b8" fill-rule="evenodd" d="M512 120 L908 842 L116 842 Z M512 318 L262 760 L762 760 Z"/>
+  <path fill="#d9b36c" d="M512 506 L606 600 L512 694 L418 600 Z"/>
+</svg>

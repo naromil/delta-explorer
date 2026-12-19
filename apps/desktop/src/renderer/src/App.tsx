@@ -367,17 +367,17 @@ function App(): React.JSX.Element {
     <div className="app">
       <aside className="sidebar">
         <div className="sidebar-brand">
-          <svg
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M12 2L2 7l10 5 10-5-10-5z" />
-            <path d="M2 17l10 5 10-5" />
-            <path d="M2 12l10 5 10-5" />
+          {/* The app's mark (#182): a heavy Δ with a gold diamond inside, as in build/icon.svg. */}
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="currentColor"
+              fillRule="evenodd"
+              d="M12 1.97 23 22.03H1Z M12 7.47 5.06 19.75h13.89Z"
+            />
+            <path
+              style={{ fill: 'var(--canvas-amber)' }}
+              d="M12 12.69 14.61 15.3 12 17.91 9.39 15.3Z"
+            />
           </svg>
           <span className="sidebar-brand-name">Delta Explorer</span>
         </div>
