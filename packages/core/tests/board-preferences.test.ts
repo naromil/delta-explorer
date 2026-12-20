@@ -11,6 +11,7 @@ describe('board preferences (#183)', () => {
     expect(normalizeBoardPreferences(undefined)).toEqual(DEFAULT_BOARD_PREFERENCES)
     expect(DEFAULT_BOARD_PREFERENCES.expansionWidth).toBe(DEFAULT_EXPANSION_SIZE.w)
     expect(DEFAULT_BOARD_PREFERENCES.expansionSide).toBe('room')
+    expect(DEFAULT_BOARD_PREFERENCES.treeShape).toBe('branches')
   })
 
   it('starts a new card on the chosen length, else on what its width carries', () => {

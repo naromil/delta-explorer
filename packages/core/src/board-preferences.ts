@@ -16,9 +16,11 @@ export type CardTextSize = 'small' | 'normal' | 'large'
 export type MotionSetting = 'full' | 'calm'
 
 /**
- * Where the tree view puts expansions (T125): `beside` their card on its own row (as before),
- * `branches` on the level below like branches, the thread kept straight under its card, or
- * `balanced`, the same with each card centred over everything below it.
+ * Where the tree view puts expansions (T125): `beside` their card on its own row, `branches` on
+ * the level below like branches, each card centred over its branches only, or `balanced`, the
+ * same with each card centred over everything below it. `branches` is the default (#187: "we
+ * regard branches as the main structure of the exploration, so we should balance the position
+ * of a parent card based only on the branches so the overall shape is clear").
  */
 export type TreeShape = 'beside' | 'branches' | 'balanced'
 export const TREE_SHAPES: readonly TreeShape[] = ['beside', 'branches', 'balanced']
@@ -49,7 +51,7 @@ export const DEFAULT_BOARD_PREFERENCES: BoardPreferences = {
   transformDefault: '',
   cardTextSize: 'normal',
   motion: 'full',
-  treeShape: 'beside'
+  treeShape: 'branches'
 }
 
 const oneOf = <T extends string>(value: unknown, allowed: readonly T[], fallback: T): T =>

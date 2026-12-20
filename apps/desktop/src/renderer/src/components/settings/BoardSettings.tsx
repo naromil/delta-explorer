@@ -69,11 +69,11 @@ const TREE: ChoiceSetting<'treeShape'> = {
   key: 'treeShape',
   label: 'Expansions in the tree view',
   options: [
-    { value: 'beside', label: 'Beside their card (as now)' },
     { value: 'branches', label: 'Below, like branches' },
+    { value: 'beside', label: 'Beside their card' },
     { value: 'balanced', label: 'Below, balanced' }
   ],
-  hint: 'Where the tree view puts expansions. Balanced centres each card over everything below it; the other keeps the thread straight.'
+  hint: 'Where the tree view puts expansions. Like branches centres each card over its branches only, so the shape of the exploration stays clear; balanced counts its expansions too.'
 }
 
 const TEXT: ChoiceSetting<'cardTextSize'> = {
