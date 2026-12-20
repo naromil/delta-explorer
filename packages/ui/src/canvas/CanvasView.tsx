@@ -33,7 +33,11 @@ import {
 } from '@delta/core/linear-canvas'
 import { isSideCard, upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
-import { findExpansionInTurns } from '@delta/core/rich-text'
+import { findExpansionInTurns, isHighlighted } from '@delta/core/rich-text'
+import type { ExpansionRange } from '@delta/core/rich-text'
+import type { NoteReply } from '@delta/core/note-replies'
+import { HighlightNotesContext } from './highlight-notes'
+import type { HighlightNotesValue } from './highlight-notes'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
 import ExpandPrompt from '../conversation/ExpandPrompt'
@@ -960,6 +964,68 @@ function CanvasBoard({
     [expansionWidth, sideSetting]
   )
 
+  // Notes on highlights (T122): Highlight opens the new highlight's note field at once.
+  const [openNote, setOpenNote] = useState<HighlightNotesValue['open']>(null)
+  const [noteReplies, setNoteReplies] = useState<ReadonlyMap<string, NoteReply>>(new Map())
+  const replyHost = host.noteReplies
+  useEffect(() => {
+    if (!replyHost) return
+    let live = true
+    const load = (): void => {
+      replyHost
+        .list()
+        .then((list) => {
+          if (live) setNoteReplies(new Map(list.map((item) => [item.id, item])))
+        })
+        .catch(() => {})
+    }
+    load()
+    const stop = replyHost.subscribe(load)
+    return () => {
+      live = false
+      stop()
+    }
+  }, [replyHost])
+  const { setHighlightNote, toggleHighlight } = canvas
+  const highlightWithNote = useCallback(
+    (turnId: number, range: ExpansionRange, parentExpansionId?: number): void => {
+      const turn = turns.find((item) => item.id === turnId)
+      const scope =
+        parentExpansionId === undefined
+          ? turn?.highlights
+          : findExpansionInTurns(turns, parentExpansionId)?.node.highlights
+      const adding = !isHighlighted(scope, range)
+      toggleHighlight(turnId, range, parentExpansionId)
+      setOpenNote(adding ? { turnId, parentExpansionId, offset: range.start, fresh: true } : null)
+    },
+    [toggleHighlight, turns]
+  )
+  const markReplySeen = useCallback(
+    (id: string): void => {
+      setNoteReplies((prev) => {
+        const reply = prev.get(id)
+        if (!reply || reply.seenAt) return prev
+        const next = new Map(prev)
+        next.set(id, { ...reply, seenAt: new Date().toISOString() })
+        return next
+      })
+      void replyHost?.markSeen([id]).catch(() => {})
+    },
+    [replyHost]
+  )
+  const highlightNotes = useMemo<HighlightNotesValue>(
+    () => ({
+      conversationId: canvas.canvasId || null,
+      replies: noteReplies,
+      open: openNote,
+      setOpen: setOpenNote,
+      save: (target, note) =>
+        setHighlightNote(target.turnId, target.offset, note, target.parentExpansionId),
+      markSeen: markReplySeen
+    }),
+    [canvas.canvasId, noteReplies, openNote, setHighlightNote, markReplySeen]
+  )
+
   const selection = useExpansionContextMenu({
     turns,
     onExpand: expandSelection,
@@ -967,7 +1033,7 @@ function CanvasBoard({
     defaultPlacement: openingPlacement,
     onUnfold: () => {},
     canExpandTurn,
-    onHighlight: canvas.toggleHighlight,
+    onHighlight: highlightWithNote,
     // Only where the host can ask a model for it: the desktop, not the extension (T90).
     ...(host.transform ? { onTransform: canvas.transform } : {}),
     onLinkSelection: linkPassage,
@@ -2009,240 +2075,242 @@ function CanvasBoard({
 
   return (
     <ToolActivityContext.Provider value={canvas.toolActivity}>
-      <div
-        className={`canvas-view${narrow ? ' is-narrow' : ''}${outlineOpen ? ' has-outline' : ''}`}
-      >
+      <HighlightNotesContext.Provider value={highlightNotes}>
         <div
-          ref={surfaceRef}
-          className={surfaceClasses}
-          onPointerDownCapture={finishPassageLink}
-          onPointerDown={(e) => {
-            if (e.button !== 0 || (e.target as Element).closest('.canvas-card, .canvas-link-hit'))
-              return
-            if (isDoublePress('plane', e.timeStamp)) compose()
-          }}
-          onMouseDown={handleSurfaceMouseDown}
-          onContextMenu={openPlaneMenu}
-          onDragOver={materialsDrop.onDragOver}
-          onDrop={materialsDrop.onDrop}
+          className={`canvas-view${narrow ? ' is-narrow' : ''}${outlineOpen ? ' has-outline' : ''}`}
         >
-          <div ref={worldRef} className={`canvas-world${animating ? ' is-animating' : ''}`}>
-            {drawnCards.map((card) => {
-              const item = layout.items.get(card.id) ?? PARKED
-              const stackLevel = stackRanks.get(card.id) ?? 1
-              const dimmed = dimmedIds.has(card.id)
-              if (card.kind === 'note') {
-                return (
-                  <CanvasNoteView
-                    key={card.id}
-                    card={card}
-                    editing={editingNoteId === card.id}
-                    selected={selectedIds.has(card.id)}
-                    stackLevel={stackLevel}
-                    face={item.face}
-                    behind={item.behind ?? 0}
-                    pulsing={pulseId === card.id}
-                    dimmed={dimmed}
-                    continued={pickedIds.has(card.id) || draftParent?.id === card.id}
-                    square={item.square}
-                    movable={item.role === 'branch' && !item.behind}
-                    dragging={drag.draggedId === card.id}
-                    onDragStart={startDrag}
-                    onClick={handleCardClick}
-                    onKeyDown={handleCardKeyDown}
-                    onMenu={handleCardMenu}
-                    onEdit={setEditingNoteId}
-                    onCommit={updateNote}
-                  />
-                )
-              }
-              return (
-                <Activity key={card.id} mode={item === PARKED ? 'hidden' : 'visible'}>
-                  <CanvasCardView
-                    card={card}
-                    rect={card.rect}
-                    {...cardContent(card, canvas)}
-                    {...actions}
-                    face={item.face}
-                    drawAhead={keptIds.has(card.id)}
-                    role={item.role}
-                    hidden={item.hidden}
-                    number={numbers.get(card.id)}
-                    over={item.over === true}
-                    behind={item.behind ?? 0}
-                    square={item.square}
-                    movable={item.role !== 'main' && item.role !== 'thread' && !item.behind}
-                    dragging={drag.draggedId === card.id}
-                    continuable={item.role === 'main' && !draft}
-                    stackLevel={stackLevel}
-                    pulsing={pulseId === card.id}
-                    dimmed={dimmed}
-                    selected={selectedIds.has(card.id)}
-                    onPath={false}
-                    continued={draftParent?.id === card.id || pickedIds.has(card.id)}
-                    pulseTermId={pulseTerm?.cardId === card.id ? pulseTerm.expansionId : null}
-                  />
-                </Activity>
-              )
-            })}
-            <CanvasLinks
-              cards={viewCards}
-              links={links}
-              stackRanks={stackRanks}
-              surfaceRef={surfaceRef}
-              anchors={anchors}
-              dragging={false}
-              forks={layout.forks}
-              selectedIds={selectedIds}
-              dimmedIds={dimmedIds}
-              editingLinkId={editingLinkId}
-              pending={null}
-              draftLinks={draftLinks}
-              onFollow={handleFollowLink}
-              onFollowRelation={handleFollowRelation}
-              onSelectLink={handleSelectLink}
-              onLinkMenu={handleLinkMenu}
-              onEditLink={setEditingLinkId}
-              onLabelLink={labelLink}
-              quietIds={quietIds}
-              behindIds={behindIds}
-            />
-            {drag.draggedId !== null ? (
-              <div
-                className={`canvas-drop-slot is-${layout.items.get(drag.draggedId)?.role ?? 'branch'}`}
-                style={slotStyle(layout.items.get(drag.draggedId))}
-              />
-            ) : null}
-            {draft && draftRect && draft.note ? (
-              <CanvasNoteDraft
-                key={draft.key}
-                rect={draftRect}
-                square={layout.draftSquare}
-                onCancel={cancelDraft}
-                onCommit={commitNoteDraft}
-              />
-            ) : draft && draftRect ? (
-              <CanvasDraft
-                key={draft.key}
-                rect={draftRect}
-                square={layout.draftSquare}
-                // A width carries a default length (T87): a narrower card is a shorter answer.
-                // Settings may name a length for every new card (#183).
-                initialAnswerLength={startingAnswerLength(
-                  preferences,
-                  defaultAnswerLengthForWidth(draftRect.w)
-                )}
-                held={false}
-                sessions={draftSessions}
-                parentId={draftParent?.id}
-                sourceCount={draft.sourceIds?.length ?? 0}
-                context={draftChips}
-                contextTokens={draftContextSize.tokens}
-                contextClipped={draftContextSize.clipped}
-                linkTarget={false}
-                waiting={
-                  parentStatus === 'streaming'
-                    ? WAITING_PARENT
-                    : parentStatus === 'failed'
-                      ? FAILED_PARENT
-                      : contextStreaming
-                        ? WAITING_CONTEXT
-                        : null
+          <div
+            ref={surfaceRef}
+            className={surfaceClasses}
+            onPointerDownCapture={finishPassageLink}
+            onPointerDown={(e) => {
+              if (e.button !== 0 || (e.target as Element).closest('.canvas-card, .canvas-link-hit'))
+                return
+              if (isDoublePress('plane', e.timeStamp)) compose()
+            }}
+            onMouseDown={handleSurfaceMouseDown}
+            onContextMenu={openPlaneMenu}
+            onDragOver={materialsDrop.onDragOver}
+            onDrop={materialsDrop.onDrop}
+          >
+            <div ref={worldRef} className={`canvas-world${animating ? ' is-animating' : ''}`}>
+              {drawnCards.map((card) => {
+                const item = layout.items.get(card.id) ?? PARKED
+                const stackLevel = stackRanks.get(card.id) ?? 1
+                const dimmed = dimmedIds.has(card.id)
+                if (card.kind === 'note') {
+                  return (
+                    <CanvasNoteView
+                      key={card.id}
+                      card={card}
+                      editing={editingNoteId === card.id}
+                      selected={selectedIds.has(card.id)}
+                      stackLevel={stackLevel}
+                      face={item.face}
+                      behind={item.behind ?? 0}
+                      pulsing={pulseId === card.id}
+                      dimmed={dimmed}
+                      continued={pickedIds.has(card.id) || draftParent?.id === card.id}
+                      square={item.square}
+                      movable={item.role === 'branch' && !item.behind}
+                      dragging={drag.draggedId === card.id}
+                      onDragStart={startDrag}
+                      onClick={handleCardClick}
+                      onKeyDown={handleCardKeyDown}
+                      onMenu={handleCardMenu}
+                      onEdit={setEditingNoteId}
+                      onCommit={updateNote}
+                    />
+                  )
                 }
-                onPage={draftParent?.kind === 'page'}
-                onParentChange={changeDraftParent}
-                onActivity={refollow}
-                onContextMode={setDraftContextMode}
-                onContextRemove={removeDraftContext}
-                onResizeBy={resizeDraftBy}
-                onCancel={cancelDraft}
-                onSubmit={submitDraft}
+                return (
+                  <Activity key={card.id} mode={item === PARKED ? 'hidden' : 'visible'}>
+                    <CanvasCardView
+                      card={card}
+                      rect={card.rect}
+                      {...cardContent(card, canvas)}
+                      {...actions}
+                      face={item.face}
+                      drawAhead={keptIds.has(card.id)}
+                      role={item.role}
+                      hidden={item.hidden}
+                      number={numbers.get(card.id)}
+                      over={item.over === true}
+                      behind={item.behind ?? 0}
+                      square={item.square}
+                      movable={item.role !== 'main' && item.role !== 'thread' && !item.behind}
+                      dragging={drag.draggedId === card.id}
+                      continuable={item.role === 'main' && !draft}
+                      stackLevel={stackLevel}
+                      pulsing={pulseId === card.id}
+                      dimmed={dimmed}
+                      selected={selectedIds.has(card.id)}
+                      onPath={false}
+                      continued={draftParent?.id === card.id || pickedIds.has(card.id)}
+                      pulseTermId={pulseTerm?.cardId === card.id ? pulseTerm.expansionId : null}
+                    />
+                  </Activity>
+                )
+              })}
+              <CanvasLinks
+                cards={viewCards}
+                links={links}
+                stackRanks={stackRanks}
+                surfaceRef={surfaceRef}
+                anchors={anchors}
+                dragging={false}
+                forks={layout.forks}
+                selectedIds={selectedIds}
+                dimmedIds={dimmedIds}
+                editingLinkId={editingLinkId}
+                pending={null}
+                draftLinks={draftLinks}
+                onFollow={handleFollowLink}
+                onFollowRelation={handleFollowRelation}
+                onSelectLink={handleSelectLink}
+                onLinkMenu={handleLinkMenu}
+                onEditLink={setEditingLinkId}
+                onLabelLink={labelLink}
+                quietIds={quietIds}
+                behindIds={behindIds}
+              />
+              {drag.draggedId !== null ? (
+                <div
+                  className={`canvas-drop-slot is-${layout.items.get(drag.draggedId)?.role ?? 'branch'}`}
+                  style={slotStyle(layout.items.get(drag.draggedId))}
+                />
+              ) : null}
+              {draft && draftRect && draft.note ? (
+                <CanvasNoteDraft
+                  key={draft.key}
+                  rect={draftRect}
+                  square={layout.draftSquare}
+                  onCancel={cancelDraft}
+                  onCommit={commitNoteDraft}
+                />
+              ) : draft && draftRect ? (
+                <CanvasDraft
+                  key={draft.key}
+                  rect={draftRect}
+                  square={layout.draftSquare}
+                  // A width carries a default length (T87): a narrower card is a shorter answer.
+                  // Settings may name a length for every new card (#183).
+                  initialAnswerLength={startingAnswerLength(
+                    preferences,
+                    defaultAnswerLengthForWidth(draftRect.w)
+                  )}
+                  held={false}
+                  sessions={draftSessions}
+                  parentId={draftParent?.id}
+                  sourceCount={draft.sourceIds?.length ?? 0}
+                  context={draftChips}
+                  contextTokens={draftContextSize.tokens}
+                  contextClipped={draftContextSize.clipped}
+                  linkTarget={false}
+                  waiting={
+                    parentStatus === 'streaming'
+                      ? WAITING_PARENT
+                      : parentStatus === 'failed'
+                        ? FAILED_PARENT
+                        : contextStreaming
+                          ? WAITING_CONTEXT
+                          : null
+                  }
+                  onPage={draftParent?.kind === 'page'}
+                  onParentChange={changeDraftParent}
+                  onActivity={refollow}
+                  onContextMode={setDraftContextMode}
+                  onContextRemove={removeDraftContext}
+                  onResizeBy={resizeDraftBy}
+                  onCancel={cancelDraft}
+                  onSubmit={submitDraft}
+                />
+              ) : null}
+            </div>
+            {showEmpty ? <CanvasEmpty /> : null}
+            {tree !== 'closed' ? (
+              <CanvasTreeView
+                cards={cards}
+                labelOf={(card) => cardLabel(card, canvas)}
+                thread={threadIds}
+                mainId={mainId}
+                size={surfaceBox}
+                shape={preferences.treeShape}
+                leaving={tree === 'leaving'}
+                onPick={pickInTree}
+                onClose={closeTree}
               />
             ) : null}
           </div>
-          {showEmpty ? <CanvasEmpty /> : null}
-          {tree !== 'closed' ? (
-            <CanvasTreeView
-              cards={cards}
-              labelOf={(card) => cardLabel(card, canvas)}
-              thread={threadIds}
-              mainId={mainId}
-              size={surfaceBox}
-              shape={preferences.treeShape}
-              leaving={tree === 'leaving'}
-              onPick={pickInTree}
-              onClose={closeTree}
+
+          {outlineOpen ? (
+            <CanvasOutline
+              noun={canvas.noun}
+              rows={outlineRows}
+              selectedIds={selectedIds}
+              streamingIds={streamingIds}
+              focusRequest={outlineFocus}
+              onSearchMatches={setSearchMatches}
+              onGoTo={goToItem}
+              onClose={() => setOutlineOpen(false)}
             />
           ) : null}
-        </div>
 
-        {outlineOpen ? (
-          <CanvasOutline
+          <CanvasTitleBar
             noun={canvas.noun}
-            rows={outlineRows}
-            selectedIds={selectedIds}
-            streamingIds={streamingIds}
-            focusRequest={outlineFocus}
-            onSearchMatches={setSearchMatches}
-            onGoTo={goToItem}
-            onClose={() => setOutlineOpen(false)}
+            title={canvas.title}
+            empty={cards.length === 0}
+            exportState={exportState}
+            extras={toolbarExtras}
+            onRename={canvas.rename}
+            onOpenHistory={openCanvasMenu}
+            onNew={canvas.newCanvas}
+            onExport={() => void handleExport()}
           />
-        ) : null}
 
-        <CanvasTitleBar
-          noun={canvas.noun}
-          title={canvas.title}
-          empty={cards.length === 0}
-          exportState={exportState}
-          extras={toolbarExtras}
-          onRename={canvas.rename}
-          onOpenHistory={openCanvasMenu}
-          onNew={canvas.newCanvas}
-          onExport={() => void handleExport()}
-        />
-
-        <CanvasViewBar
-          treeOpen={treeOpen}
-          helpOpen={helpOpen}
-          onToggleTree={() => (treeOpen ? closeTree() : openTree())}
-          onToggleHelp={() => setHelpOpen((open) => !open)}
-        />
-
-        {helpOpen ? (
-          <CanvasShortcuts
-            onClose={() => setHelpOpen(false)}
-            transform={host.transform !== undefined}
+          <CanvasViewBar
+            treeOpen={treeOpen}
+            helpOpen={helpOpen}
+            onToggleTree={() => (treeOpen ? closeTree() : openTree())}
+            onToggleHelp={() => setHelpOpen((open) => !open)}
           />
-        ) : null}
 
-        {confirming ? <ConfirmDialog request={confirming} onDone={finishConfirm} /> : null}
+          {helpOpen ? (
+            <CanvasShortcuts
+              onClose={() => setHelpOpen(false)}
+              transform={host.transform !== undefined}
+            />
+          ) : null}
 
-        <div className="canvas-bottom">
-          <CanvasHint
-            message={message}
-            linkingPassage={linkingPassage !== null}
-            onUndo={() => {
-              clearNotice()
-              handleUndo(undo)
+          {confirming ? <ConfirmDialog request={confirming} onDone={finishConfirm} /> : null}
+
+          <div className="canvas-bottom">
+            <CanvasHint
+              message={message}
+              linkingPassage={linkingPassage !== null}
+              onUndo={() => {
+                clearNotice()
+                handleUndo(undo)
+              }}
+            />
+            <MaterialChips
+              className="canvas-materials"
+              items={canvas.materials}
+              onRemove={canvas.removeMaterial}
+            />
+          </div>
+
+          <ContextMenu
+            state={selection.ctxMenu ?? listMenu}
+            onClose={() => {
+              selection.closeContextMenu()
+              setListMenu(null)
             }}
           />
-          <MaterialChips
-            className="canvas-materials"
-            items={canvas.materials}
-            onRemove={canvas.removeMaterial}
-          />
+          <ExpandPrompt state={selection.expandPrompt} onClose={selection.closeExpandPrompt} />
+          <ExpandSelectionBar state={selection.selectionBar} />
         </div>
-
-        <ContextMenu
-          state={selection.ctxMenu ?? listMenu}
-          onClose={() => {
-            selection.closeContextMenu()
-            setListMenu(null)
-          }}
-        />
-        <ExpandPrompt state={selection.expandPrompt} onClose={selection.closeExpandPrompt} />
-        <ExpandSelectionBar state={selection.selectionBar} />
-      </div>
+      </HighlightNotesContext.Provider>
     </ToolActivityContext.Provider>
   )
 }

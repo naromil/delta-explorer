@@ -9,6 +9,7 @@
 
 import type { ImageAttachment } from './attachments'
 import type { AnswerLength } from './prompts'
+import { cleanNote } from './note-replies'
 
 export type ExpansionStatus = 'loading' | 'done' | 'error'
 
@@ -103,6 +104,11 @@ export interface TransformNote {
 export interface TextHighlight {
   start: number
   end: number
+  /**
+   * The user's own note on the passage (T122): their understanding of it, which the daily dream
+   * reads and replies to (`note-replies.ts`). Absent on a plain highlight.
+   */
+  note?: string
 }
 
 export interface ExpansionRange {
@@ -673,7 +679,10 @@ export function finalizeTurns<T extends RichTextTurn>(turns: T[]): T[] {
 
 /* ---- Highlights ---- */
 
-/** Highlights that fit `length`, sorted, with overlapping or touching ones merged. */
+/**
+ * Highlights that fit `length`, sorted, with overlapping or touching ones merged. Merged notes
+ * are kept, one after the other.
+ */
 export function soundHighlights(raw: unknown, length: number): TextHighlight[] {
   if (!Array.isArray(raw)) return []
   const ranges = raw
@@ -684,16 +693,35 @@ export function soundHighlights(raw: unknown, length: number): TextHighlight[] {
         Number.isInteger((item as TextHighlight).start) &&
         Number.isInteger((item as TextHighlight).end)
     )
-    .map(({ start, end }) => ({ start: Math.max(0, start), end: Math.min(length, end) }))
+    .map(({ start, end, note }) => {
+      const text = typeof note === 'string' ? cleanNote(note) : undefined
+      return {
+        start: Math.max(0, start),
+        end: Math.min(length, end),
+        ...(text ? { note: text } : {})
+      }
+    })
     .filter(({ start, end }) => start < end)
     .sort((a, b) => a.start - b.start)
   const merged: TextHighlight[] = []
   for (const range of ranges) {
     const last = merged[merged.length - 1]
-    if (last && range.start <= last.end) last.end = Math.max(last.end, range.end)
-    else merged.push({ ...range })
+    if (last && range.start <= last.end) {
+      last.end = Math.max(last.end, range.end)
+      const notes = [last.note, range.note].filter((note): note is string => note !== undefined)
+      const note = cleanNote([...new Set(notes)].join('\n\n'))
+      if (note) last.note = note
+    } else merged.push({ ...range })
   }
   return merged
+}
+
+/** The highlight that holds `offset`, if any. */
+export function highlightAt(
+  highlights: TextHighlight[] | undefined,
+  offset: number
+): TextHighlight | undefined {
+  return (highlights ?? []).find((item) => item.start <= offset && offset < item.end)
 }
 
 /** Whether `range` lies wholly inside one highlight, so the action on it is to remove it. */
@@ -764,13 +792,85 @@ export function toggleHighlightInTurns<T extends RichTextTurn>(
   return [...turns.slice(0, index), next, ...turns.slice(index + 1)]
 }
 
+function noteInNodes(
+  nodes: ExpansionNode[],
+  id: number,
+  offset: number,
+  note: string | undefined
+): ExpansionNode[] | null {
+  for (let index = 0; index < nodes.length; index++) {
+    const node = nodes[index]
+    let next: ExpansionNode | null = null
+    if (node.id === id) {
+      const highlights = withHighlightNote(node.highlights, offset, note)
+      if (!highlights) return null
+      next = { ...node, highlights }
+    } else {
+      const children = noteInNodes(node.children, id, offset, note)
+      if (children) next = { ...node, children }
+    }
+    if (next) return [...nodes.slice(0, index), next, ...nodes.slice(index + 1)]
+  }
+  return null
+}
+
+/** `highlights` with the note of the one holding `offset` set; null when none holds it. */
+function withHighlightNote(
+  highlights: TextHighlight[] | undefined,
+  offset: number,
+  note: string | undefined
+): TextHighlight[] | null {
+  const target = highlightAt(highlights, offset)
+  if (!target) return null
+  const text = cleanNote(note)
+  if (text === target.note) return null
+  return (highlights ?? []).map((item) => {
+    if (item !== target) return item
+    const rest: TextHighlight = { start: item.start, end: item.end }
+    return text ? { ...rest, note: text } : rest
+  })
+}
+
+/**
+ * Sets (or, with an empty note, clears) the note of the highlight holding `offset`, in a turn's
+ * content or in the answer of `parentExpansionId` inside it (T122). Returns `turns` unchanged
+ * when there is no such highlight or the note is the same.
+ */
+export function setHighlightNoteInTurns<T extends RichTextTurn>(
+  turns: T[],
+  turnId: number,
+  offset: number,
+  note: string | undefined,
+  parentExpansionId?: number
+): T[] {
+  const index = turns.findIndex((turn) => turn.id === turnId)
+  if (index < 0) return turns
+  const turn = turns[index]
+  let next: T
+  if (parentExpansionId === undefined) {
+    const highlights = withHighlightNote(turn.highlights, offset, note)
+    if (!highlights) return turns
+    next = { ...turn, highlights }
+  } else {
+    const expansions = noteInNodes(turn.expansions, parentExpansionId, offset, note)
+    if (!expansions) return turns
+    next = { ...turn, expansions }
+  }
+  return [...turns.slice(0, index), next, ...turns.slice(index + 1)]
+}
+
+/** The passage a highlight marks, as plain text: what a note's id and the curator read. */
+export function highlightPassage(source: string, highlight: ExpansionRange): string {
+  return flattenMarkdown(source.slice(highlight.start, highlight.end)).replace(/\s+/g, ' ').trim()
+}
+
 /** The marked passages of `source`, as plain text, in order. */
 export function highlightedPassages(
   source: string,
   highlights: TextHighlight[] | undefined
 ): string[] {
   return soundHighlights(highlights, source.length)
-    .map(({ start, end }) => flattenMarkdown(source.slice(start, end)).replace(/\s+/g, ' ').trim())
+    .map((item) => highlightPassage(source, item))
     .filter((text) => text !== '')
 }
 

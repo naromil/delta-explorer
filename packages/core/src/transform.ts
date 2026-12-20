@@ -215,9 +215,18 @@ function cutHighlights(
       outside.push(item)
       continue
     }
-    if (item.start < range.start) outside.push({ start: item.start, end: range.start })
-    if (item.end > range.end) outside.push({ start: range.end, end: item.end })
-    inside.push({ start: Math.max(item.start, range.start), end: Math.min(item.end, range.end) })
+    // A note (T122) stays with the first part left of its highlight, or goes with the passage.
+    const note = item.note ? { note: item.note } : {}
+    const before = item.start < range.start
+    if (before) outside.push({ start: item.start, end: range.start, ...note })
+    if (item.end > range.end) {
+      outside.push({ start: range.end, end: item.end, ...(before ? {} : note) })
+    }
+    inside.push({
+      start: Math.max(item.start, range.start),
+      end: Math.min(item.end, range.end),
+      ...(before || item.end > range.end ? {} : note)
+    })
   }
   return { outside, inside }
 }

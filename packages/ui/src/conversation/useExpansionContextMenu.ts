@@ -1136,6 +1136,18 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       return true
     }
 
+    /** Ctrl/Cmd+H highlights the selection, or removes its highlight (T122). Returns whether it acted. */
+    const runHighlightShortcut = (): boolean => {
+      if (!onHighlight) return false
+      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current, nestExpansions)
+      if (!live) return false
+      const highlight = highlightOf(turnsRef.current, live)
+      if (!highlight) return false
+      onHighlight(live.turnId, highlight.range, highlight.parentExpansionId)
+      closeSelection()
+      return true
+    }
+
     /** Before the board's own keys: with text selected, the arrows are the selection's. */
     const handleSelectionKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.isComposing || !moveSelectionEnd(e)) return
@@ -1149,6 +1161,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       const key = e.key.toLowerCase()
       if (key === 'e' && runShortcut()) e.preventDefault()
       else if (key === 't' && runTransformShortcut()) e.preventDefault()
+      else if (key === 'h' && runHighlightShortcut()) e.preventDefault()
     }
 
     // Where the app takes the key itself (the extension's commands), it reports it instead.
@@ -1175,6 +1188,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     openPrompt,
     openTransform,
     onTransform,
+    onHighlight,
+    closeSelection,
     showNotice
   ])
 

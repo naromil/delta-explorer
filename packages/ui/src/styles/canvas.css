@@ -2908,3 +2908,152 @@
     transition: none;
   }
 }
+
+/* ---- Notes on highlights, in the card's margin (T122, #188 "beside the card") ---- */
+
+/* The margin is the strip right of the card; its items stand at their passage's height. */
+.canvas-margin {
+  position: absolute;
+  top: 0;
+  left: calc(100% + 10px);
+  width: 0;
+  height: 100%;
+  z-index: 2;
+}
+
+/* A folded note: a gold rule along its passage, like a pencil line beside it. */
+.canvas-margin-rule {
+  position: absolute;
+  left: 0;
+  width: 10px;
+  padding: 0;
+  border: none;
+  background: none;
+  cursor: pointer;
+}
+
+.canvas-margin-rule::before {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--canvas-amber);
+  opacity: 0.75;
+  transition: opacity var(--dur-1) var(--ease-out);
+}
+
+.canvas-margin-rule:hover::before,
+.canvas-margin-rule:focus-visible::before {
+  opacity: 1;
+}
+
+.canvas-margin-rule:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: 2px;
+}
+
+/* A reply waiting to be read. */
+.canvas-margin-rule.has-reply::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--canvas-amber);
+  box-shadow: 0 0 0 2px var(--bg);
+}
+
+.canvas-margin-slot {
+  position: absolute;
+  left: 0;
+}
+
+/* An open note: joined to its passage by a short line, like a comment in a margin. */
+.canvas-margin-note {
+  position: relative;
+  width: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--border-strong);
+  border-left: 2px solid var(--canvas-amber);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-2);
+  animation: menuIn var(--dur-1) var(--ease-out);
+}
+
+.canvas-margin-note::before {
+  content: '';
+  position: absolute;
+  top: 12px;
+  left: -11px;
+  width: 9px;
+  border-top: 1px solid var(--canvas-amber);
+}
+
+.canvas-margin-note-field {
+  display: block;
+  width: 100%;
+  max-height: 240px;
+  overflow-y: auto;
+  padding: 0;
+  border: none;
+  outline: none;
+  resize: none;
+  background: none;
+  color: var(--text-1);
+  font: inherit;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.canvas-margin-note-field::placeholder {
+  color: var(--text-3);
+}
+
+.canvas-margin-reply {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+  color: var(--text-2);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.canvas-margin-reply p {
+  margin: 0;
+}
+
+/* The verdict is a decision, so a diamond: green holds, amber partly, a hollow one misses. */
+.canvas-margin-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  color: var(--text-3);
+}
+
+.canvas-margin-verdict-mark {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+}
+
+.canvas-margin-verdict.is-holds .canvas-margin-verdict-mark {
+  background: var(--canvas-green);
+}
+
+.canvas-margin-verdict.is-partly .canvas-margin-verdict-mark {
+  background: var(--canvas-amber);
+}
+
+.canvas-margin-verdict.is-misses .canvas-margin-verdict-mark {
+  border: 1.5px solid var(--canvas-red);
+}

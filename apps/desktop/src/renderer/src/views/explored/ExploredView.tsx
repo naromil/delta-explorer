@@ -3,6 +3,8 @@ import { conversationLabel } from '@delta/core/conversation'
 import type { ExpandedTerm, MappedConversation, TermPlace } from '@delta/core/expansion-map'
 import { buildExpansionMap, filterExpansionMap } from '@delta/core/expansion-map'
 import { formatRelativeTime } from '@delta/ui/lib/format'
+import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
+import type { NoteReply, NoteVerdict } from '@delta/core/note-replies'
 import { loadExploredConversations } from './load-explored'
 import type { LoadProgress } from './load-explored'
 
@@ -12,6 +14,90 @@ const LINK_LIMIT = 8
 interface ExploredViewProps {
   /** Opens the conversation, at the term when it is a chat or a look-up. */
   onOpenTerm: (place: TermPlace, label: string) => void
+  /** Opens the conversation a note is in, at its passage where the find bar can show it. */
+  onOpenNote: (target: ConversationTarget, passage: string) => void
+}
+
+const VERDICT_LABEL: Record<NoteVerdict, string> = {
+  holds: 'Holds',
+  partly: 'Partly',
+  misses: 'Misses'
+}
+
+/** The words of a passage the find bar looks for: its start, short enough to stay on one line. */
+function findWords(passage: string): string {
+  const words = passage.split(/\s+/).slice(0, 8).join(' ')
+  return words.length > 60 ? words.slice(0, 60) : words
+}
+
+/**
+ * The daily dream's replies to the user's notes on highlights (T122, #188: "we show the new
+ * replies in the Explored page"), unread ones first.
+ */
+function NoteReplies({
+  replies,
+  metas,
+  onOpen
+}: {
+  replies: NoteReply[]
+  metas: ReadonlyMap<string, ConversationMeta>
+  onOpen: (reply: NoteReply, target: ConversationTarget) => void
+}): React.JSX.Element | null {
+  if (replies.length === 0) return null
+  const unread = replies.filter((reply) => !reply.seenAt).length
+  return (
+    <section className="explored-notes" aria-label="Replies to your notes">
+      <h2 className="explored-section-title">
+        Replies to your notes
+        {unread > 0 ? <span className="explored-notes-new">{unread} new</span> : null}
+      </h2>
+      <ul className="explored-list">
+        {replies.map((reply) => {
+          const meta = metas.get(reply.conversationId)
+          return (
+            <li key={reply.id} className={`explored-note${reply.seenAt ? '' : ' is-new'}`}>
+              <p className="explored-note-passage">
+                <span>{reply.passage}</span>
+              </p>
+              <p className="explored-note-own">{reply.note}</p>
+              <div className="explored-note-reply">
+                {reply.verdict ? (
+                  <span className={`explored-note-verdict is-${reply.verdict}`}>
+                    <span className="explored-note-verdict-mark" aria-hidden="true" />
+                    {VERDICT_LABEL[reply.verdict]}
+                  </span>
+                ) : null}
+                <p>{reply.reply}</p>
+              </div>
+              {meta ? (
+                <button
+                  type="button"
+                  className="explored-place"
+                  title="Open the conversation at this passage"
+                  onClick={() =>
+                    onOpen(reply, {
+                      id: meta.id,
+                      source: meta.source,
+                      ...(meta.board ? { board: meta.board } : {})
+                    })
+                  }
+                >
+                  <span className="explored-place-title">{meta.title || reply.title}</span>
+                  <span className="explored-place-meta">
+                    {conversationLabel(meta)} · replied {formatRelativeTime(reply.at)}
+                  </span>
+                </button>
+              ) : (
+                <span className="explored-place-meta">
+                  {reply.title} (deleted) · replied {formatRelativeTime(reply.at)}
+                </span>
+              )}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
+  )
 }
 
 function TermLinks({
@@ -57,7 +143,34 @@ function expandedTimes(term: ExpandedTerm): string {
  * Every term the user expanded, across conversations: repeats first, where each was asked,
  * and which terms led to which. Read from the stored conversations whenever it opens.
  */
-function ExploredView({ onOpenTerm }: ExploredViewProps): React.JSX.Element {
+function ExploredView({ onOpenTerm, onOpenNote }: ExploredViewProps): React.JSX.Element {
+  const [replies, setReplies] = useState<NoteReply[]>([])
+  const [metas, setMetas] = useState<ReadonlyMap<string, ConversationMeta>>(new Map())
+
+  useEffect(() => {
+    let live = true
+    const load = (): void => {
+      void Promise.all([window.api.listNoteReplies(), window.api.listConversations()])
+        .then(([list, all]) => {
+          if (!live) return
+          setReplies(list)
+          setMetas(new Map(all.map((meta) => [meta.id, meta])))
+        })
+        .catch(() => {})
+    }
+    load()
+    const stop = window.api.onNoteReplies(load)
+    return () => {
+      live = false
+      stop()
+    }
+  }, [])
+
+  const openNote = (reply: NoteReply, target: ConversationTarget): void => {
+    if (!reply.seenAt) void window.api.markNoteRepliesSeen([reply.id]).catch(() => {})
+    onOpenNote(target, findWords(reply.passage))
+  }
+
   const [conversations, setConversations] = useState<MappedConversation[] | null>(null)
   const [progress, setProgress] = useState<LoadProgress | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -116,11 +229,15 @@ function ExploredView({ onOpenTerm }: ExploredViewProps): React.JSX.Element {
       <div className="view-shell-header">
         <h1>Explored</h1>
         <p className="view-shell-subtitle">
-          Every term you expanded, across your conversations. Repeats come first; open a
-          conversation to jump back to where you asked.
+          What the daily review wrote back to your notes, then every term you expanded across your
+          conversations.
         </p>
       </div>
       <div className="view-shell-content">
+        <NoteReplies replies={replies} metas={metas} onOpen={openNote} />
+        {replies.length > 0 && terms.length > 0 ? (
+          <h2 className="explored-section-title">Expanded terms</h2>
+        ) : null}
         {terms.length > 0 && (
           <input
             type="text"
@@ -139,10 +256,12 @@ function ExploredView({ onOpenTerm }: ExploredViewProps): React.JSX.Element {
             {status}
           </p>
         )}
-        {conversations !== null && terms.length === 0 && !error && (
+        {conversations !== null && terms.length === 0 && replies.length === 0 && !error && (
           <p className="view-empty-state">
-            Nothing expanded yet. Select a word in an answer and press{' '}
-            <kbd className="kbd">Ctrl/Cmd+E</kbd> to expand it; it will appear here.
+            Nothing here yet. Select a word in an answer and press{' '}
+            <kbd className="kbd">Ctrl/Cmd+E</kbd> to expand it, or{' '}
+            <kbd className="kbd">Ctrl/Cmd+H</kbd> to highlight it with a note; the daily review
+            replies to notes here.
           </p>
         )}
         {terms.length > 0 && shown.length === 0 && (

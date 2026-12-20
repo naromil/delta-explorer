@@ -88,8 +88,8 @@ function ExpandSelectionBar({
           className={`expand-intent${state.highlighted ? ' is-active' : ''}`}
           title={
             state.highlighted
-              ? 'Remove the highlight'
-              : 'Mark as important: knowledge maintenance pays attention to highlights'
+              ? 'Remove the highlight  (Ctrl+H)'
+              : 'Mark as important, with a note of your own if you like  (Ctrl+H)'
           }
           aria-pressed={state.highlighted ?? false}
           onClick={onHighlight}

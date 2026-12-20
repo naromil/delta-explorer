@@ -17,6 +17,7 @@ import type {
 } from '@delta/core/conversation'
 import type { BeliefFeedback, GuidanceResult } from '@delta/core/guidance'
 import type { MaterialRef } from '@delta/core/materials'
+import type { NoteReply } from '@delta/core/note-replies'
 
 export type ImageSupport = 'yes' | 'no' | 'unknown'
 
@@ -122,6 +123,16 @@ export interface UiHost {
    * without local files (the extension) leaves it out, and drops do nothing there.
    */
   dropMaterials?: (file: File) => Promise<MaterialsDrop>
+  /**
+   * The daily dream's replies to the user's notes on highlights (T122, #188). A host without
+   * them still keeps the notes; they just get no reply.
+   */
+  noteReplies?: {
+    list: () => Promise<NoteReply[]>
+    markSeen: (ids: string[]) => Promise<void>
+    /** Hears that a reply was written or read; returns the unsubscribe. */
+    subscribe: (listener: () => void) => () => void
+  }
   send: (request: StreamRequest) => void
   expand: (request: StreamRequest) => void
   /** Stops a stream; it still ends with its terminal event, carrying the partial text. */

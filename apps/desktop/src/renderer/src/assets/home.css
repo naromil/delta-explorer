@@ -970,3 +970,107 @@
   line-height: 1.6;
   color: var(--text-2);
 }
+
+/* ---- Replies to the user's notes on highlights (T122) ---- */
+
+.explored-section-title {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  margin: 4px 0 10px;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-3);
+}
+
+.explored-notes {
+  margin-bottom: 24px;
+}
+
+.explored-notes-new {
+  font-weight: 500;
+  letter-spacing: normal;
+  text-transform: none;
+  color: var(--canvas-amber);
+}
+
+.explored-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-left: 2px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+/* An unread reply carries the margin rule's gold. */
+.explored-note.is-new {
+  border-left-color: var(--canvas-amber);
+}
+
+.explored-note-passage {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13.5px;
+  line-height: 21px;
+}
+
+/* The passage as it looks highlighted in its answer. */
+.explored-note-passage span {
+  padding: 1px 0;
+  border-radius: 2px;
+  background: var(--highlight-bg);
+  box-decoration-break: clone;
+  -webkit-box-decoration-break: clone;
+}
+
+.explored-note-own {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13.5px;
+  line-height: 20px;
+  white-space: pre-wrap;
+}
+
+.explored-note-reply {
+  padding-left: 10px;
+  border-left: 1px solid var(--border-strong);
+  color: var(--text-2);
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.explored-note-reply p {
+  margin: 0;
+}
+
+.explored-note-verdict {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--text-3);
+}
+
+.explored-note-verdict-mark {
+  width: 7px;
+  height: 7px;
+  transform: rotate(45deg);
+}
+
+.explored-note-verdict.is-holds .explored-note-verdict-mark {
+  background: var(--canvas-green);
+}
+
+.explored-note-verdict.is-partly .explored-note-verdict-mark {
+  background: var(--canvas-amber);
+}
+
+.explored-note-verdict.is-misses .explored-note-verdict-mark {
+  border: 1.5px solid var(--canvas-red);
+}

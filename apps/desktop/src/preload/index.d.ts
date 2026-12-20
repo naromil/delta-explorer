@@ -1,4 +1,5 @@
 import type { BoardPreferences } from '@delta/core/board-preferences'
+import type { NoteReply } from '@delta/core/note-replies'
 import type {
   ConversationState,
   ConversationRecord,
@@ -213,6 +214,9 @@ declare global {
       kbReanalyze: (n: number) => Promise<KbRunResult>
       kbGetStatus: () => Promise<KbMaintenanceStatus>
       kbOnStatus: (cb: (status: KbMaintenanceStatus) => void) => () => void
+      listNoteReplies: () => Promise<NoteReply[]>
+      markNoteRepliesSeen: (ids: string[]) => Promise<void>
+      onNoteReplies: (cb: () => void) => () => void
       onMemoryUpdated: (cb: () => void) => () => void
 
       /* The document base, for the Knowledge view; paths are relative to its root. */

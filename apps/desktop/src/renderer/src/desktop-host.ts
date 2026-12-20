@@ -60,6 +60,11 @@ export const desktopHost: UiHost = {
   transform: askTransform,
   beliefFeedback: (feedback) => window.api.beliefFeedback(feedback),
   canvasTools: true,
+  noteReplies: {
+    list: () => window.api.listNoteReplies(),
+    markSeen: (ids) => window.api.markNoteRepliesSeen(ids),
+    subscribe: (listener) => window.api.onNoteReplies(listener)
+  },
   dropMaterials: (file) => window.api.dropMaterials(file),
   send: (request) => window.api.chatSend(request),
   expand: (request) => window.api.chatExpand(request),

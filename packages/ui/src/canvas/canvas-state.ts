@@ -277,6 +277,13 @@ export interface CanvasState {
   addLink: (from: string, to: string, quote?: string) => string | null
   /** Toggles a highlight on a passage of a turn, or of an expansion's answer. */
   toggleHighlight: (turnId: number, range: ExpansionRange, parentExpansionId?: number) => void
+  /** Sets or clears the note of the highlight holding `offset` (T122). */
+  setHighlightNote: (
+    turnId: number,
+    offset: number,
+    note: string | undefined,
+    parentExpansionId?: number
+  ) => void
   /** Rewrites a passage of an answer in place (T90); one undo step. */
   transform: TransformHandler
   /** Records Expand or Silence on the guidance mark starting at `start` in `scope`. */

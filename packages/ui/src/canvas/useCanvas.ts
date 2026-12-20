@@ -63,6 +63,7 @@ import {
   removeExpansionInTurns,
   restartExpansion,
   toggleHighlightInTurns,
+  setHighlightNoteInTurns,
   updateExpansion
 } from '@delta/core/rich-text'
 import type { MaterialRef } from '@delta/core/materials'
@@ -780,6 +781,26 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         turns: toggleHighlightInTurns(prev.turns, turnId, range, parentExpansionId)
       }))
       requestSave(true)
+    },
+    [requestSave, updateDoc]
+  )
+
+  /** The user's note on a highlight (T122); like the highlight, content and not an undo step. */
+  const setHighlightNote = useCallback(
+    (
+      turnId: number,
+      offset: number,
+      note: string | undefined,
+      parentExpansionId?: number
+    ): void => {
+      let changed = false
+      updateDoc((prev) => {
+        const turns = setHighlightNoteInTurns(prev.turns, turnId, offset, note, parentExpansionId)
+        if (turns === prev.turns) return prev
+        changed = true
+        return { ...prev, turns }
+      })
+      if (changed) requestSave(true)
     },
     [requestSave, updateDoc]
   )
@@ -1726,6 +1747,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     renameFrame,
     addLink,
     toggleHighlight,
+    setHighlightNote,
     transform,
     setGuidanceStatus,
     titleCards,

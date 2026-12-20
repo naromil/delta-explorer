@@ -56,6 +56,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
         transform: true
       },
       {
+        keys: ['Ctrl', 'H'],
+        what: 'Highlight the selected text with a note of your own in the margin; Esc keeps it plain'
+      },
+      {
         keys: ['Alt', '1', '2', '3'],
         what: 'While asking: a brief, standard or detailed answer; Alt+0 lets the model choose'
       },

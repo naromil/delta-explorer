@@ -23,6 +23,10 @@ const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
     action: 'Transform the selected text of an answer: say how to rewrite it, or Enter to simplify'
   },
   {
+    keys: ['Ctrl/Cmd', 'H'],
+    action: 'Highlight the selected text, or remove its highlight; on the board, write a note on it'
+  },
+  {
     keys: ['Ctrl/Cmd', 'Click'],
     action: 'Silence a guidance mark (a dashed outline in an answer)'
   },

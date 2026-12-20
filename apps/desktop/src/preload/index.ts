@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
 import type { BoardPreferences } from '@delta/core/board-preferences'
+import type { NoteReply } from '@delta/core/note-replies'
 import type {
   ConversationState,
   ConversationRecord,
@@ -302,6 +303,14 @@ const api = {
     const handler = (_e: Electron.IpcRendererEvent, status: KbMaintenanceStatus): void => cb(status)
     ipcRenderer.on('kb-status', handler)
     return () => ipcRenderer.removeListener('kb-status', handler)
+  },
+  listNoteReplies: (): Promise<NoteReply[]> => ipcRenderer.invoke('note-replies-list'),
+  markNoteRepliesSeen: (ids: string[]): Promise<void> =>
+    ipcRenderer.invoke('note-replies-seen', ids),
+  onNoteReplies: (cb: () => void) => {
+    const handler = (): void => cb()
+    ipcRenderer.on('note-replies-updated', handler)
+    return () => ipcRenderer.removeListener('note-replies-updated', handler)
   },
   onMemoryUpdated: (cb: () => void) => {
     const handler = (): void => cb()

@@ -496,7 +496,9 @@ function App(): React.JSX.Element {
             offerOtherBoard
           />
         )}
-        {view === 'explored' && <ExploredView onOpenTerm={openExploredTerm} />}
+        {view === 'explored' && (
+          <ExploredView onOpenTerm={openExploredTerm} onOpenNote={openWithFind} />
+        )}
         {view === 'knowledge' && <KnowledgeView />}
         {view === 'lookup-guide' && <LookupGuideView />}
         {view === 'settings' && <Settings initialTab={settingsTab} />}

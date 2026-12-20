@@ -7,7 +7,13 @@
 import { normalizeCanvasLayout } from './canvas'
 import type { CanvasRecord, ConversationRecord, Turn } from './conversation'
 import { guidanceOutcomes } from './guidance'
-import { highlightedPassages, type ExpansionNode, type TransformNote } from './rich-text'
+import { noteId } from './note-replies'
+import {
+  highlightPassage,
+  soundHighlights,
+  type ExpansionNode,
+  type TransformNote
+} from './rich-text'
 import { transformNotesIn } from './transform'
 
 const ANSWER_LIMIT = 300
@@ -32,6 +38,13 @@ interface Thread {
   number: number
   continues?: number
   exchanges: Exchange[]
+}
+
+const NOTE_READ_LIMIT = 1200
+
+function clipNote(text: string): string {
+  const note = text.trim().replace(/\s*\n\s*/g, ' / ')
+  return note.length > NOTE_READ_LIMIT ? note.slice(0, NOTE_READ_LIMIT) + '...' : note
 }
 
 function clipAnswer(text: string): string {
@@ -61,6 +74,10 @@ function collectExpansionContexts(
 interface HighlightSummary {
   passage: string
   question?: string
+  /** The user's own note on it (T122); `passage` and `note` here are as written, not clipped. */
+  note?: string
+  /** The whole passage, for the note's id. */
+  whole: string
 }
 
 const HIGHLIGHT_LIMIT = 600
@@ -72,10 +89,17 @@ function collectHighlights(
   nodes: ExpansionNode[],
   result: HighlightSummary[]
 ): void {
-  for (const passage of highlightedPassages(source, highlights)) {
+  for (const item of soundHighlights(highlights, source.length)) {
+    const passage = highlightPassage(source, item)
+    if (passage === '') continue
     const clipped =
       passage.length > HIGHLIGHT_LIMIT ? passage.slice(0, HIGHLIGHT_LIMIT) + '...' : passage
-    result.push({ passage: clipped, ...(question ? { question } : {}) })
+    result.push({
+      passage: clipped,
+      whole: passage,
+      ...(question ? { question } : {}),
+      ...(item.note ? { note: item.note } : {})
+    })
   }
   for (const node of nodes) {
     const asked = node.prompt?.trim() || `About "${node.originalText.trim()}"`
@@ -218,6 +242,16 @@ export interface ConversationMaterial {
   keys: string[]
   /** Whether anything in it was not reviewed before; without, there is nothing to read. */
   fresh: boolean
+  /** The new notes on highlights listed in `text`, by the id the reply is stored under (T122). */
+  notes: MaterialNote[]
+}
+
+/** A note on a highlight the dream may reply to (T122, `note-replies.ts`). */
+export interface MaterialNote {
+  id: string
+  passage: string
+  note: string
+  question?: string
 }
 
 export interface MaterialOptions {
@@ -230,6 +264,8 @@ export interface MaterialOptions {
   notes?: string[]
   /** Keys reviewed by an earlier dream: those items are left out. Absent means read it all. */
   reviewed?: ReadonlySet<string>
+  /** Whether the curator can reply to notes (it has `reply_to_note`): each note shows its id. */
+  replies?: boolean
 }
 
 /**
@@ -313,9 +349,27 @@ export function buildConversationMaterial(
   }
 
   const newNotes = (options.notes ?? []).filter((note) => take(keyOf('note', note)))
+  // A note joins the key only when there is one, so plain highlights keep the keys they had.
   const newHighlights = highlights.filter((item) =>
-    take(keyOf('highlight', item.passage, item.question))
+    take(
+      item.note
+        ? keyOf('highlight', item.passage, item.question, item.note)
+        : keyOf('highlight', item.passage, item.question)
+    )
   )
+  const notes: MaterialNote[] = newHighlights.flatMap((item) =>
+    item.note
+      ? [
+          {
+            id: noteId(record.id, item.whole, item.note),
+            passage: item.whole,
+            note: item.note,
+            ...(item.question ? { question: item.question } : {})
+          }
+        ]
+      : []
+  )
+  const noteIds = new Map(notes.map((note) => [note.passage + '\u0000' + note.note, note.id]))
   const newTransforms = transforms.filter((item) =>
     take(keyOf('transform', item.passage, item.instruction))
   )
@@ -341,6 +395,12 @@ export function buildConversationMaterial(
     for (const item of newHighlights) {
       parts.push('- "' + item.passage + '"')
       if (item.question) parts.push('  In the answer to: ' + clipAnswer(item.question))
+      if (item.note) {
+        const id = options.replies ? noteIds.get(item.whole + '\u0000' + item.note) : undefined
+        parts.push(
+          '  Their note on it' + (id ? ` (note id ${id})` : '') + ': "' + clipNote(item.note) + '"'
+        )
+      }
     }
     parts.push('')
   }
@@ -382,7 +442,7 @@ export function buildConversationMaterial(
     parts.push('')
   }
 
-  return { text: parts.join('\n'), keys, fresh }
+  return { text: parts.join('\n'), keys, fresh, notes: options.replies ? notes : [] }
 }
 
 /** Conversations in one curator pass are set apart by this line. */

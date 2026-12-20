@@ -8,14 +8,19 @@ const { callProvider, loadConversation, markConversationKbFed, memoryAgentFor, s
     callProvider: vi.fn(),
     loadConversation: vi.fn(),
     markConversationKbFed: vi.fn(),
-    kb: { reviewed: {} as Record<string, string[]> }
+    kb: { reviewed: {} as Record<string, string[]>, replies: [] as unknown[] }
   }))
 
 vi.mock('../../src/main/provider', () => ({ callProvider }))
 vi.mock('../../src/main/memory/tools', () => ({ memoryAgentFor }))
 vi.mock('../../src/main/conversations', () => ({ loadConversation, markConversationKbFed }))
 vi.mock('../../src/main/config', () => ({ loadAppSettings: () => settings }))
+vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 vi.mock('../../src/main/kb/store', () => ({
+  loadNoteReplies: () => structuredClone(kb.replies),
+  saveNoteReplies: (replies: unknown[]) => {
+    kb.replies = structuredClone(replies)
+  },
   loadReviewedKeys: () => structuredClone(kb.reviewed),
   saveReviewedKeys: (keys: Record<string, string[]>) => {
     kb.reviewed = structuredClone(keys)
@@ -56,6 +61,47 @@ describe('runKbAnalysis', () => {
     loadConversation.mockReset()
     markConversationKbFed.mockReset()
     kb.reviewed = {}
+    kb.replies = []
+  })
+
+  it('lets the dream reply to new notes on highlights, once each, and only those (T122)', async () => {
+    const noted = record('chat_n')
+    noted.state.turns[1] = {
+      ...noted.state.turns[1],
+      highlights: [{ start: 0, end: 22, note: 'like a flowchart?' }]
+    }
+    loadConversation.mockResolvedValue(noted)
+    await runKbAnalysis([{ id: 'chat_n' }], { markFed: true })
+
+    const [messages, , , usedAgent] = callProvider.mock.calls[0]
+    expect(usedAgent.tools).toHaveProperty('reply_to_note')
+    expect(usedAgent.instructions).toBe('memory rules')
+    const id = /note id (n[0-9a-f]+)/.exec(messages[1].content)?.[1]
+    expect(id).toBeDefined()
+    const reply = (input: Record<string, string>): Promise<string> =>
+      usedAgent.tools.reply_to_note.execute(input, { toolCallId: 't', messages: [] })
+    expect(await reply({ id: 'n0', reply: 'Hm.', verdict: '' })).toMatch(/^Error: no note/)
+    expect(await reply({ id: id!, reply: 'Close: states are boxes.', verdict: 'Partly' })).toMatch(
+      /^Saved/
+    )
+    expect(await reply({ id: id!, reply: 'Again.', verdict: '' })).toMatch(/already has its reply/)
+    expect(kb.replies).toEqual([
+      expect.objectContaining({
+        id,
+        conversationId: 'chat_n',
+        title: 'Conversation chat_n',
+        passage: 'A model of computation',
+        note: 'like a flowchart?',
+        question: 'What is a finite state machine?',
+        reply: 'Close: states are boxes.',
+        verdict: 'partly'
+      })
+    ])
+
+    // A manual re-analysis reads the note but cannot reply.
+    callProvider.mockClear()
+    await runKbAnalysis([{ id: 'chat_n' }], { markFed: false })
+    expect(callProvider.mock.calls[0][3]).toBe(agent)
   })
 
   it('curates conversations together in one pass with the memory tools and marks them fed', async () => {

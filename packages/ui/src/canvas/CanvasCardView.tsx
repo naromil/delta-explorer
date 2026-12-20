@@ -7,6 +7,7 @@ import type {
 } from '@delta/core/canvas'
 import type { LinearRole, SquareEdges } from '@delta/core/linear-canvas'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
+import { HighlightNotes } from './HighlightNotes'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../conversation/Markdown'
 import type { GuidanceAction } from '../conversation/useGuidanceHover'
@@ -515,6 +516,16 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
           </div>
         ) : null}
       </div>
+      {face === 'full' && status === 'done' && rewriting === undefined && behind === 0 ? (
+        <HighlightNotes
+          articleRef={articleRef}
+          turnId={card.turnId}
+          parentExpansionId={card.kind === 'expansion' ? card.expansionId : undefined}
+          source={answer}
+          highlights={highlights}
+          layoutKey={`${rect.w}:${rect.h}:${answer.length}`}
+        />
+      ) : null}
       {canContinue ? (
         <button
           type="button"

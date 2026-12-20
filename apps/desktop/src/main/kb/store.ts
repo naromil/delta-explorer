@@ -3,6 +3,7 @@ import { readFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import { app } from 'electron'
 import { emptyKbState, normalizeKbState, type KbPersistedState } from '../../shared/kb'
 import { LEARNING_PREFERENCES_FILE } from '@delta/core/prompts'
+import { soundNoteReplies, type NoteReply } from '@delta/core/note-replies'
 import { memoriesDir, writeMemory } from '../memory/store'
 import { writeFileAtomicSync } from '../services/atomic-file'
 
@@ -54,6 +55,27 @@ export function loadReviewedKeys(): ReviewedKeys {
 
 export function saveReviewedKeys(keys: ReviewedKeys): void {
   writeFileAtomicSync(join(kbDir(), 'reviewed.json'), JSON.stringify(keys))
+}
+
+/* ---- Replies to the user's notes (T122) ---- */
+
+/**
+ * The dream's replies to notes on highlights, apart from the conversations: it writes them while a
+ * conversation may be open and saving, which would overwrite a reply stored in the record.
+ */
+export function loadNoteReplies(): NoteReply[] {
+  try {
+    const path = join(kbDir(), 'note-replies.json')
+    if (!existsSync(path)) return []
+    return soundNoteReplies(JSON.parse(readFileSync(path, 'utf-8')))
+  } catch (err) {
+    console.warn('Failed to read the replies to your notes:', err)
+    return []
+  }
+}
+
+export function saveNoteReplies(replies: NoteReply[]): void {
+  writeFileAtomicSync(join(kbDir(), 'note-replies.json'), JSON.stringify(replies, null, 1))
 }
 
 /* ---- Legacy prompt ---- */

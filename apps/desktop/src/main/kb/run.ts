@@ -13,6 +13,7 @@ import {
 } from './analysis'
 import { packDreamBatches } from '@delta/core/dream-schedule'
 import { loadReviewedKeys, saveReviewedKeys } from './store'
+import { createNoteReplyTool, type PassNote } from './note-reply-tool'
 
 export const CURATOR_UNAVAILABLE_ERROR =
   'The Memory Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.'
@@ -53,10 +54,16 @@ function hasLearningMaterial(record: ConversationRecord): boolean {
 async function updateMemories(
   material: string,
   beliefs: boolean,
+  notes: readonly PassNote[],
   signal?: AbortSignal
 ): Promise<string> {
-  const agent = memoryAgentFor('curator')
-  if (!agent) throw new Error(CURATOR_UNAVAILABLE_ERROR)
+  const memory = memoryAgentFor('curator')
+  if (!memory) throw new Error(CURATOR_UNAVAILABLE_ERROR)
+  // Replies to notes go with the dream (#188: "we won't have more than 2 calls per cards").
+  const agent =
+    notes.length > 0
+      ? { ...memory, tools: { ...memory.tools, ...createNoteReplyTool(notes) } }
+      : memory
   return await callProvider(
     buildKbMemoryMessages(material, beliefs),
     'kb-maintenance',
@@ -91,6 +98,8 @@ async function prepare(
     }
     const material = buildConversationMaterial(record, {
       beliefs,
+      // Only the dream answers notes; a manual re-analysis reads them without replying.
+      replies: options.markFed,
       ...(options.markFed ? { reviewed: new Set(reviewed[record.id] ?? []) } : {})
     })
     if (!material.fresh) {
@@ -122,9 +131,13 @@ export async function runKbAnalysis(
 
   for (const batch of batches) {
     if (options.signal?.aborted) break
+    const notes = batch.flatMap(({ record, material }) =>
+      material.notes.map((note) => ({ ...note, conversationId: record.id, title: record.title }))
+    )
     const summary = await updateMemories(
       batch.map((item) => item.material.text).join(MATERIAL_SEPARATOR),
       beliefs,
+      notes,
       options.signal
     )
     changes.push({ title: batch.map((item) => item.record.title).join(', '), summary })

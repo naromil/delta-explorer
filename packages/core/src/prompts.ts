@@ -163,6 +163,13 @@ const KB_POSITIONS_STEP = [
   'When a later conversation repeats, sharpens or contradicts a belief, add the new dated quote under the same belief and revise its inference; never delete the older quotes. The app adds the Feedback lines when the user expands or silences a Delta mark that pushed against the belief: "expanded" means the push landed; "silenced" means it was not relevant or the belief was misattributed, so after silences re-read the quotes and narrow the inference, or remove a belief they do not support. Do not write Feedback lines yourself.'
 ].join(' ')
 
+/** How the curator answers a note (T122, #188); the tool exists only where replies are kept. */
+export const NOTE_REPLY_INSTRUCTION =
+  'When a note shows a note id and you have the reply_to_note tool, reply to that note once, as a tutor writing in the margin of their notebook: two or three plain sentences to the user, in the second person, on whether their reading holds against the passage and the question, what it gets right, and what it misses or could go on to, grounded in the passage. Give a verdict only when there is a clear one: holds, partly or misses. Reply to notes with no id only in the document base, never with the tool.'
+
+export const NOTE_REPLY_TOOL_DESCRIPTION =
+  'Reply to a note the user wrote on a passage they highlighted. The reply is shown to them under their note, so write to them directly, in two or three plain sentences. id is the note id from the summary. verdict is holds, partly or misses when one clearly fits, and an empty string otherwise.'
+
 function kbMemorySystemPrompt(beliefs: boolean): string {
   return [
     "You are the curator of a private document base about the user. It exists for one purpose: so the assistant can tailor its answers to help this user improve more effectively. You run about once a day, independently of the user's sessions, as the reflective review of the conversations since your last run: like sleep consolidating a day, you turn what happened into lasting, well-organized knowledge of how to help this person learn and grow.",
@@ -174,6 +181,7 @@ function kbMemorySystemPrompt(beliefs: boolean): string {
     '4. Connect. Link related notes with relative markdown links in both directions: a concept to the ones it builds on, a question to the goal or project that raised it, a gap to the topic where it keeps showing up, a new interest to an older one it grows from. Gather recurring kinds of item in collection files (for example open-questions.md or known-gaps.md), and keep the meta-files and the root index.md accurate.',
     ...(beliefs ? [KB_POSITIONS_STEP] : []),
     'Pay special attention to passages the user highlighted: they marked them as what they found important or useful, so they show what the user is trying to learn and keep. Make sure each one is reflected in the notes on its subject, and let them weigh in what you abstract about their goals and interests.',
+    `Some highlights carry the user's own note ("Their note on it"): their understanding of the passage, in their words. Read a note as something they said. A note that holds shows what they understood; one that misreads the passage, overreaches it or misses its point is evidence of a gap or a misconception. Record both like their questions. ${NOTE_REPLY_INSTRUCTION}`,
     'Passages the user had rewritten with Transform, with the instruction they gave (none means they asked for it simpler), are direct evidence of how they like things explained: what they made shorter, plainer, more concrete or differently laid out.',
     'Under "Guidance marks the user answered", each passage was marked by the assistant after an answer as a gray area (where the material stops) or a conflict (where it pushes against what the reader likely thinks). "Expanded" means the user followed it: the guess at their interest was right. "Silenced" means they dismissed it: they likely understand it already or do not want it. Record both, so later marks follow what they explore and leave out what they silenced, and notice patterns across several.',
     'Infer as well as transcribe: the questions someone asks and the terms they had to look up reveal their level of knowledge. Mark inferences as inferred, so they can be told apart from what the user stated.',
