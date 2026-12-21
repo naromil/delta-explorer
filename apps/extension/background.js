@@ -1,8 +1,8 @@
 /* background.js — ESM module (manifest "type": "module").
  *
- * Message router, streaming host and Knowledge Base scheduler. UI lives in the
+ * Message router, streaming host and Memory scheduler. UI lives in the
  * content script (inline page expansions, the page canvas overlay), the toolbar popup
- * (look-up), the canvas page and the dashboard (Home, Chat, Canvas, Knowledge Base,
+ * (look-up), the canvas page and the dashboard (Home, Chat, Canvas, Memory,
  * Guide, Settings). */
 
 import { handleStreamPort, imageSupportForRole } from './src/background/streams.js';

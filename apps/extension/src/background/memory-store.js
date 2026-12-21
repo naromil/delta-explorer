@@ -339,7 +339,7 @@ export function removeMemory(path, recursive = false) {
   });
 }
 
-/* ---- For the Knowledge Base view ---- */
+/* ---- For the Memory view ---- */
 
 /** Every file with its size, for the memory browser. */
 export function listMemoryFiles() {

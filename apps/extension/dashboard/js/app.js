@@ -17,7 +17,7 @@ const NAV = [
   { view: 'home', label: 'Home', icon: 'home' },
   { view: 'chat', label: 'Chat', icon: 'chat' },
   { view: 'canvas', label: 'Canvas', icon: 'canvas' },
-  { view: 'knowledge', label: 'Knowledge Base', icon: 'book' },
+  { view: 'knowledge', label: 'Memory', icon: 'book' },
   { view: 'guide', label: 'Guide', icon: 'compass' },
   { view: 'settings', label: 'Settings', icon: 'settings' }
 ];

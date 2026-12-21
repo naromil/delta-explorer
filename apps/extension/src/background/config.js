@@ -88,7 +88,7 @@ function migrateLegacyConfig(legacy, legacyKb) {
       kbLegacy.baseUrl === legacy.baseUrl && kbLegacy.host === legacy.host;
     let kbConnectionId = main.id;
     if (!sameConnection) {
-      const kbConn = connectionFromLegacy(kbLegacy, 'Knowledge Base');
+      const kbConn = connectionFromLegacy(kbLegacy, 'Memory');
       config.connections[kbConn.id] = kbConn;
       kbConnectionId = kbConn.id;
     }
@@ -114,7 +114,7 @@ export async function saveModelConfig(raw) {
 
 export class RoleUnassignedError extends Error {
   constructor(role) {
-    const label = role === 'kb-maintenance' ? 'Knowledge Base Maintenance' : role === 'lookup' ? 'Look-up' : 'Chat';
+    const label = role === 'kb-maintenance' ? 'Memory Maintenance' : role === 'lookup' ? 'Look-up' : 'Chat';
     super(`No model is assigned to the ${label} role. Open Settings → Models to assign one.`);
     this.name = 'RoleUnassignedError';
   }

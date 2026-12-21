@@ -33,10 +33,10 @@ text inline, look things up, chat, explore on a canvas, and let it remember how 
 - **Memory personalization.** Delta Explorer keeps private markdown notes about what you know and
   how you like things explained (`index-learning.md` and friends). Chat, look-ups and expansions read
   them on every request. Quick notes are taken after a chat or canvas answer, and once a day a review
-  files them and adds what your conversations, look-ups and page expansions show. Browse, edit or delete the notes in the Knowledge Base. Needs a tool-capable model on the
-  Knowledge Base Maintenance role; can be turned off in Settings.
+  files them and adds what your conversations, look-ups and page expansions show. Browse, edit or delete the notes on the Memory page. Needs a tool-capable model on the
+  Memory Maintenance role; can be turned off in Settings.
 - **Role-based models.** Add any number of connections (OpenAI, OpenAI Compatible, Google AI Studio,
-  OpenRouter, Ollama) and assign Chat, Look-up and Knowledge Base Maintenance independently, so
+  OpenRouter, Ollama) and assign Chat, Look-up and Memory Maintenance independently, so
   look-ups can run on a fast model. Model details (context window, tool support, vision, price) come
   from [models.dev](https://models.dev); endpoints can be queried for their own model lists and tested.
 - **Long chats fit the model's window.** The oldest messages are dropped when a request would exceed
@@ -103,7 +103,7 @@ src/content/             Page bubbles: anchors, streaming, selection bar, persis
 src/background/          Provider client, config, conversations, memory store + tools, KB, catalog
 src/shared/              Prompts, models, conversation + rich-text model, offset-tracking markdown
 src/ui/                  Shared page UI: conversation view, canvas board, API bridge, DOM helpers, styles
-dashboard/               Home, Chat, Canvas, Knowledge Base, Guide, Settings
+dashboard/               Home, Chat, Canvas, Memory, Guide, Settings
 canvas/                  Canvas page: the overlay on a web page, or a tab
 popup/                   Toolbar look-up
 vendor/katex/            KaTeX 0.19.1 (MIT), unmodified

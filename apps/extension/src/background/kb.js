@@ -1,4 +1,4 @@
-/* Knowledge Base maintenance: the dream, as in Delta Explorer's src/main/kb/ (run.ts,
+/* Memory maintenance: the dream, as in Delta Explorer's src/main/kb/ (run.ts,
  * maintenance.ts, store.ts; what it reads and when is shared, in @delta/core/dream-*).
  *
  * Notes are taken after each chat answer (notes.js). About once a day, once the user has left
@@ -40,7 +40,7 @@ import {
 import { keepAlive } from './keep-alive.js';
 
 export const CURATOR_UNAVAILABLE_ERROR =
-  'The Knowledge Base Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.';
+  'The Memory Maintenance model cannot use tools, so it cannot update memories. Assign one that supports tool calling.';
 
 const ALARM_NAME = 'delta-kb-auto';
 const STATE_KEY = 'deltaKbState';
@@ -492,5 +492,5 @@ export function startKbAutoMaintenance(onMemoryChanged) {
     const state = await loadKbState();
     const delay = state.continuing ? 0 : dreamCheckDelayMs(await dueAt(state), Date.now());
     schedule(Math.max(AUTO_STARTUP_DELAY_MS, delay));
-  })().catch((err) => console.warn('Failed to start automatic Knowledge Base maintenance:', err));
+  })().catch((err) => console.warn('Failed to start automatic Memory maintenance:', err));
 }

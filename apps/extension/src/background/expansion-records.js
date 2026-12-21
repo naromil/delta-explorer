@@ -6,7 +6,7 @@
  *           ancestors: [{ selection, prompt }], kbFed }
  *
  * Records are kept after the curator reads them (only `kbFed` is set). They are
- * removed by the Knowledge Base "Forget browsing history" button or when the
+ * removed by the Memory "Forget browsing history" button or when the
  * cap evicts the oldest. */
 
 const STORAGE_KEY = 'deltaExpansionRecords';

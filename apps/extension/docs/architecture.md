@@ -9,7 +9,7 @@ browser. Five surfaces share one background:
 |---|---|---|
 | Page bubbles | content script, every frame | Expand selected page text inline; nested, foldable, persisted per page |
 | Look-up | toolbar popup | Ask about the current page (selection or page text as context) |
-| Dashboard | options page, full tab | Home, Chat, Canvas, Knowledge Base, Guide, Settings |
+| Dashboard | options page, full tab | Home, Chat, Canvas, Memory, Guide, Settings |
 | Page canvas | iframe over any page (`canvas/canvas.html`) | The page as the first card of a canvas |
 | Background | ES module event page | Routing, streaming, model config, conversations, memories, curator |
 

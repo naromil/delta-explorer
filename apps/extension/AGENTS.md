@@ -62,7 +62,7 @@ background.js (module)   →  message router, streaming host (Ports), context me
 content.js + src/content →  inline page bubbles, page canvas reader, web chat driver (classic scripts,
                             shared scope, all frames)
 popup/                   →  toolbar look-up (a ConversationView with role 'lookup')
-dashboard/               →  Home, Chat, Canvas, Knowledge Base, Guide, Settings (hash routes, ES modules)
+dashboard/               →  Home, Chat, Canvas, Memory, Guide, Settings (hash routes, ES modules)
 canvas/                  →  the canvas page (React, @delta/ui): over a web page, in a tab, or in the
                             dashboard's Canvas route
 src/ui/                  →  page UI: ConversationView, api bridge, dom helpers, attachments, CSS, and
@@ -238,7 +238,7 @@ Keep `crossesBlockBoundary` (rich-text) and the parser's block rules consistent.
   because page scripts' `pushState` is invisible through Firefox's Xray wrappers).
 - Persist calls are fire-and-forget and suppressed during rehydrate.
 
-## Knowledge Base
+## Memory
 - Memories: a markdown tree in `deltaMemories`. Root files named `index*` are auto-loaded into every
   request's system prompt (8k chars each, 16k total); everything else is read on demand via tools.
 - The memory rules and the curator's prompt are the desktop's (`@delta/core/prompts`); `prompts.js` only

@@ -48,7 +48,7 @@ export const roleRegistry = {
     description: 'The toolbar look-up and expansions on web pages. A fast, cheap model works well.'
   },
   'kb-maintenance': {
-    label: 'Knowledge Base Maintenance',
+    label: 'Memory Maintenance',
     description: 'Curates your conversations into memory notes. Needs tool calling; leave unassigned to turn learning off.'
   }
 };

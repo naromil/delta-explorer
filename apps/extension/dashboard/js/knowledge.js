@@ -1,4 +1,4 @@
-/* Knowledge Base: automatic learning status, manual passes, and a browser for
+/* Memory: automatic learning status, manual passes, and a browser for
  * the memory notes (the desktop app keeps them as files; here they live in
  * extension storage, so this view is how to read, edit or delete them). */
 
@@ -13,7 +13,7 @@ function describeNextDream(at) {
 
 function describeStatus(status) {
   if (!status) return 'Automatic learning status unavailable.';
-  if (!status.configured) return 'Assign a model to Knowledge Base Maintenance to learn automatically.';
+  if (!status.configured) return 'Assign a model to Memory Maintenance to learn automatically.';
   if (!status.enabled) return 'Automatic learning is off — turn it on in Settings → General.';
   if (status.state === 'running') return 'Learning from your conversations…';
   if (status.pending > 0) return `${status.pending} item${status.pending === 1 ? '' : 's'} waiting for the daily review${status.nextDreamAt ? `, ${describeNextDream(status.nextDreamAt)}` : ''}`;
@@ -51,13 +51,13 @@ export function createKnowledgeView(host, app) {
   const viewer = h('div.memory-viewer');
 
   host.append(
-    h('div.view-header', h('h1', { text: 'Knowledge Base' }),
+    h('div.view-header', h('h1', { text: 'Memory' }),
       h('p.view-subtitle', { text: 'Private markdown notes about you, taken after chat answers and reviewed once a day with your look-ups and page expansions. They personalize every answer.' })),
     h('div.view-content',
       h('div.card',
         h('div.kb-status-bar', statusText, h('div.kb-buttons', analyzeBtn, reanalyzeBtn)),
         reanalyzeRow, errorEl, resultEl,
-        h('p.kb-section-desc', { text: 'Analyze now runs the daily review at once, over what is new since the last one; Re-Analyze goes over recent conversations and pages again. Learning uses the Knowledge Base Maintenance model, which must support tool calling.' }),
+        h('p.kb-section-desc', { text: 'Analyze now runs the daily review at once, over what is new since the last one; Re-Analyze goes over recent conversations and pages again. Learning uses the Memory Maintenance model, which must support tool calling.' }),
         h('div.kb-browsing-row', browsingEl,
           h('button.btn.btn--sm.btn--ghost', { type: 'button', text: 'Forget browsing history', on: { click: forgetBrowsing } }))),
       h('div.card.memory-card',
