@@ -1061,6 +1061,54 @@
   opacity: 0.5;
 }
 
+/*
+ * The question of a new expansion, written where its card will stand: the card's own title bar and
+ * width, over the text it asks about, which is not dimmed until the question is sent.
+ */
+.canvas-expand-draft {
+  z-index: 100001;
+}
+
+.canvas-expand-draft .canvas-card-surface {
+  height: auto;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-3);
+  animation: menuIn var(--dur-1) var(--ease-out);
+}
+
+.canvas-expand-draft .canvas-card-header {
+  cursor: default;
+}
+
+.canvas-expand-draft .expand-prompt-input {
+  field-sizing: content;
+  flex: none;
+  min-width: 0;
+  min-height: 34px;
+  max-height: 154px;
+  padding: 12px 16px 0;
+  font-size: 14px;
+  line-height: 22px;
+  resize: none;
+}
+
+.canvas-expand-draft .expand-prompt-input::-webkit-scrollbar {
+  width: 8px;
+}
+
+.canvas-expand-draft-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 6px 10px 8px;
+}
+
+.canvas-expand-draft .expand-prompt-notice {
+  max-width: none;
+  margin: 0;
+  padding: 0 16px 10px;
+}
+
 /* What the composer sends besides the question. */
 .canvas-draft-context {
   display: flex;

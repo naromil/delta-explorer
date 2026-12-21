@@ -1177,8 +1177,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `ExpandableSegment[]` tree are rebuilt into `{ content, expansions }` (flattened text —
   the old renderer had already stripped markdown). Nothing in the renderer knows about
   segments.
-- **The expand field** is a floating `ExpandPrompt` input at the
-  right-click position or under the selection, or below the frame for Edit. Edit on a frame or card changes the question and answers again in place (`editExpansion`, `editCard`),
+- **The expand field** is `ExpandPrompt`. In the chat, the look-up popup and the free canvas it floats at the
+  right-click position or under the selection, or below the frame for Edit; on the linear board a new
+  expansion's question is written in place, as the card it will become (`inPlace`, see `packages/ui/AGENTS.md`). Edit on a frame or card changes the question and answers again in place (`editExpansion`, `editCard`),
   dropping nested expansions like Regenerate; blanking it returns to the plain instruction. On submit, a non-blank prompt replaces the
   define/explain instruction via `buildExpandPromptedInstruction` in `prompts.ts` (`EXPAND_DEFAULT_PROMPT`
   only stands in for a blank one there), and a non-blank prompt is shown on the frame;

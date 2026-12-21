@@ -27,6 +27,7 @@ import type { LinearItem } from '@delta/core/linear-canvas'
 import {
   LINEAR_DRAFT_ID,
   besideStep,
+  OVER_GAP,
   expansionSide,
   numberedSides,
   openingSide
@@ -42,7 +43,7 @@ import type { HighlightNotesValue } from './highlight-notes'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
 import ExpandPrompt from '../conversation/ExpandPrompt'
-import type { ExpandPlacement } from '../conversation/ExpandPrompt'
+import type { ExpandOpening } from '../conversation/ExpandPrompt'
 import ExpandSelectionBar from '../conversation/ExpandSelectionBar'
 import { ToolActivityContext } from '../lib/tool-activity'
 import { useExpansionContextMenu } from '../conversation/useExpansionContextMenu'
@@ -108,6 +109,7 @@ import {
   NARROW_VIEW_PX,
   NO_CONTINUE_FAILED,
   OUTLINE_WIDTH,
+  EXPAND_DRAFT_HEIGHT,
   PASSAGE_ANOTHER,
   PASSAGE_NO_TARGET,
   PASSAGE_SOURCE_GONE,
@@ -951,25 +953,32 @@ function CanvasBoard({
   )
 
   /**
-   * The side a new expansion's field offers: where its term stands and which side has room beside
-   * it (T119). The passage's card and first line tell both; without them, the right.
+   * How a new expansion's field opens: under the last line of its passage, where the card will lie,
+   * and on the side where its term stands and there is room beside it (T119). The passage's card and
+   * first line tell that; without them, the right.
    */
   const openingPlacement = useCallback(
-    (passage: Range | null): ExpandPlacement => {
-      // Settings may fix the width and the side (#183); by room is T119's choice below.
-      const width = expansionWidth
-      if (sideSetting !== 'room') return { side: sideSetting, width }
+    (passage: Range | null): ExpandOpening => {
       const start = passage?.startContainer
       const element = start instanceof Element ? start : start?.parentElement
-      const hostId = element?.closest<HTMLElement>('[data-canvas-card]')?.dataset.canvasCard
+      const hostEl = element?.closest<HTMLElement>('[data-canvas-card]')
+      const hostId = hostEl?.dataset.canvasCard
       const box = surfaceRef.current?.getBoundingClientRect()
       const line = passage?.getClientRects()[0] ?? passage?.getBoundingClientRect()
-      if (hostId === undefined || !box || !line) return { side: 'right', width }
+      const bottom = passage?.getBoundingClientRect().bottom
+      const under =
+        hostEl && hostId !== undefined && bottom !== undefined
+          ? { under: { cardId: hostId, bottom: bottom - hostEl.getBoundingClientRect().top } }
+          : {}
+      // Settings may fix the width and the side (#183); by room is T119's choice below.
+      const width = expansionWidth
+      if (sideSetting !== 'room') return { side: sideSetting, width, ...under }
+      if (hostId === undefined || !box || !line) return { side: 'right', width, ...under }
       const term = screenToWorld(viewportRef.current, {
         x: line.left + line.width / 2 - box.left,
         y: line.top - box.top
       })
-      return { side: openingSide(layoutRef.current.items, hostId, term), width }
+      return { side: openingSide(layoutRef.current.items, hostId, term), width, ...under }
     },
     [expansionWidth, sideSetting]
   )
@@ -1050,6 +1059,31 @@ function CanvasBoard({
     // A selection may hold terms already expanded, drawn inside the new term (T120).
     nestExpansions: true
   })
+
+  /* The question of a new expansion, written where its card will stand. */
+  const { expandPrompt, closeExpandPrompt } = selection
+  const askedUnder = expandPrompt?.initialPlacement?.under
+  const askedItem = askedUnder && layout.items.get(askedUnder.cardId)
+  const askedRect = askedItem && !askedItem.behind ? askedItem.rect : undefined
+  const expandAt =
+    askedUnder && askedRect
+      ? { x: askedRect.x + askedRect.w / 2, y: askedRect.y + askedUnder.bottom + OVER_GAP }
+      : undefined
+  const cancelExpand = useCallback((): void => {
+    closeExpandPrompt()
+    if (askedUnder) focusCard(askedUnder.cardId, false, 'stay')
+  }, [askedUnder, closeExpandPrompt, focusCard])
+  // Its card is no longer the one being read, or is gone: there is nothing left to write under.
+  const askedLost = askedUnder !== undefined && !askedRect
+  useEffect(() => {
+    if (askedLost) closeExpandPrompt()
+  }, [askedLost, closeExpandPrompt])
+  const expandY = expandAt?.y
+  useEffect(() => {
+    if (expandY !== undefined) revealOnScreen({ y: expandY, h: EXPAND_DRAFT_HEIGHT })
+    // Only as it opens: from then on the view is the reader's.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [expandPrompt])
 
   /* ---- Presses ---- */
 
@@ -2269,6 +2303,14 @@ function CanvasBoard({
                   onSubmit={submitDraft}
                 />
               ) : null}
+              {expandAt ? (
+                <ExpandPrompt
+                  state={expandPrompt}
+                  inPlace={expandAt}
+                  onClose={closeExpandPrompt}
+                  onCancel={cancelExpand}
+                />
+              ) : null}
             </div>
             {showEmpty ? <CanvasEmpty /> : null}
             {tree !== 'closed' ? (
@@ -2350,7 +2392,8 @@ function CanvasBoard({
               setListMenu(null)
             }}
           />
-          <ExpandPrompt state={selection.expandPrompt} onClose={selection.closeExpandPrompt} />
+          {/* Transform's field, and an edited question's, still float by their text. */}
+          {askedUnder ? null : <ExpandPrompt state={expandPrompt} onClose={closeExpandPrompt} />}
           <ExpandSelectionBar state={selection.selectionBar} />
         </div>
       </HighlightNotesContext.Provider>

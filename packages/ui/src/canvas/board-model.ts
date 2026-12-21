@@ -46,6 +46,9 @@ export const NOTICE_MS = 4000
 export const NARROW_VIEW_PX = 1000
 export const EXPORT_SAVED_MS = 2000
 
+/** About how tall the field of a new expansion is, to bring it on screen as it opens. */
+export const EXPAND_DRAFT_HEIGHT = 130
+
 export const PASSAGE_PICK_TARGET =
   'Click the card that should receive this passage, or go to it and press Enter. Esc cancels.'
 export const PASSAGE_NO_TARGET = 'No card there, so the passage was not linked.'

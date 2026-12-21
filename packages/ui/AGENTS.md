@@ -105,9 +105,10 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   its buttons hidden); a branch looks square and dashed, an expansion tinted and round.
 - **An expansion being read lies over its host.** When the thread passes from a card into one of its
   expansions, the expansion lies over that card from the line under its term (`over`, #167 A), the rest
-  of the host dimmed under it (`under`: a mask from that height), and the cards above the host shrink to
-  stacked titles (`stacked`; the focus rule: "the thread behind can be reduced to titles and be
-  stacked, except the card where the expansion is from").
+  of the plane a layer behind (T94, `LinearItem.behind`): every layer keeps the whole flow it had while
+  it was read, dimmed level by level and out of reach but for a click that goes back to it, so going
+  deeper moves nothing (_focus_: "the thread behind can be fainted like gray, and their children as
+  well").
 - **Zooming out is the tree view, not a mode** (`CanvasTreeView`, `canvasTree`). − , the Tree button
   or Ctrl+wheel out ease it in from a larger size: every session's cards as a tree of what continues
   what. An expansion (or visual) stands at its card's level, on the side it has on the board, smaller
@@ -269,8 +270,13 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   through `handleCardKeyDown`, which falls back to `handleReadingKey`. Focus never scrolls the
   plane: drafts and editors focus with `preventScroll`, and the surface resets any scroll a focus causes.
 - **Canvas expansions are `ExpansionNode`s shown as cards, asked in the field and placed by the
-  layout.** Ctrl+E (or the selection bar's Expand) opens `ExpandPrompt` at the selection with a side
-  and width chip (`ExpandPlacement`: Alt+←/→ the side, Alt+Shift+←/→ the width, which brings its
+  layout.** Ctrl+E (or the selection bar's Expand) opens `ExpandPrompt` in place (_Convenient
+  Interaction of Canvas_: "The expansion prompt should be written on place instead of a pop-up
+  field"): a card on the plane, where and as wide as the expansion will be, under the last line of the
+  passage (`openingPlacement` measures it, `expandAt` places it, `inPlace` draws it). The host is not
+  dimmed until Enter, so it can be read while asking; a question begun stays until Enter, Esc or its
+  card is no longer read, a blank one goes with the next press elsewhere. Transform's field still
+  floats. It has a side and width chip (`ExpandPlacement`: Alt+←/→ the side, Alt+Shift+←/→ the width, which brings its
   length, T87). The chip starts on the side `openingSide` picks (T119): the one where a title level
   with the term has to move down less past what already stands there, else the term's half of the
   card; Enter makes the card at once (`expandSelection` → `canvas.expand`, which returns the

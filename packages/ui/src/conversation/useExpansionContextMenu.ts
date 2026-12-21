@@ -18,7 +18,7 @@ import { useUiHost } from '../host'
 import { isEditableTarget } from '../lib/editable'
 import { anchoredRange, isAnchoredRange, transformRange } from '../lib/markdown'
 import type { ContextMenuItem, ContextMenuState } from './ContextMenu'
-import type { ExpandPlacement, ExpandPromptState } from './ExpandPrompt'
+import type { ExpandOpening, ExpandPlacement, ExpandPromptState } from './ExpandPrompt'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
 import type { FramePopupAt } from './ExpansionFrame'
 import { confirmAction } from './confirm-action'
@@ -121,7 +121,7 @@ interface UseExpansionContextMenuOptions {
    * worked out from the passage when the field opens (T119: the side follows the term and the
    * titles already beside the card).
    */
-  defaultPlacement?: ExpandPlacement | ((passage: Range | null) => ExpandPlacement)
+  defaultPlacement?: ExpandPlacement | ((passage: Range | null) => ExpandOpening)
 }
 
 const isAnswer = (turn: Turn): boolean => turn.role === 'assistant'
@@ -141,7 +141,7 @@ const ATOM_SELECTOR = '[data-atom-start]'
 /** A board term (T120): its words have no per-character mapping, so an edge in it is its edge. */
 const TERM_SELECTOR = '[data-term-start]'
 const PILL_SELECTOR = '.queried[data-expansion-id]'
-const OVERLAY_SELECTOR = '.expand-selection-bar, #expandPrompt, #ctxMenu'
+const OVERLAY_SELECTOR = '.expand-selection-bar, #expandPrompt, .canvas-expand-draft, #ctxMenu'
 /** What one selection may reach across: a message of the chat, or a card. */
 const SELECTION_HOME = '[data-canvas-card], [data-turn-id]'
 const NOTICE_TIMEOUT_MS = 4000
@@ -769,6 +769,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         x: at.x,
         y: at.y,
         ...(pending.range ? { passage: pending.range } : {}),
+        about: pending.selection,
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
         ...(defaultPlacement

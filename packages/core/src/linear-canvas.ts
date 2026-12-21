@@ -35,8 +35,8 @@ export const MIN_TITLE_WIDTH = 160
 export const TITLE_HEIGHT = COLLAPSED_CARD_HEIGHT
 /** Between titles in one column. */
 const TITLE_GAP = 8
-/** Below the expanded term, where an expansion that is the main card begins. */
-const OVER_GAP = 6
+/** Below the expanded term, where an expansion that is the main card begins, and its question. */
+export const OVER_GAP = 6
 /** Where an expansion lies over its host while its term has not been measured. */
 const OVER_FALLBACK = 56
 
