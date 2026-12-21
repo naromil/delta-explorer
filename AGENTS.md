@@ -783,7 +783,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   `chat-guidance` with the request as a follow-up would send it, ending with the answer (the same
   pass decides whether notes are taken, T91; see the document base below).
   `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
-  the auto-loaded notes (so it leaves out what the user knows or silenced) for at most
+  the auto-loaded notes (so it leaves out what the user knows or silenced; on a canvas the newest marks they expanded
+  and silenced there are named too, `withGuidanceHistory`, so a Silence counts for the next answer and not only after the dream) for at most
   `guidanceMarkLimit(answer)` passages (one per `GUIDANCE_WORDS_PER_MARK` = 75 words, at least one; T64), each a _gray area_ (more information on the topic: from the original
   text, or the detail the answer did not cover) or a _conflict_ (information that strays from the
   topic, to encourage free exploration; T88, _Convenient Interaction of Canvas_: "We want more

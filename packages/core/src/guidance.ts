@@ -4,8 +4,8 @@
  * likely thinks), so they need less of their own judgement to know what to explore. A mark is
  * a decoration on the answer, by offsets like a highlight, on a range an expansion could take:
  * Expand opens an expansion there, Silence hides it. Both outcomes stay on the answer for the
- * curator. The same pass also sums the answer up in 40–80 words, the card's face when the
- * canvas is zoomed out (T80). Pure: the model reply is distrusted here and the renderer decides
+ * curator, and tell the next pass on the same canvas what was welcome (`guidanceHistory`). The same
+ * pass also gives the answer a title of about ten words (T83). Pure: the model reply is distrusted here and the renderer decides
  * what can anchor.
  */
 import type {
@@ -416,6 +416,49 @@ export function guidanceOutcomes(
     const belief = mark.belief ? { belief: mark.belief.ref } : {}
     return passage ? [{ passage, kind: mark.kind, status: mark.status, ...belief }] : []
   })
+}
+
+/** Marks the user answered in a conversation, newest last, each named as it was offered. */
+export interface GuidanceHistory {
+  expanded: string[]
+  silenced: string[]
+}
+
+/** How many of each the next pass is told about: the newest, as interests move. */
+const GUIDANCE_HISTORY_LIMIT = 6
+const HISTORY_PASSAGE_LIMIT = 80
+
+function answeredMarks(expansions: ExpansionNode[]): Array<[string, GuidanceMark[] | undefined]> {
+  return expansions.flatMap((node) => [
+    [node.answer, node.marks] as [string, GuidanceMark[] | undefined],
+    ...answeredMarks(node.children)
+  ])
+}
+
+/**
+ * Which marks of this conversation the user expanded and which they silenced, for the next pass
+ * to choose by. Marks still open say nothing: the user may simply not have come to them yet.
+ */
+export function guidanceHistory(turns: RichTextTurn[]): GuidanceHistory {
+  const history: GuidanceHistory = { expanded: [], silenced: [] }
+  for (const turn of turns) {
+    const sources: Array<[string, GuidanceMark[] | undefined]> = [
+      [turn.content, turn.marks],
+      ...answeredMarks(turn.expansions)
+    ]
+    for (const [source, marks] of sources) {
+      for (const mark of soundGuidanceMarks(marks, source.length)) {
+        if (mark.status === 'open') continue
+        const text = flattenMarkdown(source.slice(mark.start, mark.end)).replace(/\s+/g, ' ').trim()
+        if (text)
+          history[mark.status].push(`"${text.slice(0, HISTORY_PASSAGE_LIMIT)}" (${mark.question})`)
+      }
+    }
+  }
+  return {
+    expanded: history.expanded.slice(-GUIDANCE_HISTORY_LIMIT),
+    silenced: history.silenced.slice(-GUIDANCE_HISTORY_LIMIT)
+  }
 }
 
 /** What Expand or Silence on a Delta mark tells the belief note it named (#129). */

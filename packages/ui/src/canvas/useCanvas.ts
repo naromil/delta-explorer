@@ -41,6 +41,7 @@ import {
   expansionCardRequest,
   messageCardRequest,
   withAddedCardHistory,
+  withGuidanceHistory,
   withSpawnDistances
 } from '@delta/core/canvas-request'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
@@ -585,7 +586,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
 
   /**
    * The request that ends with the answer in `scope`, as the card asked it; null when gone.
-   * `placed` adds where a card on each side would land, for the guidance pass.
+   * `placed` adds what only the guidance pass needs: where a card on each side would land, and how
+   * the user answered the marks of this canvas so far.
    */
   const guidanceMessages = useCallback(
     (scope: GuidanceScope, source: string, placed = true): ProviderMessage[] | null => {
@@ -628,7 +630,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           : item.kind === 'expansion' && item.expansionId === scope.expansionId
       )
       const withDistances = owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
-      return [...withDistances, { role: 'assistant', content: source }]
+      return [...withGuidanceHistory(withDistances, turns), { role: 'assistant', content: source }]
     },
     []
   )

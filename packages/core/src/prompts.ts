@@ -648,6 +648,24 @@ export function buildCanvasAddedCardsNote(history: {
   return lines.join('\n')
 }
 
+/**
+ * How the user answered the guidance marks of this canvas so far, for choosing the next ones.
+ * Null before they answered any.
+ */
+export function buildGuidanceHistoryNote(history: {
+  expanded: string[]
+  silenced: string[]
+}): string | null {
+  const { expanded, silenced } = history
+  if (expanded.length + silenced.length === 0) return null
+  return [
+    'Passages you marked earlier on this canvas, with the question each offered:',
+    ...(expanded.length > 0 ? [`- they explored: ${expanded.join('; ')}`] : []),
+    ...(silenced.length > 0 ? [`- they dismissed: ${silenced.join('; ')}`] : []),
+    'When you next choose passages to mark, look for more of the kind they explored, and pass over the kind they dismissed, the same points in other words included. Do not mention this.'
+  ].join('\n')
+}
+
 export interface CanvasSourceExcerpt {
   title: string
   text: string

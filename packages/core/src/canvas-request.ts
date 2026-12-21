@@ -12,6 +12,7 @@ import type { CanvasCard, CanvasLink, CanvasMessageCard, CanvasPageCard } from '
 import { turnOwnerCard, turnsThroughCard, withCanvasContext, withCanvasSources } from './canvas'
 import { requestContext } from './canvas-context'
 import { addedCardHistory, spawnDistances } from './canvas-spawn'
+import { guidanceHistory } from './guidance'
 import { sourceExcerpts } from './canvas-selection'
 import type { ProviderMessage, Turn } from './conversation'
 import { serializeForChat } from './conversation'
@@ -21,6 +22,7 @@ import {
   buildExpandPromptedInstruction,
   buildExpandUserInstruction,
   buildCanvasAddedCardsNote,
+  buildGuidanceHistoryNote,
   buildCanvasSpawnNote,
   buildPageCanvasContextMessage,
   getSystemPrompt
@@ -60,6 +62,19 @@ export function withAddedCardHistory(
   cardId: string
 ): ProviderMessage[] {
   const note = buildCanvasAddedCardsNote(addedCardHistory(cards, turns, cardId))
+  const index = messages.findLastIndex((message) => message.role === 'user')
+  if (!note || index < 0) return messages
+  return messages.map((message, i) =>
+    i === index ? { ...message, content: `${message.content}\n\n${note}` } : message
+  )
+}
+
+/**
+ * Adds how the user answered the marks of this canvas to the newest user message, at request
+ * time only, for the guidance pass: a mark they silenced is heard at once, not after the dream.
+ */
+export function withGuidanceHistory(messages: ProviderMessage[], turns: Turn[]): ProviderMessage[] {
+  const note = buildGuidanceHistoryNote(guidanceHistory(turns))
   const index = messages.findLastIndex((message) => message.role === 'user')
   if (!note || index < 0) return messages
   return messages.map((message, i) =>

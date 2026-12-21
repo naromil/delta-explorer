@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   beliefFeedbackFor,
+  guidanceHistory,
   guidanceOutcomes,
   locateQuote,
   openGuidanceMarks,
@@ -19,6 +20,7 @@ import { restartExpansion } from '../src/rich-text'
 import {
   GUIDANCE_QUOTE_WORDS,
   GUIDANCE_WORDS_PER_MARK,
+  buildGuidanceHistoryNote,
   buildGuidanceInstruction,
   buildTitleInstruction,
   guidanceMarkLimit
@@ -270,6 +272,40 @@ describe('mark actions', () => {
       { passage: 'a lock and its key', kind: 'conflict', status: 'expanded' },
       { passage: 'loses', kind: 'gray-area', status: 'silenced' }
     ])
+  })
+
+  it('tell the next pass what was explored and dismissed, and nothing about marks left open', () => {
+    expect(buildGuidanceHistoryNote(guidanceHistory(turns))).toBeNull()
+    const nested: RichTextTurn[] = [
+      {
+        ...turns[0],
+        marks: [mark(0, 7, { question: 'Which ones?' }), mark(8, 13, { status: 'silenced' })],
+        expansions: [
+          {
+            ...node(5, 0, 7, 'An expansion answer here.'),
+            marks: [mark(3, 12, { status: 'expanded', question: 'How far?' })]
+          }
+        ]
+      }
+    ]
+    const history = guidanceHistory(nested)
+    expect(history.expanded).toEqual(['"expansion" (How far?)'])
+    expect(history.silenced).toHaveLength(1)
+    const note = buildGuidanceHistoryNote(history)!
+    expect(note).toContain('they explored: "expansion" (How far?)')
+    expect(note).not.toContain('Which ones?')
+  })
+
+  it('keep only the newest answers to marks in that note', () => {
+    const many = Array.from({ length: 9 }, (_, i) => ({
+      ...turns[0],
+      id: i + 1,
+      expansions: [],
+      marks: [mark(0, 7, { status: 'silenced' as const, question: `Question ${i}?` })]
+    }))
+    const { silenced } = guidanceHistory(many)
+    expect(silenced).toHaveLength(6)
+    expect(silenced.at(-1)).toContain('Question 8?')
   })
 
   it('go with an expansion answer that is regenerated', () => {
