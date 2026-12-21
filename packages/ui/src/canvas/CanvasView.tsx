@@ -1082,7 +1082,8 @@ function CanvasBoard({
 
   /* ---- Card actions ---- */
 
-  const { stopCard, regenerateCard, editCard, removeItems, exportCanvas, setCollapsed } = canvas
+  const { stopCard, regenerateCard, editCard, branchCard } = canvas
+  const { removeItems, exportCanvas, setCollapsed } = canvas
   const { undo, redo, setColor, addNote, updateNote } = canvas
   const { labelLink, reverseLink, setLinkContext } = canvas
 
@@ -1188,14 +1189,26 @@ function CanvasBoard({
     [aimAt, confirmReplacing, regenerateCard, setCollapsed]
   )
 
+  /**
+   * Edit and resend: a card nothing hangs from answers again in place. One with cards after or
+   * beside it stays as it is, and the question opens a branch under the same parent (T131).
+   */
   const handleEdit = useCallback(
-    async (id: string, question: string): Promise<boolean> => {
-      if (!(await confirmReplacing(id))) return false
+    (id: string, question: string): boolean => {
+      if (cascadeCardIds(cardsRef.current, id).size > 1) {
+        const branch = branchCard(id, question)
+        if (branch === null) {
+          showNotice('That passage is no longer available.')
+          return false
+        }
+        focusCard(branch, false, 'open')
+        return true
+      }
       editCard(id, question)
       if (id === mainRef.current) aimAt(id, 'open')
       return true
     },
-    [aimAt, confirmReplacing, editCard]
+    [aimAt, branchCard, editCard, focusCard, showNotice]
   )
 
   const handleUndo = useCallback(

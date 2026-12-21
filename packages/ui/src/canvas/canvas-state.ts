@@ -334,7 +334,10 @@ export interface CanvasState {
   ) => ExpandOutcome
   stopCard: (id: string) => void
   regenerateCard: (id: string) => void
+  /** Answers a card's question again in place, changed or not; what hangs from it goes. */
   editCard: (id: string, question: string) => void
+  /** Asks it again as a new card under the same parent, and returns that card's id (T131). */
+  branchCard: (id: string, question: string) => string | null
   /** Removes cards with what depends on them, frames (not what they hold) and links. */
   removeItems: (ids: ReadonlySet<string>) => void
 }

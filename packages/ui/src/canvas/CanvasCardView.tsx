@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type {
   CanvasExpansionCard,
   CanvasMessageCard,
@@ -268,6 +268,11 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
         : card.kind === 'expansion'
           ? toolActivity.notes.expansions.get(card.expansionId)
           : undefined
+  // Asked again, a card takes the size of a new one at once, before any text comes, so its shape
+  // says it was resent (T132).
+  useLayoutEffect(() => {
+    if (waiting && !editing) refit()
+  }, [waiting, editing, refit])
   const expansionId = card.kind === 'expansion' ? card.expansionId : undefined
   // A page is the text it was opened on: nothing to edit or answer again.
   const answered = card.kind !== 'page'

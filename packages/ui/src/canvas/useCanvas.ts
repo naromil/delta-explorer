@@ -19,11 +19,14 @@ import type {
   CanvasWebChat
 } from '@delta/core/canvas'
 import {
+  DEFAULT_EXPANSION_SIZE,
+  DEFAULT_MESSAGE_SIZE,
   DEFAULT_PAGE_SIZE,
   cascadeCardIds,
   BOTH_AXES,
   fitCardToAnswer,
   normalizeCanvasLayout,
+  openCardSize,
   withoutField,
   withSizeFixed
 } from '@delta/core/canvas'
@@ -1197,6 +1200,59 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     [regenerateCard, updateDoc]
   )
 
+  /**
+   * Asks a card's question again as a card of its own beside it (T131): a branch under the same
+   * parent, or another expansion of the same passage, with the same width, length and context.
+   * The card asked again keeps its answer and all that hangs from it. Null when it cannot.
+   */
+  const branchCard = useCallback(
+    (id: string, question: string): string | null => {
+      const { turns, layout } = docRef.current
+      const card = layout.cards.find((item) => item.id === id)
+      if (!card || card.kind === 'note' || card.kind === 'page') return null
+      const { x, y } = card.rect
+      const { w } = openCardSize(card)
+      if (card.kind === 'message') {
+        return ask(
+          { x, y, w, h: DEFAULT_MESSAGE_SIZE.h },
+          question,
+          card.parentId,
+          card.sources,
+          layout.links.flatMap((link) =>
+            link.to === id && link.context !== undefined
+              ? [{ ...withoutField(link, 'to'), context: link.context }]
+              : []
+          ),
+          {},
+          BOTH_AXES,
+          false,
+          turns.find((turn) => turn.id === card.userTurnId)?.answerLength
+        )
+      }
+      const location = findExpansionInTurns(turns, card.expansionId)
+      if (!location) return null
+      const { node, parent, turn } = location
+      const result = expand(
+        turn.id,
+        {
+          start: node.start,
+          end: node.end,
+          ...(parent ? { parentExpansionId: parent.id } : {})
+        },
+        question,
+        {
+          hostId: card.hostId,
+          rect: { x, y, w, h: DEFAULT_EXPANSION_SIZE.h },
+          unfixed: BOTH_AXES,
+          ...(card.side ? { side: card.side } : {})
+        },
+        node.answerLength
+      )
+      return result.ok ? (result.cardId ?? null) : null
+    },
+    [ask, expand]
+  )
+
   /* ---- Layout ---- */
 
   const {
@@ -1766,6 +1822,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     stopCard,
     regenerateCard,
     editCard,
+    branchCard,
     removeItems
   }
 }

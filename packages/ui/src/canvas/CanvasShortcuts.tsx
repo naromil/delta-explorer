@@ -48,7 +48,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['T'], what: 'Write a note after the card you read' },
       {
         keys: ['E'],
-        what: 'Edit the focused question and resend it, changed or not; or edit a note'
+        what: 'Edit the focused question and resend it, as a new branch if other cards hang from it; or edit a note'
       },
       {
         keys: ['Ctrl', 'T'],

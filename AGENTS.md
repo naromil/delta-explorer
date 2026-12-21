@@ -893,6 +893,12 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   "added 2 cards") becomes the notice (`transformUnchangedNotice`, `transformDoneNotice`); the
   cards come on `chat-transform-card` and the board places them beside the card once the reply is
   in, whatever became of the passage.
+- **Edit and resend never removes cards on the linear board (T131).** `handleEdit` in `CanvasView`
+  answers a card again in place (`editCard`) only while nothing hangs from it; with cards after or
+  beside it, `branchCard` in `useCanvas` asks the question as a new card under the same parent
+  (another expansion of the same passage for an expansion, a thread of its own for a first card).
+  A card asked again takes its waiting size before any text comes (T132: a layout effect in
+  `CanvasCardView` refits it). The free board still asks, then replaces.
 - **Cards of the thread touch, and what stands beside it is moved by side or order only (T97).**
   `linearLayout` leaves no gap between successive cards; a corner at a join is square when the
   neighbour is at least as wide, and an expansion over its host stays rounded. A fork's other
