@@ -6,6 +6,7 @@ import type { CanvasLinkContext, CanvasRect } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
 import { AnswerLengthChip } from '../conversation/AnswerLengthChip'
 import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
+import type { TypedQuestion } from './kept-drafts'
 
 export interface CanvasDraftSession {
   id: string
@@ -23,6 +24,10 @@ export interface CanvasDraftContext {
 }
 
 interface CanvasDraftProps {
+  draftKey: number
+  /** What was typed in it before its board left the screen. */
+  typed?: TypedQuestion
+  onTyped: (typed: TypedQuestion) => void
   rect: CanvasRect
   /** Its corners where it joins the card it continues. */
   square?: SquareEdges
@@ -119,6 +124,9 @@ function ContextChip({
 
 /** A drawn rectangle waiting for its question: the canvas's composer. */
 function CanvasDraft({
+  draftKey,
+  typed,
+  onTyped,
   rect,
   square,
   initialAnswerLength,
@@ -142,8 +150,10 @@ function CanvasDraft({
   onSubmit,
   onCancel
 }: CanvasDraftProps): React.JSX.Element {
-  const [question, setQuestion] = useState('')
-  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(initialAnswerLength)
+  const [question, setQuestion] = useState(typed?.question ?? '')
+  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
+    typed ? typed.answerLength : initialAnswerLength
+  )
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = question.trim()
   const asked = trimmed === '' && onPage ? LOOKUP_DEFAULT_QUERY : trimmed
@@ -151,8 +161,14 @@ function CanvasDraft({
 
   // Not autoFocus: that scrolls the clipped plane, which only the viewport may move.
   useEffect(() => {
-    inputRef.current?.focus({ preventScroll: true })
+    const input = inputRef.current
+    input?.focus({ preventScroll: true })
+    input?.setSelectionRange(input.value.length, input.value.length)
   }, [])
+
+  useEffect(() => {
+    onTyped({ key: draftKey, question, answerLength })
+  }, [answerLength, draftKey, onTyped, question])
 
   const submit = (): void => {
     if (canSend) onSubmit(asked, answerLength)

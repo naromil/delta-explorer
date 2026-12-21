@@ -106,6 +106,8 @@ import type { CanvasExportState } from '../CanvasChrome'
 import type { CanvasCardActions } from './CanvasCardView'
 import type { CanvasDraftContext } from '../CanvasDraft'
 import CanvasDraft from '../CanvasDraft'
+import { useKeepComposer, type KeptComposer } from '../kept-drafts'
+import { useKept } from '../../lib/kept'
 import CanvasFrameView from './CanvasFrames'
 import CanvasLinks from './CanvasLinks'
 import type { CanvasMinimapHandle } from './CanvasMinimap'
@@ -213,7 +215,10 @@ function FreeBoard({
   const surfaceRef = useRef<HTMLDivElement>(null)
   const [tool, setTool] = useState<CanvasTool>(cards.length === 0 ? 'answer' : 'select')
   const [gesture, setGesture] = useState<Gesture | null>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const keptComposer = useKept<KeptComposer<Draft>>(`composer:${canvas.canvasId}`)
+  const restoredTyped = keptComposer.restored?.typed
+  const [draft, setDraft] = useState<Draft | null>(keptComposer.restored?.draft ?? null)
+  const onTyped = useKeepComposer(draft, keptComposer)
   const draftRef = useRef(draft)
   useEffect(() => {
     draftRef.current = draft
@@ -255,7 +260,7 @@ function FreeBoard({
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null)
   const confirmingRef = useRef<ConfirmRequest | null>(null)
   const [surfaceBox, setSurfaceBox] = useState({ width: 0, height: 0 })
-  const draftKeyRef = useRef(0)
+  const draftKeyRef = useRef(restoredTyped?.key ?? 0)
   /** The card Enter replies to when no card has focus: the last one touched or asked. */
   const currentIdRef = useRef<string | null>(null)
   /* The Menu key's handler is made after the keyboard hook, so the hook reaches it through here. */
@@ -2728,6 +2733,9 @@ function FreeBoard({
             {draft && draftRect ? (
               <CanvasDraft
                 key={draft.key}
+                draftKey={draft.key}
+                typed={restoredTyped?.key === draft.key ? restoredTyped : undefined}
+                onTyped={onTyped}
                 rect={draftRect}
                 // Settings may name a length for every new card (#183).
                 initialAnswerLength={startingAnswerLength(preferences, undefined)}

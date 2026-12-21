@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
 import type { AnswerLength } from '@delta/core/answer-length'
@@ -24,6 +24,14 @@ export interface ExpandPlacement {
 export interface ExpandOpening extends ExpandPlacement {
   /** The card holding the passage, and how far below that card's top the passage ends. */
   under?: { cardId: string; bottom: number }
+}
+
+/** What stands in the field, not sent yet. */
+export interface TypedExpansion {
+  prompt: string
+  attachments: ImageAttachment[]
+  answerLength: AnswerLength | undefined
+  placement: ExpandPlacement | undefined
 }
 
 /** The top middle of the card the question will become, on a canvas's plane. */
@@ -59,6 +67,10 @@ export interface ExpandPromptState {
   allowImages?: boolean
   /** The field asks how to rewrite the selection (T90) rather than what to expand. */
   mode?: 'expand' | 'transform'
+  /** What was in it before its board left the screen; it goes on from there. */
+  typed?: TypedExpansion
+  /** Hears what is in the field, for a board that keeps it while it is away. */
+  onTyped?: (typed: TypedExpansion) => void
 }
 
 interface ExpandPromptProps {
@@ -87,11 +99,14 @@ function ExpandPromptPanel({
   const [position, setPosition] = useState<{ x: number; y: number } | null>(null)
   /** How far the passage has moved since the field opened on it. */
   const [shift, setShift] = useState({ x: 0, y: 0 })
-  const [attachments, setAttachments] = useState<ImageAttachment[]>([])
+  const { typed, onTyped } = state
+  const [attachments, setAttachments] = useState<ImageAttachment[]>(typed?.attachments ?? [])
   const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
-    state.initialAnswerLength
+    typed ? typed.answerLength : state.initialAnswerLength
   )
-  const [placement, setPlacement] = useState<ExpandPlacement | undefined>(state.initialPlacement)
+  const [placement, setPlacement] = useState<ExpandPlacement | undefined>(
+    typed?.placement ?? state.initialPlacement
+  )
   const allowImages = state.allowImages === true
   const { notice, busy, addFiles } = useImageAttachments(
     attachments,
@@ -158,6 +173,11 @@ function ExpandPromptPanel({
     }
   }, [state, onClose, onCancel, onPlane])
 
+  const report = useCallback((): void => {
+    onTyped?.({ prompt: inputRef.current?.value ?? '', attachments, answerLength, placement })
+  }, [answerLength, attachments, onTyped, placement])
+  useEffect(report, [report])
+
   const editing = state.initialPrompt !== undefined
   const transforming = state.mode === 'transform'
   // Lengths belong to answers: neither an edited question nor a rewrite offers one.
@@ -209,7 +229,8 @@ function ExpandPromptPanel({
         : 'Ask about it, or Enter to expand',
     'aria-label': transforming ? 'Transform' : editing ? 'Edit question' : 'Expand',
     autoComplete: 'off',
-    defaultValue: state.initialPrompt,
+    defaultValue: typed?.prompt ?? state.initialPrompt,
+    onInput: report,
     onPaste: handlePaste,
     title: offersLength ? ANSWER_LENGTH_KEYS_HINT : undefined,
     onKeyDown: (e: React.KeyboardEvent): void => {

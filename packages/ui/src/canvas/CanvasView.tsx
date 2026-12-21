@@ -60,6 +60,8 @@ import type { CanvasExportState } from './CanvasChrome'
 import type { CanvasCardActions } from './CanvasCardView'
 import type { CanvasDraftContext } from './CanvasDraft'
 import CanvasDraft from './CanvasDraft'
+import { useKeepComposer, type KeptComposer } from './kept-drafts'
+import { useKept } from '../lib/kept'
 import CanvasLinks from './CanvasLinks'
 import CanvasNoteView, { CanvasNoteDraft } from './CanvasNoteView'
 import CanvasOutline from './CanvasOutline'
@@ -210,7 +212,10 @@ function CanvasBoard({
   const { expansionWidth, expansionSide: sideSetting } = preferences
   const { cards, links, viewport, turns, setViewport, moveItems } = canvas
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const [draft, setDraft] = useState<Draft | null>(null)
+  const keptComposer = useKept<KeptComposer<Draft>>(`composer:${canvas.canvasId}`)
+  const restoredTyped = keptComposer.restored?.typed
+  const [draft, setDraft] = useState<Draft | null>(keptComposer.restored?.draft ?? null)
+  const onTyped = useKeepComposer(draft, keptComposer)
   const draftRef = useRef(draft)
   useEffect(() => {
     draftRef.current = draft
@@ -257,7 +262,7 @@ function CanvasBoard({
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null)
   const confirmingRef = useRef<ConfirmRequest | null>(null)
   const [surfaceBox, setSurfaceBox] = useState({ width: 0, height: 0 })
-  const draftKeyRef = useRef(0)
+  const draftKeyRef = useRef(restoredTyped?.key ?? 0)
   /** The card Enter replies to when no card has focus: the last one touched or asked. */
   const currentIdRef = useRef<string | null>(null)
   /* The Menu key's handler is made after the keyboard hook, so the hook reaches it through here. */
@@ -1056,6 +1061,7 @@ function CanvasBoard({
     // Only where the host can ask a model for it: the desktop, not the extension (T90).
     ...(host.transform ? { onTransform: canvas.transform } : {}),
     onLinkSelection: linkPassage,
+    keepFor: canvas.canvasId,
     // A selection may hold terms already expanded, drawn inside the new term (T120).
     nestExpansions: true
   })
@@ -2268,6 +2274,9 @@ function CanvasBoard({
               ) : draft && draftRect ? (
                 <CanvasDraft
                   key={draft.key}
+                  draftKey={draft.key}
+                  typed={restoredTyped?.key === draft.key ? restoredTyped : undefined}
+                  onTyped={onTyped}
                   rect={draftRect}
                   square={layout.draftSquare}
                   // A width carries a default length (T87): a narrower card is a shorter answer.

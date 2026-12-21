@@ -342,6 +342,10 @@ function App(): React.JSX.Element {
   const closeShortcuts = useCallback(() => setShowShortcuts(false), [])
 
   useEffect(() => {
+    /* As a click on the sidebar does: the field left behind saves, such as a note being written. */
+    const leaveField = (): void => {
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    }
     const handleShortcut = (e: KeyboardEvent): void => {
       if (!(e.ctrlKey || e.metaKey) || e.defaultPrevented) return
       const key = e.key.toLowerCase()
@@ -355,16 +359,19 @@ function App(): React.JSX.Element {
         setShowShortcuts((open) => !open)
       } else if (key === 'n') {
         e.preventDefault()
+        leaveField()
         setShowShortcuts(false)
         startNew()
       } else if (key === ',') {
         e.preventDefault()
+        leaveField()
         setShowShortcuts(false)
         setView('settings')
       } else {
         const index = viewKeyIndex(e, navEntries.length)
         if (index === null) return
         e.preventDefault()
+        leaveField()
         setShowShortcuts(false)
         setShowSearch(false)
         setView(navEntries[index].view)

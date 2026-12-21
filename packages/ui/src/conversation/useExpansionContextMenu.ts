@@ -18,7 +18,13 @@ import { useUiHost } from '../host'
 import { isEditableTarget } from '../lib/editable'
 import { anchoredRange, isAnchoredRange, transformRange } from '../lib/markdown'
 import type { ContextMenuItem, ContextMenuState } from './ContextMenu'
-import type { ExpandOpening, ExpandPlacement, ExpandPromptState } from './ExpandPrompt'
+import type {
+  ExpandOpening,
+  ExpandPlacement,
+  ExpandPromptState,
+  TypedExpansion
+} from './ExpandPrompt'
+import { useKept } from '../lib/kept'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
 import type { FramePopupAt } from './ExpansionFrame'
 import { confirmAction } from './confirm-action'
@@ -122,6 +128,22 @@ interface UseExpansionContextMenuOptions {
    * titles already beside the card).
    */
   defaultPlacement?: ExpandPlacement | ((passage: Range | null) => ExpandOpening)
+  /** The conversation whose half-written question, standing on the board, is kept while it is away. */
+  keepFor?: string
+}
+
+/** Whether the field stands on the board, under its passage, rather than floating over it. */
+const isStanding = (opening: ExpandOpening | ExpandPlacement): opening is ExpandOpening =>
+  'under' in opening && opening.under !== undefined
+
+/** A new expansion's question as it stood when its board left the screen. */
+interface KeptExpansion {
+  turnId: number
+  target: ExpansionTarget
+  selection: string
+  at: FramePopupAt
+  opening: ExpandOpening
+  typed: TypedExpansion
 }
 
 const isAnswer = (turn: Turn): boolean => turn.role === 'assistant'
@@ -663,8 +685,12 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     onLinkSelection,
     defaultAnswerLength,
     defaultPlacement,
+    keepFor,
     nestExpansions = false
   } = options
+  const { restored: keptExpansion, keep: keepExpansion } = useKept<KeptExpansion>(
+    keepFor === undefined ? null : `expansion:${keepFor}`
+  )
 
   // Submits happen after the menu opened; read the newest turns, not the
   // closure captured when the menu rendered.
@@ -761,10 +787,16 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   )
 
   const openPrompt = useCallback(
-    (pending: PendingSelection, at: FramePopupAt) => {
+    (pending: PendingSelection, at: FramePopupAt, kept?: KeptExpansion) => {
       pendingRef.current = pending
       setSelectionBar(null)
       tintPassage(pending.range)
+      const opening =
+        kept?.opening ??
+        (typeof defaultPlacement === 'function'
+          ? defaultPlacement(pending.range)
+          : defaultPlacement)
+      const { target, turnId, selection } = pending
       setExpandPrompt({
         x: at.x,
         y: at.y,
@@ -772,12 +804,18 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         about: pending.selection,
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
-        ...(defaultPlacement
+        ...(opening ? { initialPlacement: opening } : {}),
+        ...(kept ? { typed: kept.typed } : {}),
+        // Only a question standing on the board is kept; one in the floating field closes anyway.
+        ...(target && opening && isStanding(opening)
           ? {
-              initialPlacement:
-                typeof defaultPlacement === 'function'
-                  ? defaultPlacement(pending.range)
-                  : defaultPlacement
+              onTyped: (typed) => {
+                keepExpansion(
+                  typed.prompt.trim() === ''
+                    ? null
+                    : { turnId, target, selection, at, opening, typed }
+                )
+              }
             }
           : {}),
         // Enter on the field left blank is the plain define/explain answer (T84).
@@ -785,8 +823,23 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           submit(prompt.trim() ? prompt : undefined, attachments, answerLength, placement)
       })
     },
-    [allowImages, defaultAnswerLength, defaultPlacement, submit, tintPassage]
+    [allowImages, defaultAnswerLength, defaultPlacement, keepExpansion, submit, tintPassage]
   )
+
+  /* Once, when the board is back: its half-written question stands under the passage again. */
+  const openPromptRef = useRef(openPrompt)
+  useEffect(() => {
+    openPromptRef.current = openPrompt
+  }, [openPrompt])
+  useEffect(() => {
+    if (!keptExpansion) return
+    const { turnId, target, selection, at } = keptExpansion
+    const timer = window.setTimeout(
+      () => openPromptRef.current({ turnId, target, selection, range: null }, at, keptExpansion),
+      0
+    )
+    return () => window.clearTimeout(timer)
+  }, [keptExpansion])
 
   /** Confirms what goes with the passage, then rewrites it while its text stays tinted. */
   const runTransform = useCallback(
@@ -834,6 +887,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       setSelectionBar(null)
       const kept = range ? range.cloneRange() : null
       tintPassage(kept)
+      keepExpansion(null)
       setExpandPrompt({
         x: at.x,
         y: at.y,
@@ -848,7 +902,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           )
       })
     },
-    [runTransform, tintPassage, transformDefault]
+    [keepExpansion, runTransform, tintPassage, transformDefault]
   )
 
   const handleContextMenu = useCallback(
@@ -1275,6 +1329,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       if (!node) return
       setSelectionBar(null)
       tintPassage(null)
+      keepExpansion(null)
       setExpandPrompt({
         x: at.x,
         y: at.y,
@@ -1286,7 +1341,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         }
       })
     },
-    [confirmDroppingNested, onEditExpansion, tintPassage]
+    [keepExpansion, confirmDroppingNested, onEditExpansion, tintPassage]
   )
 
   const removeExpansion = useCallback(
@@ -1336,7 +1391,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   const closeExpandPrompt = useCallback(() => {
     tintPassage(null)
     setExpandPrompt(null)
-  }, [tintPassage])
+    keepExpansion(null)
+  }, [keepExpansion, tintPassage])
 
   return {
     ctxMenu,
