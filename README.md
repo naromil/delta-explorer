@@ -30,7 +30,7 @@ When you are not reading them, expansions wait beside the text as titles, level 
 
 ## Cards that draw
 
-When words explain something badly, the model adds a **visual card** next to its answer: function
+When words explain something badly, or you ask to see it, the model draws a **visual card** next to its answer: function
 graphs with sliders, step-by-step traces, charts, flows, timelines, networks, concept maps, and
 drawings of its own that move as you drag. You can drag **t** in the graph above and watch the slope
 change. The model writes a description and the app draws it; nothing it writes runs as code.
@@ -42,7 +42,7 @@ change. The model writes a description and the app draws it; nothing it writes r
   the others wait beside the thread as titles.
 - **Transform** (`Ctrl+T`) rewrites a passage in place: simpler, shorter, as a list, or however you ask.
 - **Guidance marks**, the dashed outlines, point at a few passages worth a closer look: where the answer
-  stops short (_Explore_), or where it pushes against what you probably think (_Delta_).
+  stops short (_Explore_), or where it opens onto something outside the topic (_Delta_).
 - **Zoom out** to see the whole conversation as a tree. Every step has a key; press `?` to see them.
 
 ## Prefer a plain chat?
@@ -66,7 +66,7 @@ the full chat.
 
 - **It learns how you learn.** A background pass turns your conversations into private markdown
   notes about what you know and how you like to be taught, and every answer reads them. You can
-  browse and edit the notes in the Knowledge view.
+  browse and edit the notes on the Memory page.
 - **Your own materials.** Drag notes, slides or PDFs onto a canvas or the chat box, and that
   conversation reads them (read-only) and cites the file and page.
 - **Links, read.** Paste a link into a question and the answer reads the page (or the PDF) and can

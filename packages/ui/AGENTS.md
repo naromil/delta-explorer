@@ -171,9 +171,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   context budget never trims the newest message. Expansions on the branch receive it too. Links
   added after an answer do not change that answer until it is asked again.
 - **The composer attaches context before anything exists.** `Draft.context` holds pending links;
-  `ask` turns them into real ones. A context link is drawn dashed. Dragging a card, a note or a card's `+` onto the draft links it
-  (`overDraft`, `linkToDraft`), and everything selected goes along; a dragged card then returns to
-  where it stood. A text box is an ordinary note dragged there. Links further up the branch show as
+  `ask` turns them into real ones. A context link is drawn dashed. On the free board a card or note
+  dragged onto the draft joins it too; here only Link… does. Links further up the branch show as
   inherited chips. A draft cannot send while a linked answer is streaming.
 - **The plane moves outside React, and only up and down.** The wheel and PgUp/PgDn go through
   `createViewportMotion` (frames eased with `chaseViewport` and painted directly, `data-moving` on the

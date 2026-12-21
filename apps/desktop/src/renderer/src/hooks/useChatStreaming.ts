@@ -161,7 +161,6 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
   conversationTitle: string
   /** Why the newest autosave of the open conversation failed, if it did. */
   saveError: string | null
-  /** Terms to underline per turn id. Session-only: never written to the conversation. */
   send: (content: string, attachments?: ImageAttachment[]) => void
   stop: () => void
   retry: (turnId: number) => void
