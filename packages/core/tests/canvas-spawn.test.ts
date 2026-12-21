@@ -2,6 +2,7 @@ import type { TidyItems } from '../src/canvas-tidy'
 import { describe, expect, it } from 'vitest'
 import type { CanvasCard, CanvasMessageCard } from '../src/canvas'
 import {
+  CARD_WIDTHS,
   cardWidthForAnswerLength,
   defaultAnswerLengthForWidth,
   normalizeCanvasLayout,
@@ -10,6 +11,7 @@ import {
 import {
   GUIDANCE_CARD_SIZES,
   SPAWN_SIZES,
+  VISUAL_WIDTHS,
   addedCardHistory,
   guidanceCardRect,
   soundSpawn,
@@ -245,6 +247,23 @@ describe('canvas tool instructions (T47)', () => {
     expect(text).not.toContain('never draw a diagram block')
     expect(text).toContain('may go right in your answer as a visual block')
     expect(text).toContain('canvas_add_visual instead when it is large')
+  })
+})
+
+describe('visuals in expansions and their width', () => {
+  it('tells an expansion to turn into the visual it is asked for, and an answer not', () => {
+    expect(buildCanvasToolInstructions(false, false, true)).toContain(
+      'turn the answer itself into the visual'
+    )
+    expect(buildCanvasToolInstructions(false)).not.toContain('turn the answer itself')
+    expect(buildCanvasToolInstructions(true)).toContain('Never draw with characters')
+  })
+
+  it('keeps the width the answer chose, on the card presets, and drops an unknown one', () => {
+    const visual = { kind: 'visual', title: 'Wide', content: 'x', relation: '' }
+    expect(soundSpawn({ ...visual, width: 'large' })).toEqual({ ...visual, width: 'large' })
+    expect(soundSpawn({ ...visual, width: 'huge' })).toEqual(visual)
+    expect(Object.values(VISUAL_WIDTHS).sort()).toEqual([...CARD_WIDTHS].sort())
   })
 })
 

@@ -174,6 +174,7 @@ const api = {
     messages: Array<{ role: string; content: string }>
     requestId: string
     role?: string
+    canvas?: { explore: boolean }
     materials?: string[]
   }) => ipcRenderer.send('chat-expand', payload),
   chatCancel: (requestId: string) => ipcRenderer.send('chat-cancel', requestId),

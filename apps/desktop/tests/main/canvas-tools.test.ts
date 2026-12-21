@@ -19,11 +19,13 @@ describe('canvas tools', () => {
     const reply = run(tools, 'canvas_add_visual', {
       title: 'Parabola',
       content: '```graph\ny = x^2\n```',
+      width: 'large',
       relation: 'graphed as'
     })
     run(tools, 'canvas_add_explore', { question: 'What is a vertex?', relation: 'has a' })
     expect(reply).toMatch(/Added/)
     expect(spawned.map((spawn) => spawn.kind)).toEqual(['visual', 'explore'])
+    expect(spawned[0]).toMatchObject({ width: 'large' })
   })
 
   it('pass the role of an exploration on, so the window can place it on its side', () => {

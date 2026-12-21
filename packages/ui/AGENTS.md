@@ -98,7 +98,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   right; a card's expansions stand on their `side` at the height of their term (`useLinearView`
   measures each term's offset in its host, `anchors`), sorted and padded down a column when they
   crowd; a visual the model drew (`visual`, laid out as an expansion) is shown whole beside the main
-  card. Only the thread and its direct children are laid out; a card with more hanging from it shows
+  card, and so is an expansion whose whole answer is a visual (`visualExpansionIds`, read from the
+  answer and never stored: one diagram block and at most a caption). Only the thread and its direct children are laid out; a card with more hanging from it shows
   `+N`, and Ctrl+click shows or folds its next level (`toggleFold`: `opened` for titles, `closed` for
   thread cards). A title is `face: 'title'` on the card view (`is-title`, styled like a collapsed card,
   its buttons hidden); a branch looks square and dashed, an expansion tinted and round.
@@ -191,7 +192,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   exploration waits until its answer completes (dropped if stopped or failed), then is asked as a
   continuation. Both continue the answering card (`parentId`), are marked `spawned`, and carry
   `relation`. A visual is also marked `visual` and laid out as an expansion of the answer, shown
-  whole beside it while it is the main card; an exploration is a branch, a predicted direction that
+  whole beside it, on the left until it is moved, while it is the main card, at the `width` the answer
+  chose for it (`VISUAL_WIDTHS`, the card presets); an exploration is a branch, a predicted direction that
   waits beside the answer as a title until it is switched on (←/→ or a click; #170), and its title
   says its `relation`. `spawnRect` still gives their size (`spawnRole`). A spawned card gets only the
   visual tool, so branching
@@ -201,8 +203,11 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   essay "Guided Learning and Exploration"), so a canvas saved with the old `suggestions` loses them at
   load (`soundCard`). Expand on a guidance mark makes its expansion card at once, on the side and at
   the width the guidance pass chose (`guidanceCardRect`; below counts as right), and reads it.
-  No tools means no cards: a tool-less model, an expand, or the extension's host (which ignores the
-  flag) answer as before. Claude Code reaches the tools over MCP like the memory tools.
+  An expansion's `chat-expand` carries `canvas: { explore: false }`, so it draws as an answer does:
+  asked to show something, its answer turns itself into the visual (`EXPANSION_VISUAL_RULE`), and a
+  visual it adds hangs from the expansion's card.
+  No tools means no cards: a tool-less model or the extension's host (which ignores the flag) answer
+  as before. Claude Code reaches the tools over MCP like the memory tools.
 - **The model chooses the answer's length; the card's height follows it, the width never** (the
   essays "Word Limit and Model Response" and _Convenient Interaction of Canvas_: "The width are not
   automatic and only manually set … The height is only automatically adjusted and should be

@@ -158,6 +158,7 @@ declare global {
         messages: Array<{ role: string; content: string }>
         requestId: string
         role?: string
+        canvas?: { explore: boolean }
         materials?: string[]
       }) => void
       chatCancel: (requestId: string) => void

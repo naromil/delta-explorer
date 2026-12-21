@@ -10,7 +10,7 @@
  * with `[Heading]` frames is stepped from one to the next.
  */
 import type { VisualBlockKind } from '@delta/core/prompts'
-import { VISUAL_BLOCK_SYNTAX } from '@delta/core/prompts'
+import { isVisualLanguage } from '@delta/core/visual-answer'
 import type { Fn } from './math-expression'
 import { compileExpression } from './math-expression'
 import type { GraphParam } from './sliders'
@@ -20,6 +20,7 @@ import { parseScene, sceneArranges } from './scene'
 
 export type { GraphParam } from './sliders'
 export { startValues } from './sliders'
+export { isVisualLanguage } from '@delta/core/visual-answer'
 
 export interface VisualItem {
   title: string
@@ -132,10 +133,6 @@ export interface LayoutVisual {
   kind: 'layout'
   caption?: string
   root: LayoutGroup
-}
-
-export function isVisualLanguage(language: string | undefined): language is VisualBlockKind {
-  return language !== undefined && Object.hasOwn(VISUAL_BLOCK_SYNTAX, language)
 }
 
 /** Markdown the model slipped in anyway: emphasis and code marks, and a leading list marker. */

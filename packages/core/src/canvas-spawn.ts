@@ -8,7 +8,13 @@
  */
 import type { CanvasArrangeResult } from './canvas-arrange'
 import type { CanvasCard, CanvasRect } from './canvas'
-import { cardRects, cardWidthForAnswerLength, rectClearOf, rectsOverlap } from './canvas'
+import {
+  CARD_WIDTHS,
+  cardRects,
+  cardWidthForAnswerLength,
+  rectClearOf,
+  rectsOverlap
+} from './canvas'
 import type { AnswerLength } from './prompts'
 import { tidySelection } from './canvas-tidy'
 import type { TidyItems } from './canvas-tidy'
@@ -24,6 +30,19 @@ export type ExploreRole = (typeof EXPLORE_ROLES)[number]
 /** Visuals always go below the answer they illustrate. */
 export type SpawnRole = ExploreRole | 'visual'
 
+/**
+ * The widths an answer may give the visual it adds (*Convenient Interaction of Canvas*: "Visual
+ * cards can have custom width mandated by their parent card"), on the presets every card keeps to.
+ */
+export const VISUAL_WIDTH_NAMES = ['small', 'medium', 'large', 'full'] as const
+export type VisualWidth = (typeof VISUAL_WIDTH_NAMES)[number]
+export const VISUAL_WIDTHS: Record<VisualWidth, number> = {
+  small: CARD_WIDTHS[3],
+  medium: CARD_WIDTHS[2],
+  large: CARD_WIDTHS[1],
+  full: CARD_WIDTHS[0]
+}
+
 export type CanvasSpawn =
   | {
       kind: 'explore'
@@ -33,7 +52,14 @@ export type CanvasSpawn =
       /** The length the model chose for the card's answer, with the width it carries (T123). */
       length?: AnswerLength
     }
-  | { kind: 'visual'; title: string; content: string; relation: string }
+  | {
+      kind: 'visual'
+      title: string
+      content: string
+      relation: string
+      /** The width the answer that added it chose; none keeps the usual one. */
+      width?: VisualWidth
+    }
 
 export function spawnRole(spawn: CanvasSpawn): SpawnRole {
   return spawn.kind === 'visual' ? 'visual' : (spawn.role ?? 'deeper')
@@ -45,6 +71,10 @@ function isAnswerLength(value: unknown): value is AnswerLength {
 
 function isExploreRole(value: unknown): value is ExploreRole {
   return typeof value === 'string' && (EXPLORE_ROLES as readonly string[]).includes(value)
+}
+
+function isVisualWidth(value: unknown): value is VisualWidth {
+  return typeof value === 'string' && (VISUAL_WIDTH_NAMES as readonly string[]).includes(value)
 }
 
 export const SPAWN_SIZES = {
@@ -87,7 +117,14 @@ export function soundSpawn(raw: unknown): CanvasSpawn | null {
   if (value.kind === 'visual' && typeof value.content === 'string') {
     const content = value.content.trim().slice(0, CONTENT_LIMIT)
     const title = clip(value.title, TITLE_LIMIT) || 'Visual'
-    return content ? { kind: 'visual', title, content, relation } : null
+    if (!content) return null
+    return {
+      kind: 'visual',
+      title,
+      content,
+      relation,
+      ...(isVisualWidth(value.width) ? { width: value.width } : {})
+    }
   }
   return null
 }

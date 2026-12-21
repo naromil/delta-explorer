@@ -26,8 +26,9 @@ export interface StreamRequest {
   messages: ProviderMessage[]
   role: 'chat' | 'lookup'
   /**
-   * A canvas card's answer: the model may add cards beside it, reported through `card`. A
-   * host without the canvas tools ignores this and the answer is plain text.
+   * A canvas card's answer, or an expansion's on a canvas (never `explore`): the model may draw
+   * and add cards beside it, reported through `card`. A host without the canvas tools ignores
+   * this and the answer is plain text.
    */
   canvas?: { explore: boolean }
   /**

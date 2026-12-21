@@ -785,6 +785,8 @@ export const CANVAS_TOOL_FIELDS = {
     'The follow-up question the new card answers, self-contained, as the user would ask it.',
   title: 'A short title for the visual card, a few words.',
   content: 'The card: one diagram block in the syntax described, optionally a one-line caption.',
+  width:
+    'How wide the card is, by what it shows: "small" for a cycle, a 2×2 matrix or a few boxes, "medium" for most graphs, charts and trees, "large" for a trace, network or scene with many parts, "full" (as wide as an answer) only for one that cannot be read narrower.',
   stage:
     'For a visual with stages or steps: how many times to press Next before the picture is taken; 0 is how the reader first sees it.',
   role: 'What the card is for, which decides where it goes: "background" for something your answer builds on that the user may not know (placed left of your answer), "deeper" for going further into a point (right, the default), "example" for a worked example or application (below).',
@@ -795,12 +797,28 @@ export const CANVAS_TOOL_FIELDS = {
 } as const
 
 /**
+ * *Convenient Interaction of Canvas*: "It is recommended for an expansion prompt asking for
+ * visuals to turn itself into a visual card completely so we can see it directly." The board shows
+ * such an answer whole (`isVisualAnswer`), which is why the caption stays short.
+ */
+const EXPANSION_VISUAL_RULE =
+  'This answer expands a passage the user selected. When they ask to see, draw, show, plot or animate something, turn the answer itself into the visual: exactly one diagram block and at most a one-line caption, whatever length was asked for, and no canvas_add_visual for it. The card is then shown whole beside the passage. When they also ask how or why, explain in words and put the diagram where it belongs in the explanation.'
+
+const NO_CHARACTER_DRAWING_RULE =
+  'Never draw with characters: no boxes, wires, arrows or trees made of text in a code block. Use the diagram block that shows it, a scene when no other does, and write a matrix or an equation as a formula.'
+
+/**
  * When the canvas tools are offered. Spawned exploration cards get only the visual tool, so
  * branching stays one level deep unless the user asks again.
  */
-export function buildCanvasToolInstructions(explore: boolean, preview = false): string {
+export function buildCanvasToolInstructions(
+  explore: boolean,
+  preview = false,
+  expansion = false
+): string {
   return [
     'Your answer appears in a card on an infinite canvas, and you can add cards beside it with the canvas tools.',
+    ...(expansion ? [EXPANSION_VISUAL_RULE] : []),
     'A small visual that belongs inside the explanation, read between two of your sentences (a quick graph, a short trace, a small diagram), may go right in your answer as a visual block. At most one per answer, and only when it says more than a sentence would.',
     'Put a visual in its own card with canvas_add_visual instead when it is large, needs room to explore (sliders, several steps), or stands on its own beside the answer.',
     `Use a visual, in either place, when seeing it helps the user learn: a graph when a function or rate is involved (with a slider when the effect of a quantity is the point), a chart for quantities, a trace for a procedure or a table of values, a network for how several things relate, a mermaid flowchart for a concept map, a diagram for a process, cycle, timeline, structure, comparison or classification, a scene for a setup or construction none of these draws, and a layout when two or three of these belong side by side. At most ${CANVAS_SPAWN_LIMITS.visual} visual cards per answer; usually zero or one visual in all.`,
@@ -814,6 +832,7 @@ export function buildCanvasToolInstructions(explore: boolean, preview = false): 
           `Before adding a visual whose look you cannot be sure of (a scene with many elements, a layout, a diagram placed by coordinates), draw it with canvas_preview_visual, look at the picture, and fix what reads badly: overlaps, labels cut off, something too small or out of view, a block that did not draw. At most ${CANVAS_PREVIEW_LIMIT} looks per answer; skip it for simple visuals.`
         ]
       : []),
+    NO_CHARACTER_DRAWING_RULE,
     'Call the tools before or while writing your answer, and refer to the cards naturally ("see the graph beside this") rather than describing the tool.',
     buildVisualBlockGuide()
   ].join('\n\n')

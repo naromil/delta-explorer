@@ -223,6 +223,15 @@ describe('the linear layout', () => {
     )
   })
 
+  it('shows an expansion whose answer is a visual as it shows a visual', () => {
+    const drawn = { visuals: new Set(['bx']) }
+    const read = linearLayout(input({ mainId: 'b', ...drawn })).items
+    expect(read.get('bx')).toMatchObject({ face: 'full', role: 'visual' })
+    const folded = linearLayout(input({ mainId: 'b', ...drawn, closed: new Set(['bx']) })).items
+    expect(folded.get('bx')?.face).toBe('title')
+    expect(linearLayout(input({ mainId: 'a', ...drawn })).items.get('bx')?.face).toBe('title')
+  })
+
   it("opens a title in place without its children, and folds a thread card's titles", () => {
     const { items } = linearLayout(input({ opened: new Set(['c']) }))
     const d = items.get('d')!.rect

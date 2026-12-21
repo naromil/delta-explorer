@@ -35,6 +35,7 @@ import { isSideCard, upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
 import { findExpansionInTurns, isHighlighted } from '@delta/core/rich-text'
 import type { ExpansionRange } from '@delta/core/rich-text'
+import { visualExpansionIds } from '@delta/core/visual-answer'
 import type { NoteReply } from '@delta/core/note-replies'
 import { HighlightNotesContext } from './highlight-notes'
 import type { HighlightNotesValue } from './highlight-notes'
@@ -296,7 +297,16 @@ function CanvasBoard({
     surfaceBox.width > 0
       ? surfaceBox.width - (outlineOpen ? OUTLINE_WIDTH : 0) - SIDE_EDGE * 2
       : undefined
-  const linear = useLinearView(drag.cards, draftShape, surfaceRef, room)
+  // Turns change with every chunk; the layout only when a card becomes a visual or stops being one.
+  const visualKey = useMemo(() => {
+    const ids = visualExpansionIds(turns)
+    return cards
+      .filter((card) => card.kind === 'expansion' && ids.has(card.expansionId))
+      .map((card) => card.id)
+      .join(' ')
+  }, [cards, turns])
+  const visuals = useMemo(() => new Set(visualKey.split(' ')), [visualKey])
+  const linear = useLinearView(drag.cards, draftShape, surfaceRef, visuals, room)
   const { layout, anchors, mainId, viewCards, setMain, toggleFold } = linear
   const { trackLayout, dragEnded, start: startDrag } = drag
   useLayoutEffect(() => trackLayout(layout), [layout, trackLayout])

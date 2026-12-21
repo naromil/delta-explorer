@@ -187,7 +187,17 @@ if (!hasSingleInstanceLock) {
       // A model that cannot use the tools still gets the auto-loaded notes.
       const agent = withWeb(
         withMaterials(
-          memoryAgentFor('answer'),
+          request.canvas
+            ? withCanvasTools(
+                memoryAgentFor('answer'),
+                {
+                  ...request.canvas,
+                  expansion: true,
+                  preview: modelImageSupport(ASSISTANT_ROLE) !== 'no'
+                },
+                (card) => safeSend(sender, 'chat-card', { requestId, card })
+              )
+            : memoryAgentFor('answer'),
           modelImageSupport(ASSISTANT_ROLE),
           request.materials
         ),
@@ -411,7 +421,7 @@ const ASSISTANT_ROLE: RoleId = 'chat'
 interface StreamPayload {
   requestId: string
   messages: ProviderMessage[]
-  /** A canvas card's answer, which may add cards beside itself. */
+  /** A canvas card's answer or a canvas expansion's, which may add cards beside itself. */
   canvas?: CanvasToolOptions
   /** The ids of the files and folders dropped on the asking conversation (T77). */
   materials: string[]

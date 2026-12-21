@@ -2,7 +2,7 @@ import { tool } from 'ai'
 import type { ToolSet } from 'ai'
 import { z } from 'zod'
 import type { ImageInput } from '@delta/core/messages'
-import { EXPLORE_ROLES, soundSpawn } from '@delta/core/canvas-spawn'
+import { EXPLORE_ROLES, VISUAL_WIDTH_NAMES, soundSpawn } from '@delta/core/canvas-spawn'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
 import {
   CANVAS_PREVIEW_LIMIT,
@@ -21,6 +21,8 @@ const CANVAS_EXTRA_STEPS =
 /** What a canvas send asks for: the visual tool always, the exploration tool unless spawned. */
 export interface CanvasToolOptions {
   explore: boolean
+  /** The answer is an expansion's, which may turn into a visual card itself. */
+  expansion?: boolean
   /**
    * Whether the model may look at a visual before adding it (#117 step 6): only a model that
    * reads images gets the tool, since it answers with a picture.
@@ -100,9 +102,11 @@ export function createCanvasTools(
       inputSchema: z.object({
         title: z.string().describe(CANVAS_TOOL_FIELDS.title),
         content: z.string().describe(CANVAS_TOOL_FIELDS.content),
+        width: z.enum([...VISUAL_WIDTH_NAMES]).describe(CANVAS_TOOL_FIELDS.width),
         relation
       }),
-      execute: ({ title, content, relation }) => add({ kind: 'visual', title, content, relation })
+      execute: ({ title, content, width, relation }) =>
+        add({ kind: 'visual', title, content, width, relation })
     }),
     ...(options.preview && preview
       ? {
@@ -157,7 +161,7 @@ export function withCanvasTools(
     ...agent,
     tools: { ...agent.tools, ...createCanvasTools(options, onSpawn, { toolImages }) },
     ...(options.preview ? { toolImages } : {}),
-    instructions: `${agent.instructions}\n\n${buildCanvasToolInstructions(options.explore, options.preview === true)}`,
+    instructions: `${agent.instructions}\n\n${buildCanvasToolInstructions(options.explore, options.preview === true, options.expansion === true)}`,
     maxSteps: agent.maxSteps + CANVAS_EXTRA_STEPS
   }
 }

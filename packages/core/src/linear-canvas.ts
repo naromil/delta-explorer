@@ -80,6 +80,8 @@ export interface LinearInput {
   opened: ReadonlySet<string>
   /** Cards of the thread whose titles the user folded, and visuals they folded to a title. */
   closed: ReadonlySet<string>
+  /** Expansion cards whose answer is a visual (`visualExpansionIds`), shown as visuals are. */
+  visuals?: ReadonlySet<string>
   /** Where each expansion card's term lies in its host, from the host's top. */
   anchors: ReadonlyMap<string, { top: number; bottom: number }>
   /** The composer, which stands in the thread after the card it continues. */
@@ -394,7 +396,7 @@ export function linearLayout(input: LinearInput): LinearLayout {
       for (const { id, top } of sides) {
         const side = byId.get(id)
         if (!side) continue
-        const visual = side.kind === 'message'
+        const visual = side.kind === 'message' || (input.visuals?.has(id) ?? false)
         // "Visual cards … can be displayed in full and closer to the main card instead of in
         // titles."
         const whole = visual && row.id === read && !closed.has(id)

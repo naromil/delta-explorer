@@ -44,7 +44,13 @@ import {
   withSpawnDistances
 } from '@delta/core/canvas-request'
 import type { CanvasSpawn } from '@delta/core/canvas-spawn'
-import { settleSpawns, soundSpawn, spawnRect, spawnRole } from '@delta/core/canvas-spawn'
+import {
+  VISUAL_WIDTHS,
+  settleSpawns,
+  soundSpawn,
+  spawnRect,
+  spawnRole
+} from '@delta/core/canvas-spawn'
 import type { GuidanceScope } from '@delta/core/guidance'
 import {
   placeGuidanceMarks,
@@ -478,10 +484,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const requestId = generateRequestId()
       requestsRef.current.set(requestId, { kind: 'expand', expansionId })
       if (messages) {
+        // It may draw, in its answer or in a card of its own, but does not branch further.
         host.expand({
           messages,
           requestId,
           role: 'chat',
+          canvas: { explore: false },
           materials: materialIds(metaRef.current.materials)
         })
       } else askElsewhere(requestId, asked)
@@ -1561,8 +1569,9 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       parent: CanvasCard,
       spawn: Extract<CanvasSpawn, { kind: 'visual' }>
     ): void => {
-      const rect = spawnRect(docRef.current.layout.cards, parent.id, 'visual')
-      if (!rect) return
+      const placed = spawnRect(docRef.current.layout.cards, parent.id, 'visual')
+      if (!placed) return
+      const rect = spawn.width ? { ...placed, w: VISUAL_WIDTHS[spawn.width] } : placed
       const userTurnId = allocateTurnId()
       const turnId = allocateTurnId()
       const card: CanvasCard = {
@@ -1573,8 +1582,10 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         turnId,
         parentId: parent.id,
         spawned: true,
-        // Laid out as an expansion of its parent, shown whole beside it (#170).
+        // Laid out as an expansion of its parent, shown whole beside it (#170): on the left, whatever
+        // its width, as expansions mostly stand on the right.
         visual: true,
+        ...(board === 'free' ? {} : { side: 'left' as const }),
         ...(spawn.relation ? { relation: spawn.relation } : {}),
         unfixed: { ...BOTH_AXES }
       }
@@ -1703,14 +1714,20 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       },
       card: ({ requestId, card: raw }) => {
         const request = requestsRef.current.get(requestId)
-        if (request?.kind !== 'send') return
         const spawn = soundSpawn(raw)
-        const parent = answeringCard(request.turnId)
-        if (!spawn || !parent) return
+        if (!request || !spawn) return
+        const parent =
+          request.kind === 'send'
+            ? answeringCard(request.turnId)
+            : docRef.current.layout.cards.find(
+                (card) => card.kind === 'expansion' && card.expansionId === request.expansionId
+              )
+        if (!parent) return
         if (spawn.kind === 'visual') {
           addVisual(parent, spawn)
           return
         }
+        if (request.kind !== 'send') return
         const held = pendingExploresRef.current.get(request.turnId) ?? []
         pendingExploresRef.current.set(request.turnId, [...held, spawn])
       },
@@ -1751,7 +1768,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       unsubscribe()
       listenerRef.current = null
     }
-  }, [host, requestFit, requestSave, syncStreaming, updateDoc])
+  }, [board, host, requestFit, requestSave, syncStreaming, updateDoc])
 
   return {
     noun,
