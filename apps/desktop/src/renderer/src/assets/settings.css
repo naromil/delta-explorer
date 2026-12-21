@@ -130,6 +130,15 @@
   }
 }
 
+/* Groups of the General tab */
+.settings-group + .settings-group {
+  margin-top: 40px;
+}
+
+.settings-group > .settings-section-title {
+  margin-bottom: 16px;
+}
+
 /* Sections */
 .settings-section {
   max-width: 900px;

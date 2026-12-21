@@ -124,9 +124,7 @@ function HomeView({
     <div className="view-shell">
       <div className="view-shell-header">
         <h1>Home</h1>
-        <p className="view-shell-subtitle">
-          An assistant that remembers what matters from your conversations.
-        </p>
+        <p className="view-shell-subtitle">Ease into something new, in an order of your own.</p>
       </div>
       <div className="view-shell-content">
         <div className="home-actions">
@@ -157,8 +155,10 @@ function HomeView({
               <BookIcon />
             </span>
             <span className="home-action-body">
-              <span className="home-action-title">Update memories</span>
-              <span className="home-action-desc">Curate your recent chats into notes.</span>
+              <span className="home-action-title">Read your memory</span>
+              <span className="home-action-desc">
+                The notes about how you learn, yours to correct.
+              </span>
             </span>
           </button>
           {features.lookup && (

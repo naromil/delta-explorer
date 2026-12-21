@@ -208,7 +208,8 @@ export const roleRegistry: Record<RoleId, RoleDef> = {
   },
   'kb-maintenance': {
     label: 'Memory Maintenance',
-    description: 'Model used to process and maintain the local knowledge base',
+    description:
+      'Reviews your conversations about once a day and keeps the notes about you in order',
     locked: false
   }
 }

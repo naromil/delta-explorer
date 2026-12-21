@@ -359,9 +359,7 @@ function Settings({ initialTab = 'general' }: { initialTab?: SettingsTab }): Rea
       <div className="settings-header">
         <div>
           <h2 className="settings-title">Settings</h2>
-          <p className="settings-subtitle">
-            Connections, model roles and look-up behaviour — changes save automatically.
-          </p>
+          <p className="settings-subtitle">Changes save automatically.</p>
         </div>
         <span
           className={`settings-save-status settings-save-status--${saveStatus}`}
@@ -433,9 +431,11 @@ function Settings({ initialTab = 'general' }: { initialTab?: SettingsTab }): Rea
           <div className="settings-section">
             <h3 className="settings-section-title">Delta Explorer</h3>
             <p className="settings-about-text">
-              An AI-powered desktop assistant that captures your screen, runs OCR, and provides
-              context-aware answers via the model of your choice.
+              Helps you ease into something new. Ask about it, expand the words you want to know
+              more about, and set up your own order in the new field. It remembers how you learn, in
+              notes you can read and correct, and answers through the model of your choice.
             </p>
+            <p className="settings-hint">Version {__APP_VERSION__}</p>
           </div>
         )}
       </div>

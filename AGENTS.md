@@ -416,6 +416,9 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   (`'global'` = system-wide, `'local'` = in-app fallback), and a failed write returns
   `{ success: false, error }`. The Settings view has no Save button: it autosaves both files on a
   500 ms debounce (baseline seeded after load, flushed on unmount) and shows a failed save inline.
+  The General tab stands in titled groups (`SettingsGroup`); a new setting goes into the group it belongs
+  to, the boards' ones by key (`<BoardSettings keys={[…]} />`), whose default is marked in the list from
+  `DEFAULT_BOARD_PREFERENCES`, never in the label's words.
 - **`providers.json` is never trusted as-is.** `loadModelConfig` runs it through
   `migrateModelConfig` (zod + migrations + repairs) and writes the repaired file back;
   `saveModelConfig` validates before writing and returns `{ ok, error }`. Keys are sealed on
@@ -460,7 +463,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   `Conversation.tsx`, "the chat view" or "chat window" in this file) is Plain chat, view
   `plain-chat`. `conversationLabel` names a conversation, from `ConversationMeta.board`; the extension
   keeps `CONVERSATION_SOURCE_LABELS`, having only the linear board and calling it a canvas. `App` holds
-  one `useCanvas` per board. `chatEnabled` and `lookupEnabled` (Settings → General → Features,
+  one `useCanvas` per board. `chatEnabled` and `lookupEnabled` (Settings → General → Other ways to ask,
   `FeatureToggles.tsx`) gate plain chat and look-up. Ctrl/Cmd+N starts another of what is open (a
   canvas on the canvas), and a chat from any other view; a saved plain chat or look-up opened from a
   history still shows in its view while switched off. While look-up is off

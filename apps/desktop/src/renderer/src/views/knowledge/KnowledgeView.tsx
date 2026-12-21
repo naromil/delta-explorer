@@ -32,7 +32,7 @@ function describeStatus(status: KbMaintenanceStatus | null): string {
     return 'Assign a model to Memory Maintenance to learn automatically.'
   }
   if (!status.enabled) {
-    return 'Automatic learning is off — turn it on in Settings → General.'
+    return 'The daily review is off. Turn it on in Settings → General, or press Analyze now.'
   }
   if (status.state === 'running') return 'Learning from your conversations…'
   if (status.pending > 0) {

@@ -44,7 +44,7 @@ function FeatureToggles(): React.JSX.Element {
 
   return (
     <div className="settings-section">
-      <label className="settings-label">Features</label>
+      <label className="settings-label">Plain chat and Look-up</label>
       {FEATURE_ROWS.map((row) => (
         <label key={row.key} className="toggle-row">
           <input
