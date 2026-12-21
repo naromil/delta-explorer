@@ -326,7 +326,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Stop/retry generation                    | `useChatStreaming.ts` (`stop`/`retry`) + `Conversation.tsx`, `Turn.tsx`                                                                                                                                                            |
 | Edit and resend a user message           | `useChatStreaming.ts` (`editMessage` → `truncateAndResend`) + `Turn.tsx`, `Conversation.tsx`                                                                                                                                       |
 | Delete the open conversation             | `useChatStreaming.ts` (`deleteConversation`) + `Conversation.tsx` toolbar                                                                                                                                                          |
-| App-wide shortcuts / search modal        | `App.tsx` (Ctrl/Cmd+N, K, `,` and `/`; `ConversationSearch` mount), the list in `components/KeyboardShortcuts.tsx`                                                                                                                 |
+| App-wide shortcuts / search modal        | `App.tsx` (Ctrl/Cmd+N, K, `,`, `/` and 1–9; `ConversationSearch` mount), the list in `components/KeyboardShortcuts.tsx`                                                                                                            |
 | Change chat auto-scroll                  | `ui/lib/stick-to-bottom.ts`                                                                                                                                                                                                        |
 | Renderer chat UI                         | `App.tsx`, `Conversation.tsx`, `Turn.tsx`, `ConversationSearch.tsx`                                                                                                                                                                |
 | Agent memory tools / document base       | `memory/store.ts` (ops + confinement), `memory/tools.ts` (tool set), `shared/prompts.ts` (rules)                                                                                                                                   |
@@ -997,7 +997,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   updated before `chatCancel`, so late chunks for a dropped id are no-ops rather than writes to
   a turn that no longer exists.
 - **App-level chat chrome.** `App.tsx` owns the Ctrl/Cmd+N (new chat, switches to Chat),
-  Ctrl/Cmd+K (search), Ctrl/Cmd+, (Settings) and Ctrl/Cmd+/ (shortcut list) listeners, the `ConversationSearch`
+  Ctrl/Cmd+K (search), Ctrl/Cmd+, (Settings), Ctrl/Cmd+/ (shortcut list) and Ctrl/Cmd+1 to 9 (the sidebar's
+  entries from the top, `hooks/view-keys.ts`; a view that is switched off has no number) listeners, the `ConversationSearch`
   modal, the `ShortcutsDialog` (`components/KeyboardShortcuts.tsx`, whose `SHORTCUTS` the Look-Up Guide
   renders too, so add a key there once) and the composer draft, so they
   work from every view and the draft survives `Conversation` unmounting. The window opens on the

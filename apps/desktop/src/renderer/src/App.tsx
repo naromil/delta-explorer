@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Settings, { type SettingsTab } from './views/settings/Settings'
 import { useFeatures, type Features } from './hooks/useFeatures'
 import Conversation from './components/conversation/Conversation'
@@ -12,6 +12,7 @@ import type { CanvasOptions } from '@delta/ui/canvas'
 import { ExpansionHistoryContext, ToolActivityContext } from '@delta/ui/conversation'
 import { useChatStreaming } from './hooks/useChatStreaming'
 import { useExpansionHistory } from './hooks/useExpansionHistory'
+import { viewKeyIndex } from './hooks/view-keys'
 import MemoryIndicator from './components/MemoryIndicator'
 import SidebarRecents from './components/SidebarRecents'
 import { ShortcutsDialog } from './components/KeyboardShortcuts'
@@ -229,7 +230,10 @@ function App(): React.JSX.Element {
   const { openCanvas, newCanvas } = canvas
 
   const features = useFeatures()
-  const navEntries = mainNavEntries.filter((entry) => !entry.feature || features[entry.feature])
+  const navEntries = useMemo(
+    () => mainNavEntries.filter((entry) => !entry.feature || features[entry.feature]),
+    [features]
+  )
 
   // A view switched off in Settings while open falls back to the chat. Only on the switch:
   // a saved chat or look-up opened from a history still shows in the chat view.
@@ -357,11 +361,18 @@ function App(): React.JSX.Element {
         e.preventDefault()
         setShowShortcuts(false)
         setView('settings')
+      } else {
+        const index = viewKeyIndex(e, navEntries.length)
+        if (index === null) return
+        e.preventDefault()
+        setShowShortcuts(false)
+        setShowSearch(false)
+        setView(navEntries[index].view)
       }
     }
     window.addEventListener('keydown', handleShortcut)
     return () => window.removeEventListener('keydown', handleShortcut)
-  }, [startNew])
+  }, [navEntries, startNew])
 
   return (
     <div className="app">
@@ -382,11 +393,11 @@ function App(): React.JSX.Element {
           <span className="sidebar-brand-name">Delta Explorer</span>
         </div>
         <nav className="sidebar-nav">
-          {navEntries.map((entry) => (
+          {navEntries.map((entry, index) => (
             <button
               key={entry.view}
               className={`sidebar-nav-item${view === entry.view ? ' active' : ''}`}
-              title={entry.label}
+              title={`${entry.label} (Ctrl+${index + 1})`}
               aria-current={view === entry.view ? 'page' : undefined}
               onClick={(e) => {
                 // A clicked tab lets go of focus, so Enter asks on the board rather than

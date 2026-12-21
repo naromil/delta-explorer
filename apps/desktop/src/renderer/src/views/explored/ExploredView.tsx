@@ -177,6 +177,22 @@ function ExploredView({ onOpenTerm, onOpenNote }: ExploredViewProps): React.JSX.
   const [query, setQuery] = useState('')
   const [focusedKey, setFocusedKey] = useState<string | null>(null)
   const itemRefs = useRef(new Map<string, HTMLLIElement>())
+  const filterRef = useRef<HTMLInputElement>(null)
+
+  /* Ctrl/Cmd+F goes to the filter, as it opens the find bar or the card search elsewhere. */
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.defaultPrevented) return
+      if (e.key.toLowerCase() !== 'f' || !filterRef.current) return
+      // A dialog over the page (the conversation search) keeps its keys.
+      if (document.activeElement?.closest('[aria-modal="true"]')) return
+      e.preventDefault()
+      filterRef.current.focus()
+      filterRef.current.select()
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -240,8 +256,10 @@ function ExploredView({ onOpenTerm, onOpenNote }: ExploredViewProps): React.JSX.
         ) : null}
         {terms.length > 0 && (
           <input
+            ref={filterRef}
             type="text"
             className="field explored-filter"
+            title="Filter terms (Ctrl+F)"
             placeholder="Filter terms"
             aria-label="Filter terms"
             value={query}

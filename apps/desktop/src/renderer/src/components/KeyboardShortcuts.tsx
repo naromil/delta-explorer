@@ -1,12 +1,20 @@
 import { useEffect, useRef } from 'react'
+import { viewKeyIndex } from '../hooks/view-keys'
 
 const SHORTCUTS: ReadonlyArray<{ keys: string[]; action: string }> = [
   {
     keys: ['Ctrl/Cmd', 'N'],
     action: 'Start a new chat from any view, or a new canvas on the canvas'
   },
+  {
+    keys: ['Ctrl/Cmd', '1', '…', '9'],
+    action: 'Open the sidebar’s views, counted from the top: 1 is Home, 2 is Chat'
+  },
   { keys: ['Ctrl/Cmd', 'K'], action: 'Search conversations' },
-  { keys: ['Ctrl/Cmd', 'F'], action: 'Find in the open conversation' },
+  {
+    keys: ['Ctrl/Cmd', 'F'],
+    action: 'Find in the open conversation, or filter the terms in Explored'
+  },
   { keys: ['Ctrl/Cmd', ','], action: 'Open Settings' },
   { keys: ['Ctrl/Cmd', '/'], action: 'Show these shortcuts from any view' },
   {
@@ -68,6 +76,7 @@ export function ShortcutsDialog({ onClose }: ShortcutsDialogProps): React.JSX.El
     closeRef.current?.focus()
     const handleKeyDown = (e: KeyboardEvent): void => {
       if ((e.ctrlKey || e.metaKey) && APP_KEYS.has(e.key.toLowerCase())) return
+      if (viewKeyIndex(e, 9) !== null) return
       // The view underneath (an answer's Stop, the canvas keys) must not act while this is open.
       e.stopPropagation()
       if (e.key === 'Escape') onClose()
