@@ -46,9 +46,10 @@ export const NOTICE_MS = 4000
 export const NARROW_VIEW_PX = 1000
 export const EXPORT_SAVED_MS = 2000
 
-export const PASSAGE_PICK_TARGET = 'Click the card that should receive this passage. Esc cancels.'
+export const PASSAGE_PICK_TARGET =
+  'Click the card that should receive this passage, or go to it and press Enter. Esc cancels.'
 export const PASSAGE_NO_TARGET = 'No card there, so the passage was not linked.'
-export const PASSAGE_ANOTHER = 'Click a different card to send this passage to.'
+export const PASSAGE_ANOTHER = 'That card holds this passage. Pick a different one to send it to.'
 export const PASSAGE_SOURCE_GONE = 'The card holding this passage is gone.'
 export const NO_CONTINUE_FAILED = 'Retry this answer before continuing it.'
 export const WAITING_PARENT = 'Waiting for the answer it continues…'

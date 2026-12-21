@@ -291,7 +291,7 @@ function CanvasBoard({
         : null,
     [draft]
   )
-  const { moveBeside } = canvas
+  const { addLink, moveBeside } = canvas
   const drag = useBesideDrag(cards, viewportRef, surfaceRef, moveBeside)
   const room =
     surfaceBox.width > 0
@@ -1053,22 +1053,35 @@ function CanvasBoard({
 
   /* ---- Presses ---- */
 
-  /** The click that ends Link…: the card under it receives the passage as context. */
-  const finishPassageLink = (e: React.PointerEvent): void => {
+  /** Ends Link…: the card picked, by a click or by Enter on it, receives the passage as context. */
+  const finishPassageLink = useCallback(
+    (id: string | null): void => {
+      if (!linkingPassage) return
+      const target = id === null ? undefined : cardsRef.current.find((card) => card.id === id)
+      if (target?.id === linkingPassage.from) {
+        showNotice(PASSAGE_ANOTHER)
+        return
+      }
+      setLinkingPassage(null)
+      if (!target) {
+        showNotice(PASSAGE_NO_TARGET)
+        return
+      }
+      const linkId = addLink(linkingPassage.from, target.id, linkingPassage.quote)
+      if (linkId !== null) select([linkId])
+    },
+    [addLink, linkingPassage, select, showNotice]
+  )
+  const handlePickPress = (e: React.PointerEvent): void => {
     if (!linkingPassage) return
     e.preventDefault()
     e.stopPropagation()
-    setLinkingPassage(null)
-    if (e.button !== 0) return
-    const id = (e.target as Element).closest('[data-canvas-card]')?.getAttribute('data-canvas-card')
-    const target = id ? cardsRef.current.find((card) => card.id === id) : undefined
-    if (!target || target.id === linkingPassage.from) {
-      showNotice(target ? PASSAGE_ANOTHER : PASSAGE_NO_TARGET)
-      if (target) setLinkingPassage(linkingPassage)
+    if (e.button !== 0) {
+      setLinkingPassage(null)
       return
     }
-    const linkId = canvas.addLink(linkingPassage.from, target.id, linkingPassage.quote)
-    if (linkId !== null) select([linkId])
+    const card = (e.target as Element).closest('[data-canvas-card]')
+    finishPassageLink(card?.getAttribute('data-canvas-card') ?? null)
   }
 
   // A press on the empty plane lets go of focus, so the board's keys work; it moves nothing.
@@ -1423,6 +1436,11 @@ function CanvasBoard({
   const handleCardKeyDown = useCallback(
     (e: React.KeyboardEvent, id: string): void => {
       const item = layoutRef.current.items.get(id)
+      if (e.key === 'Enter' && linkingPassage) {
+        e.preventDefault()
+        finishPassageLink(id)
+        return
+      }
       if (item?.behind) {
         // A card on a layer behind is only a way back to it, or to a title beside it (T114).
         if (e.key === 'Enter') {
@@ -1432,7 +1450,7 @@ function CanvasBoard({
         else if (!e.shiftKey) handleReadingKey(e, { ...readingKeys, moveBeside: () => {} })
         return
       }
-      if (e.key === ' ' && item && item.role !== 'main' && item.role !== 'thread') {
+      if (e.key === ' ' && item) {
         e.preventDefault()
         if (!e.repeat) toggleFold(id)
       } else if (e.key === 'Enter') {
@@ -1458,9 +1476,11 @@ function CanvasBoard({
     },
     [
       continueCard,
+      finishPassageLink,
       focusCard,
       goToSource,
       handleDelete,
+      linkingPassage,
       readingKeys,
       startNote,
       stepBeside,
@@ -1503,7 +1523,7 @@ function CanvasBoard({
     recentre,
     deleteSelection: () => deleteItems(selectedRef.current),
     editLinkLabel: setEditingLinkId,
-    compose,
+    compose: linkingPassage ? () => finishPassageLink(mainRef.current) : compose,
     stepThread,
     switchBranch,
     page,
@@ -1583,7 +1603,7 @@ function CanvasBoard({
         ? item?.face === 'title'
           ? 'Open it here'
           : 'Close it to its title'
-        : cardsRef.current.some((other) => upstreamOf(other) === id)
+        : cardsRef.current.some((other) => isSideCard(other) && upstreamOf(other) === id)
           ? item.hidden === 0
             ? 'Fold the titles beside it'
             : 'Show the titles beside it'
@@ -2105,7 +2125,7 @@ function CanvasBoard({
           <div
             ref={surfaceRef}
             className={surfaceClasses}
-            onPointerDownCapture={finishPassageLink}
+            onPointerDownCapture={handlePickPress}
             onPointerDown={(e) => {
               if (e.button !== 0 || (e.target as Element).closest('.canvas-card, .canvas-link-hit'))
                 return

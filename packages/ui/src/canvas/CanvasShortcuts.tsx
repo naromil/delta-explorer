@@ -20,7 +20,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
         keys: ['Ctrl', 'Click'],
         what: 'Open a title where it stands, or close it; on the thread, fold the titles beside a card'
       },
-      { keys: ['Space'], what: 'Open or close the focused title where it stands' },
+      {
+        keys: ['Space'],
+        what: 'The same on the focused card: open or close a title, or fold the titles beside a card'
+      },
       { keys: ['Click'], what: 'On a dimmed card behind: go back to it' },
       { keys: ['1', '…', '9'], what: 'Read the expansion with that number; B comes back' },
       { keys: ['B'], what: 'Back: from an expansion to its term, or to the previous card' },
@@ -58,6 +61,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       {
         keys: ['Ctrl', 'H'],
         what: 'Highlight the selected text with a note of your own in the margin; Esc keeps it plain'
+      },
+      {
+        keys: ['Ctrl', 'L'],
+        what: 'Send the selected text to another card as context: go to that card, then Enter'
       },
       {
         keys: ['Alt', '1', '2', '3'],

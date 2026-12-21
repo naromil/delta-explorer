@@ -101,7 +101,7 @@ function ExpandSelectionBar({
         <button
           type="button"
           className="expand-intent"
-          title="Send this passage as context to another card or the composer"
+          title="Send this passage as context to another card or the composer  (Ctrl+L)"
           onClick={onLink}
         >
           Link…

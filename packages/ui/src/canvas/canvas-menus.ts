@@ -31,7 +31,7 @@ export function cardMenuItems(
     ask: () => void
     note: () => void
     copy: () => void
-    /** What Ctrl+click does to this card, in words. */
+    /** What Space and Ctrl+click do to this card, in words. */
     fold: { label: string; toggle: () => void } | null
     side: { side: 'left' | 'right'; toggle: () => void } | null
     remove: () => void
@@ -50,7 +50,7 @@ export function cardMenuItems(
       ? [
           {
             label: actions.fold.label,
-            shortcut: 'Ctrl+click',
+            shortcut: 'Space',
             onSelect: actions.fold.toggle
           }
         ]
@@ -59,6 +59,7 @@ export function cardMenuItems(
       ? [
           {
             label: actions.side.side === 'right' ? 'Stand on the left' : 'Stand on the right',
+            shortcut: actions.side.side === 'right' ? 'Shift+←' : 'Shift+→',
             onSelect: actions.side.toggle
           }
         ]

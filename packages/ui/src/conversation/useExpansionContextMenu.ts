@@ -1148,6 +1148,24 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       return true
     }
 
+    /** Ctrl/Cmd+L links the selection to another card, where the view has cards. */
+    const runLinkShortcut = (): boolean => {
+      if (!onLinkSelection) return false
+      const live = readLiveSelection(turnsRef.current, canExpandTurnRef.current, nestExpansions)
+      if (!live?.anchors) return false
+      const position = selectionBarPosition(live.range)
+      const { frameId } = live.anchors
+      onLinkSelection({
+        turnId: live.turnId,
+        ...(frameId !== null ? { parentExpansionId: frameId } : {}),
+        text: live.text,
+        x: position?.x ?? 8,
+        y: (position?.bottom ?? 8) + 6
+      })
+      closeSelection()
+      return true
+    }
+
     /** Before the board's own keys: with text selected, the arrows are the selection's. */
     const handleSelectionKey = (e: KeyboardEvent): void => {
       if (e.defaultPrevented || e.isComposing || !moveSelectionEnd(e)) return
@@ -1162,6 +1180,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       if (key === 'e' && runShortcut()) e.preventDefault()
       else if (key === 't' && runTransformShortcut()) e.preventDefault()
       else if (key === 'h' && runHighlightShortcut()) e.preventDefault()
+      else if (key === 'l' && runLinkShortcut()) e.preventDefault()
     }
 
     // Where the app takes the key itself (the extension's commands), it reports it instead.
@@ -1189,6 +1208,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     openTransform,
     onTransform,
     onHighlight,
+    onLinkSelection,
     closeSelection,
     showNotice
   ])

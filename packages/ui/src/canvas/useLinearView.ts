@@ -216,6 +216,8 @@ export function useLinearView(
         return next
       }
     if (item.role === 'main' || item.role === 'thread') {
+      // With nothing beside it there is nothing to fold, and what comes later should show.
+      if (!cardsRef.current.some((card) => isSideCard(card) && upstreamOf(card) === id)) return
       setClosed((set) => having(!set.has(id))(set))
       return
     }

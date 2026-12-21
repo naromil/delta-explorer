@@ -100,7 +100,7 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   crowd; a visual the model drew (`visual`, laid out as an expansion) is shown whole beside the main
   card, and so is an expansion whose whole answer is a visual (`visualExpansionIds`, read from the
   answer and never stored: one diagram block and at most a caption). Only the thread and its direct children are laid out; a card with more hanging from it shows
-  `+N`, and Ctrl+click shows or folds its next level (`toggleFold`: `opened` for titles, `closed` for
+  `+N`, and Ctrl+click, or Space on the focused card, shows or folds its next level (`toggleFold`: `opened` for titles, `closed` for
   thread cards). A title is `face: 'title'` on the card view (`is-title`, styled like a collapsed card,
   its buttons hidden); a branch looks square and dashed, an expansion tinted and round.
 - **An expansion being read lies over its host.** When the thread passes from a card into one of its

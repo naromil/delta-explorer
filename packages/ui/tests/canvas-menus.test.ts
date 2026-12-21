@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationMeta, ConversationSource } from '@delta/core/conversation'
-import { historyMenuItems } from '../src/canvas/canvas-menus'
+import { cardMenuItems, historyMenuItems } from '../src/canvas/canvas-menus'
 
 function meta(id: string, source: ConversationSource, minute: number): ConversationMeta {
   const at = new Date(Date.UTC(2026, 11, 8, 12, minute)).toISOString()
@@ -89,5 +89,31 @@ describe('historyMenuItems', () => {
     ])
     expect(items[2].detail).toMatch(/^Plain chat · /)
     expect(items[3].detail).toMatch(/^Chat · /)
+  })
+})
+
+describe('cardMenuItems', () => {
+  it('names a key for everything it does ("at least one keyboard way of doing every operation")', () => {
+    const items = cardMenuItems(
+      {
+        kind: 'expansion',
+        id: 'x',
+        rect: { x: 0, y: 0, w: 480, h: 280 },
+        turnId: 2,
+        expansionId: 1,
+        hostId: 'a'
+      },
+      {
+        read: null,
+        ask: () => {},
+        note: () => {},
+        copy: () => {},
+        fold: { label: 'Open here', toggle: () => {} },
+        side: { side: 'right', toggle: () => {} },
+        remove: () => {}
+      }
+    )
+    expect(items.filter((item) => !item.shortcut).map((item) => item.label)).toEqual([])
+    expect(items.find((item) => item.label === 'Stand on the left')?.shortcut).toBe('Shift+←')
   })
 })
