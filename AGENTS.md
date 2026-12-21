@@ -519,6 +519,11 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     preferences are the exception: low stakes and easy to correct, so one remark is enough for a bold,
     broad rule in `index-learning.md` ("inferred (bold)"), rewritten when contradicted. What the user
     knows still needs evidence.
+  - **Diagram recipes.** Asked to remember how a kind of diagram is drawn, the notes pass saves the
+    block the user accepted in `diagrams/<kind>.md` (`DIAGRAM_RECIPES_DIR`; _Visual Card and
+    Symbolization_: "save the way of coding a custom type of diagrams into a skill file"). An answer
+    reads the one for the kind it is about to draw, and the dream never rewords a block. Nothing is
+    saved unasked: "Most users do not need one".
   - **Auto-loading.** A file directly in the root whose name starts with `index` is injected into
     every memory prompt (8k chars per file, 16k total). No other file ever is, including a nested
     `index.md`: the rest of the tree is listed by path and read on demand. The prompts state this rule
