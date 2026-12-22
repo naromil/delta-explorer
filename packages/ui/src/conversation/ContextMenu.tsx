@@ -65,7 +65,8 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
       previous?.focus?.()
       return
     }
-    previousFocusRef.current = document.activeElement as HTMLElement | null
+    // One list opened from another gives focus back to where the first was opened.
+    previousFocusRef.current ??= document.activeElement as HTMLElement | null
     itemRefs.current.find((item) => item && !item.disabled)?.focus()
   }, [state])
 
@@ -139,8 +140,9 @@ function ContextMenu({ state, onClose }: ContextMenuProps): React.JSX.Element | 
             role="menuitem"
             className={item.shortcut ? 'item item--keyed' : 'item item--stacked'}
             onClick={() => {
-              item.onSelect()
+              // Closed first: a choice may open a list of its own (Colour…, Width…).
               onClose()
+              item.onSelect()
             }}
           >
             <span>{item.label}</span>
