@@ -1294,6 +1294,11 @@ function CanvasBoard({
     [deleteItems]
   )
 
+  const handleDeleteInTree = useCallback(
+    (id: string): void => deleteItems(new Set([id])),
+    [deleteItems]
+  )
+
   const confirmReplacing = useCallback(
     (id: string): Promise<boolean> => {
       const dependents = cascadeCardIds(cardsRef.current, id).size - 1
@@ -2430,6 +2435,7 @@ function CanvasBoard({
                 onPick={pickInTree}
                 onClose={closeTree}
               />
+                onDelete={handleDeleteInTree}
             ) : null}
           </div>
 

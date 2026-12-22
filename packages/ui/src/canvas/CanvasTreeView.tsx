@@ -35,6 +35,8 @@ interface CanvasTreeViewProps {
   /** On its way out: it eases back to the size of the cards and takes no more input. */
   leaving: boolean
   onPick: (id: string) => void
+  /** Delete on a node: that card goes, not the one read before the tree was opened. */
+  onDelete: (id: string) => void
   /** Zooming in past the largest size goes back to reading. */
   onClose: () => void
 }
@@ -73,6 +75,7 @@ export default function CanvasTreeView({
   shape = 'beside',
   leaving,
   onPick,
+  onDelete,
   onClose
 }: CanvasTreeViewProps): React.JSX.Element {
   const nodes = useMemo(() => canvasTree(cards, shape), [cards, shape])
@@ -152,6 +155,12 @@ export default function CanvasTreeView({
     return () => cancelAnimationFrame(frame)
   }, [])
 
+  // A node deleted takes the focus with it; the card read then has it, so the arrows go on.
+  useEffect(() => {
+    if (leaving || document.activeElement !== document.body) return
+    buttonsRef.current.get(mainId ?? '')?.focus({ preventScroll: true })
+  }, [leaving, mainId, nodes])
+
   // In the tree view the wheel pans and Ctrl+wheel zooms; zooming in past the largest goes back.
   useEffect(() => {
     const tree = treeRef.current
@@ -215,6 +224,12 @@ export default function CanvasTreeView({
     }
   }
   const handleKeyDown = (e: React.KeyboardEvent, node: CanvasTreeNode): void => {
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault()
+      e.stopPropagation()
+      if (e.key === 'Delete' && !e.repeat) onDelete(node.id)
+      return
+    }
     const direction = ARROWS[e.key]
     if (!direction || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
     e.preventDefault()
