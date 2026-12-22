@@ -135,7 +135,7 @@ describe('memoryAgentFor', () => {
     expect(agent!.toolsRequired).toBe(false)
     expect(agent!.instructions).toMatch(/help this user improve/)
     expect(agent!.instructions).toMatch(/notes about the user are taken separately/)
-    expect(agent!.instructions).not.toContain(MEMORY_INBOX_FILE)
+    expect(agent!.instructions).not.toContain(`append to the root ${MEMORY_INBOX_FILE}`)
     expect(agent!.instructions).not.toMatch(/memory_edit|memory_write/)
   })
 

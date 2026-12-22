@@ -4,7 +4,12 @@ import { dirname, join } from 'path'
 import { app } from 'electron'
 import { writeFileAtomicSync } from '../services/atomic-file'
 import { confinePath, lstatOrNull, type ConfinedPath } from '../services/confined-path'
-import { AUTO_LOADED_MEMORY_PREFIX, type AutoLoadedMemory } from '@delta/core/prompts'
+import { waitingNotes, withInboxNote } from '@delta/core/memory-notes'
+import {
+  AUTO_LOADED_MEMORY_PREFIX,
+  MEMORY_INBOX_FILE,
+  type AutoLoadedMemory
+} from '@delta/core/prompts'
 
 /* ---- Memory document base ----
  * A tree of markdown files under `{userData}/memories/`, managed by the
@@ -138,13 +143,28 @@ export function memoryFiles(root: string): MemoryFile[] {
     if (files.length === MAX_BROWSED_FILES) break
     files.push({
       path: entry.relative,
-      autoLoaded: !entry.relative.includes('/') && isAutoLoadedName(entry.relative)
+      autoLoaded:
+        entry.relative === MEMORY_INBOX_FILE ||
+        (!entry.relative.includes('/') && isAutoLoadedName(entry.relative))
     })
   }
   return files
 }
 
-/** Every file named `index*` directly in the root, for the system prompt. Symlinks are skipped. */
+/** The inbox as it is, '' when there is none: a note never fails over a file not made yet. */
+function readInbox(root: string): string {
+  try {
+    return readMemory(root, MEMORY_INBOX_FILE)
+  } catch {
+    return ''
+  }
+}
+
+/**
+ * What every request is given: each file named `index*` directly in the root, then the notes
+ * waiting in the inbox, so what the user showed on one card reaches the next before the dream
+ * files it. Symlinks are skipped.
+ */
 export function readAutoLoadedMemories(root: string): AutoLoadedMemory[] {
   const paths = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isFile() && isAutoLoadedName(entry.name))
@@ -170,6 +190,8 @@ export function readAutoLoadedMemories(root: string): AutoLoadedMemory[] {
           : `${content.slice(0, limit)}\n… truncated; read the file for the rest, and shorten it`
     })
   }
+  const waiting = waitingNotes(readInbox(root))
+  if (waiting !== '') loaded.push({ path: MEMORY_INBOX_FILE, content: waiting })
   return loaded
 }
 
@@ -206,6 +228,15 @@ export function grepMemories(root: string, pattern: string, path = '.'): string 
 }
 
 /* ---- Write operations ---- */
+
+/** Adds one dated line to the inbox; false when it already says so. */
+export function addInboxNote(root: string, note: string, date: string): boolean {
+  const inbox = readInbox(root)
+  const next = withInboxNote(inbox, note, date)
+  if (next === inbox) return false
+  writeMemory(root, MEMORY_INBOX_FILE, next)
+  return true
+}
 
 /** Creates or replaces a file, creating its parent directories. */
 export function writeMemory(root: string, path: string, content: string): string {

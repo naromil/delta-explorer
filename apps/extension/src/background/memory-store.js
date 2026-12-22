@@ -6,7 +6,8 @@
  * no `..`, `.md` files only. There is deliberately no real filesystem behind
  * it. Operations are serialized so parallel tool calls cannot interleave. */
 
-import { AUTO_LOADED_MEMORY_PREFIX } from '../shared/prompts.js';
+import { waitingNotes } from '@delta/core/memory-notes';
+import { AUTO_LOADED_MEMORY_PREFIX, MEMORY_INBOX_FILE } from '../shared/prompts.js';
 
 const STORAGE_KEY = 'deltaMemories';
 export const MAX_MEMORY_FILE_CHARS = 32_000;
@@ -172,7 +173,7 @@ export function readMemory(path) {
   });
 }
 
-/** Every `index*` file directly in the root, for the system prompt. */
+/** Every `index*` file directly in the root, then the notes waiting in the inbox, for every request. */
 export function readAutoLoadedMemories() {
   return serialize(async () => {
     const state = await load();
@@ -191,6 +192,8 @@ export function readAutoLoadedMemories() {
         content: content.length <= limit ? content : `${content.slice(0, limit)}\n… truncated; read the file for the rest, and shorten it`
       });
     }
+    const waiting = waitingNotes(state.files[MEMORY_INBOX_FILE] ?? '');
+    if (waiting) loaded.push({ path: MEMORY_INBOX_FILE, content: waiting });
     return loaded;
   });
 }

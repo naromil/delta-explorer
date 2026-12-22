@@ -7,6 +7,7 @@
 import { normalizeCanvasLayout } from './canvas'
 import type { CanvasRecord, ConversationRecord, Turn } from './conversation'
 import { guidanceOutcomes } from './guidance'
+import { correctionsMaterial, localDate, type MemoryCorrection } from './memory-notes'
 import { noteId } from './note-replies'
 import {
   highlightPassage,
@@ -235,6 +236,12 @@ function threadHeader(thread: Thread): string {
   return `Thread ${thread.number}${continues}:`
 }
 
+/** The day of a conversation on the user's clock, which the notes are dated by. */
+export function materialDate(updatedAt: string | number): string {
+  const date = new Date(updatedAt)
+  return Number.isNaN(date.getTime()) ? String(updatedAt) : localDate(date)
+}
+
 /** One conversation as the curator reads it, and the keys of everything in it (T91). */
 export interface ConversationMaterial {
   text: string
@@ -290,7 +297,7 @@ export function buildConversationMaterial(
   const partial = (options.reviewed?.size ?? 0) > 0
   const parts: string[] = [
     `Title: ${record.title}`,
-    `Date: ${record.updatedAt}`,
+    `Date: ${materialDate(record.updatedAt)}`,
     `Source: ${record.source}`,
     // Belief notes cite the conversation each quote comes from.
     ...(options.beliefs ? [`Conversation id: ${record.id}`] : []),
@@ -448,7 +455,15 @@ export function buildConversationMaterial(
 /** Conversations in one curator pass are set apart by this line. */
 export const MATERIAL_SEPARATOR = '\n\n=====\n\n'
 
-/** The curator's request, after its system prompt. */
-export function buildKbMemoryRequest(materialsText: string): string {
-  return `Update the document base from these conversations, each set apart by a line of =====:\n\n${materialsText}`
+/** The curator's request, after its system prompt; what the user corrected by hand comes first. */
+export function buildKbMemoryRequest(
+  materialsText: string,
+  corrections: readonly MemoryCorrection[] = []
+): string {
+  const corrected = correctionsMaterial(corrections)
+  return [
+    `Today is ${localDate(new Date())}.`,
+    ...(corrected ? [corrected] : []),
+    `Update the document base from these conversations, each set apart by a line of =====:\n\n${materialsText}`
+  ].join('\n\n')
 }

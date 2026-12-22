@@ -12,7 +12,7 @@ import { beliefsForGuidance } from './beliefs'
 import { loadAppSettings } from './config'
 import { applyContextBudget } from './context-budget'
 import { fitImagesToSupport, modelImageSupport } from './image-support'
-import { canTakeNotes, takeNotes } from './memory/notes'
+import { canTakeNotes, keepNote, takeNotes } from './memory/notes'
 import { memoriesDir, readAutoLoadedMemories } from './memory/store'
 import { callProviderStream } from './provider'
 import { parseProviderMessages } from './streaming'
@@ -34,7 +34,9 @@ const NONE: GuidanceResult = { proposals: [] }
 
 interface GuidancePass {
   result: GuidanceResult
-  /** The exchange is worth a note: what the notes pass goes on from. */
+  /** What the exchange showed about the user, in one line. */
+  note?: string
+  /** The user asked to have something remembered or forgotten: what the notes pass goes on from. */
   notes?: { request: ProviderMessage[]; reply: string }
 }
 
@@ -77,7 +79,7 @@ async function runGuidancePass(raw: unknown): Promise<GuidancePass> {
     )) {
       reply += chunk
     }
-    const { title, proposals, notes } = parseGuidanceReply(reply)
+    const { title, proposals, note, remember } = parseGuidanceReply(reply)
     return {
       result: {
         ...(title ? { title } : {}),
@@ -85,7 +87,8 @@ async function runGuidancePass(raw: unknown): Promise<GuidancePass> {
           ? resolveProposalBeliefs(proposals, beliefs.offered).slice(0, limit * 2)
           : []
       },
-      ...(notesOn && notes ? { notes: { request, reply } } : {})
+      ...(notesOn && remember ? { notes: { request, reply } } : {}),
+      ...(notesOn && note && !remember ? { note } : {})
     }
   } catch (err) {
     console.warn('Could not mark guidance:', err)
@@ -97,7 +100,8 @@ async function runGuidancePass(raw: unknown): Promise<GuidancePass> {
  * The pass after an answer: `raw` is the conversation ending with that answer, as a follow-up
  * would send it. The assistant's model, without tools, names a few passages worth exploring and
  * gives the answer a title (T83); the user's auto-loaded notes let it skip what they know. It
- * also says whether the exchange is worth a note (T91), and if so the notes pass follows in the
+ * also keeps a note of what the exchange showed about the user (T91), in the same reply; only when
+ * they asked to have something remembered, corrected or forgotten does the notes pass follow in the
  * background, after this has answered. With guidance marks off it still runs for the title and
  * the notes, unless notes cannot be taken either. Never throws: a failure, a timeout or both
  * being off is simply no marks and no title.
@@ -109,9 +113,10 @@ export async function generateGuidance(
   raw: unknown,
   onNotes: (label: string | null) => void = () => {}
 ): Promise<GuidanceResult> {
-  const { result, notes } = await runGuidancePass(raw)
+  const { result, note, notes } = await runGuidancePass(raw)
   if (notes) void takeNotes(notes.request, notes.reply, onNotes).then(() => onNotes(null))
   else onNotes(null)
+  if (note) void keepNote(note)
   return result
 }
 

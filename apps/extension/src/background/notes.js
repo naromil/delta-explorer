@@ -6,6 +6,7 @@
  * an exchange is worth a note; the extension has none, so this pass decides that itself, and
  * usually ends after one short reply. Look-ups and page expansions wait for the dream (kb.js). */
 
+import { localDate } from '@delta/core/memory-notes';
 import { buildNotesInstruction } from '../shared/prompts.js';
 import { buildContextBudget } from './context.js';
 import { keepAlive } from './keep-alive.js';
@@ -24,7 +25,7 @@ async function runNotesPass(request, answer, role, target, onMemoryChanged) {
   const messages = [
     ...request,
     { role: 'assistant', content: answer },
-    { role: 'user', content: buildNotesInstruction(agent.instructions, false) }
+    { role: 'user', content: buildNotesInstruction(agent.instructions, localDate(new Date()), false) }
   ];
   await callProvider(await buildContextBudget(messages, target), role, {
     target,

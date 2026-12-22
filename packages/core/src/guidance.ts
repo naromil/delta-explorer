@@ -23,6 +23,7 @@ import { flattenMarkdown, validateInsertion } from './rich-text'
 import { GUIDANCE_QUOTE_WORDS_ACCEPTED } from './prompts'
 import { readerWordCount } from './words'
 import { beliefIdOf, soundGuidanceBelief } from './beliefs'
+import { soundNote } from './memory-notes'
 
 export const GUIDANCE_KINDS: readonly GuidanceKind[] = ['gray-area', 'conflict']
 const GUIDANCE_STATUSES: readonly GuidanceStatus[] = ['open', 'expanded', 'silenced']
@@ -54,11 +55,13 @@ export interface GuidanceResult {
 }
 
 /**
- * The reply as main reads it (T91): also whether the exchange is worth a note, which starts the
- * notes pass. Main keeps the flag; the UI is given a `GuidanceResult`.
+ * The reply as main reads it (T91): also the note it keeps about the user, and whether they asked
+ * to have something remembered, corrected or forgotten, which starts the notes pass. Main keeps
+ * both; the UI is given a `GuidanceResult`.
  */
 export interface GuidanceReply extends GuidanceResult {
-  notes?: boolean
+  note?: string
+  remember?: true
 }
 
 /** Where the marks live: a turn's content, or the answer of one expansion inside it. */
@@ -144,10 +147,12 @@ export function parseGuidanceReply(reply: string): GuidanceReply {
     if (typeof raw === 'object' && raw !== null && !Array.isArray(raw)) {
       const value = raw as Record<string, unknown>
       const title = soundTitle(value.title)
+      const note = soundNote(value.note)
       return {
         ...(title ? { title } : {}),
         proposals: parseProposals(value.marks),
-        ...(value.notes === true ? { notes: true } : {})
+        ...(note ? { note } : {}),
+        ...(value.remember === true ? { remember: true } : {})
       }
     }
   }

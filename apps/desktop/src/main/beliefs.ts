@@ -1,4 +1,5 @@
 import type { ConversationRecord } from '@delta/core/conversation'
+import { localDate } from '@delta/core/memory-notes'
 import type { ExpansionNode } from '@delta/core/rich-text'
 import type { ProviderMessage } from '@delta/core/messages'
 import type { BeliefNote, BeliefOutcome } from '@delta/core/beliefs'
@@ -123,12 +124,6 @@ export async function beliefsForGuidance(
     console.warn('Belief notes are unavailable for guidance:', err)
     return { text: '', offered: [] }
   }
-}
-
-/** Today on the user's clock, `YYYY-MM-DD`. */
-function localDate(now: Date): string {
-  const pad = (value: number): string => String(value).padStart(2, '0')
-  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 }
 
 /**

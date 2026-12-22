@@ -128,21 +128,28 @@ describe('the guidance reply', () => {
     expect(instruction).toContain(`at most ${GUIDANCE_QUOTE_WORDS} words`)
     expect(instruction).toContain('never a whole sentence')
   })
-  it('asks whether the exchange is worth a note only when notes can be taken (T91)', () => {
-    expect(buildGuidanceInstruction(2, [])).not.toContain('"notes"')
+  it('asks for a note about the user only when notes can be taken (T91)', () => {
+    expect(buildGuidanceInstruction(2, [])).not.toContain('"note"')
     const asked = buildGuidanceInstruction(2, [], '', { notes: true })
-    expect(asked).toContain('"notes": true or false')
+    expect(asked).toContain('"note": "the line, or empty", "remember": true or false')
     expect(asked).toContain('gray-area')
     const titleOnly = buildGuidanceInstruction(2, [], '', { marks: false, notes: true })
     expect(titleOnly).not.toContain('gray-area')
-    expect(titleOnly).toContain('"notes": true or false')
+    expect(titleOnly).toContain('"note": "the line, or empty", "remember": true or false')
     expect(titleOnly).toContain('{"title": "the title"')
   })
 
-  it('reads the notes flag, only when it is exactly true', () => {
-    expect(parseGuidanceReply('{"title": "T", "marks": [], "notes": true}').notes).toBe(true)
-    expect(parseGuidanceReply('{"title": "T", "marks": [], "notes": "yes"}').notes).toBeUndefined()
-    expect(parseGuidanceReply('{"title": "T", "notes": false}')).toEqual({
+  it('reads the note as one line, and a request to remember only when it is exactly true', () => {
+    expect(parseGuidanceReply('{"title": "T", "note": "Knows\\n FFT", "remember": false}')).toEqual(
+      {
+        title: 'T',
+        proposals: [],
+        note: 'Knows FFT'
+      }
+    )
+    expect(parseGuidanceReply('{"title": "T", "marks": [], "remember": true}').remember).toBe(true)
+    expect(parseGuidanceReply('{"title": "T", "remember": "yes"}').remember).toBeUndefined()
+    expect(parseGuidanceReply('{"title": "T", "note": "", "remember": false}')).toEqual({
       title: 'T',
       proposals: []
     })

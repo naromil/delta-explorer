@@ -203,7 +203,7 @@ describe('memoryFiles', () => {
     symlinkSync(join(root, 'inbox.md'), join(root, 'link.md'))
 
     expect(memoryFiles(root)).toEqual([
-      { path: 'inbox.md', autoLoaded: false },
+      { path: 'inbox.md', autoLoaded: true },
       { path: 'index-learning.md', autoLoaded: true },
       { path: 'topics/index.md', autoLoaded: false }
     ])
