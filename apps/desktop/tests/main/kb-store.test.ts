@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { NoteReply } from '@delta/core/note-replies'
 import { emptyKbState } from '../../src/shared/kb'
 
 const paths = vi.hoisted(() => ({ userData: '' }))
@@ -11,10 +12,16 @@ vi.mock('electron', () => ({
 }))
 
 import {
+  clearCorrections,
+  forgetConversation,
+  loadCorrections,
   loadKbState,
+  loadNoteReplies,
   loadReviewedKeys,
   migrateLegacyKbPrompt,
+  recordCorrection,
   saveKbState,
+  saveNoteReplies,
   saveReviewedKeys
 } from '../../src/main/kb/store'
 
@@ -25,6 +32,34 @@ describe('KB store', () => {
 
   afterEach(() => {
     rmSync(paths.userData, { recursive: true, force: true })
+  })
+
+  it('forgets a deleted conversation: its notes, their replies and what was read of it', () => {
+    const reply = (id: string, conversationId: string): NoteReply => ({
+      id,
+      conversationId,
+      title: 'T',
+      passage: 'P',
+      note: 'N',
+      reply: 'R',
+      at: '2026-12-20T00:00:00.000Z'
+    })
+    saveNoteReplies([reply('n1', 'chat_a'), reply('n2', 'chat_b')])
+    saveReviewedKeys({ chat_a: ['k1'], chat_b: ['k2'] })
+    expect(forgetConversation('chat_a')).toBe(true)
+    expect(loadNoteReplies().map((item) => item.id)).toEqual(['n2'])
+    expect(loadReviewedKeys()).toEqual({ chat_b: ['k2'] })
+    expect(forgetConversation('chat_a')).toBe(false)
+  })
+
+  it('keeps corrections until a pass has read them, and one made meanwhile for the next', () => {
+    recordCorrection('a.md', 'old', 'new')
+    recordCorrection('a.md', 'same', 'same')
+    const read = loadCorrections()
+    expect(read).toMatchObject([{ path: 'a.md', removed: 'old', added: 'new' }])
+    recordCorrection('b.md', 'gone', null)
+    clearCorrections(read)
+    expect(loadCorrections()).toMatchObject([{ path: 'b.md', removed: 'gone', deleted: true }])
   })
 
   it('starts empty', () => {

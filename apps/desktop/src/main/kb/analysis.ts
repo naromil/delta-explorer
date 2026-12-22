@@ -6,6 +6,7 @@ import {
   type ConversationMaterial,
   type MaterialOptions
 } from '@delta/core/dream-material'
+import type { MemoryCorrection } from '@delta/core/memory-notes'
 import { buildKbMemorySystemPrompt } from '@delta/core/prompts'
 import type { ProviderMessage } from '../provider'
 
@@ -31,9 +32,13 @@ export function buildSingleMaterial(
   return buildConversationMaterial(record, options).text
 }
 
-export function buildKbMemoryMessages(materialsText: string, beliefs = false): ProviderMessage[] {
+export function buildKbMemoryMessages(
+  materialsText: string,
+  beliefs = false,
+  corrections: readonly MemoryCorrection[] = []
+): ProviderMessage[] {
   return [
     { role: 'system', content: buildKbMemorySystemPrompt(beliefs) },
-    { role: 'user', content: buildKbMemoryRequest(materialsText) }
+    { role: 'user', content: buildKbMemoryRequest(materialsText, corrections) }
   ]
 }

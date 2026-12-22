@@ -12,7 +12,8 @@ import {
   type ConversationMaterial
 } from './analysis'
 import { packDreamBatches } from '@delta/core/dream-schedule'
-import { loadReviewedKeys, saveReviewedKeys } from './store'
+import type { MemoryCorrection } from '@delta/core/memory-notes'
+import { clearCorrections, loadCorrections, loadReviewedKeys, saveReviewedKeys } from './store'
 import { createNoteReplyTool, type PassNote } from './note-reply-tool'
 
 export const CURATOR_UNAVAILABLE_ERROR =
@@ -55,6 +56,7 @@ async function updateMemories(
   material: string,
   beliefs: boolean,
   notes: readonly PassNote[],
+  corrections: readonly MemoryCorrection[],
   signal?: AbortSignal
 ): Promise<string> {
   const memory = memoryAgentFor('curator')
@@ -65,7 +67,7 @@ async function updateMemories(
       ? { ...memory, tools: { ...memory.tools, ...createNoteReplyTool(notes) } }
       : memory
   return await callProvider(
-    buildKbMemoryMessages(material, beliefs),
+    buildKbMemoryMessages(material, beliefs, corrections),
     'kb-maintenance',
     signal,
     agent,
@@ -134,12 +136,16 @@ export async function runKbAnalysis(
     const notes = batch.flatMap(({ record, material }) =>
       material.notes.map((note) => ({ ...note, conversationId: record.id, title: record.title }))
     )
+    // What the user corrected by hand goes with the first pass, whatever its conversations.
+    const corrections = loadCorrections()
     const summary = await updateMemories(
       batch.map((item) => item.material.text).join(MATERIAL_SEPARATOR),
       beliefs,
       notes,
+      corrections,
       options.signal
     )
+    clearCorrections(corrections)
     changes.push({ title: batch.map((item) => item.record.title).join(', '), summary })
     if (options.markFed) {
       for (const { record, material } of batch) {

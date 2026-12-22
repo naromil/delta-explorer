@@ -1,4 +1,5 @@
 import { ipcMain, shell } from 'electron'
+import { recordCorrection } from '../kb/store'
 import {
   MAX_MEMORY_FILE_CHARS,
   memoriesDir,
@@ -12,6 +13,15 @@ import type { MemoryFile } from './store'
 import { broadcastMemoryUpdated } from './tools'
 
 export type MemoryResult<T = object> = ({ ok: true } & T) | { ok: false; error: string }
+
+/** The file as it stands before the user changes it; '' when it is not there yet. */
+function contentBefore(path: string): string {
+  try {
+    return readMemory(memoriesDir(), path)
+  } catch {
+    return ''
+  }
+}
 
 /** A refusal reads as written; anything else must not leak an absolute path. */
 function failure(err: unknown): { ok: false; error: string } {
@@ -49,19 +59,24 @@ export function registerMemoryIpcHandlers(): void {
 
   ipcMain.handle('memory-write', (_event, path: unknown, content: unknown): MemoryResult => {
     if (typeof content !== 'string') return { ok: false, error: 'Nothing to save.' }
+    const before = contentBefore(String(path))
     const result = attempt(() => {
       writeMemory(memoriesDir(), String(path), content)
       return {}
     })
+    // The dream reads what the user corrected, so it does not infer it back.
+    if (result.ok) recordCorrection(String(path), before, content)
     if (result.ok) broadcastMemoryUpdated()
     return result
   })
 
   ipcMain.handle('memory-remove', (_event, path: unknown): MemoryResult => {
+    const before = contentBefore(String(path))
     const result = attempt(() => {
       removeMemory(memoriesDir(), String(path))
       return {}
     })
+    if (result.ok) recordCorrection(String(path), before, null)
     if (result.ok) broadcastMemoryUpdated()
     return result
   })

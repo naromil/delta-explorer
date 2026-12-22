@@ -222,4 +222,18 @@ describe('memory-open-folder', () => {
       error: 'No application is registered'
     })
   })
+
+  it('keeps what the user corrected or deleted by hand for the next review', () => {
+    const corrections = (): unknown =>
+      JSON.parse(readFileSync(join(paths.userData, 'kb', 'corrections.json'), 'utf-8'))
+    seed('index-learning.md', 'Never tables.\nLikes graphs.\n')
+    seed('exam.md', 'Failed the exam.\n')
+    invoke('memory-write', 'index-learning.md', 'Tables are fine.\nLikes graphs.\n')
+    invoke('memory-remove', 'exam.md')
+    invoke('memory-remove', 'missing.md')
+    expect(corrections()).toMatchObject([
+      { path: 'index-learning.md', removed: 'Never tables.', added: 'Tables are fine.' },
+      { path: 'exam.md', removed: 'Failed the exam.', deleted: true }
+    ])
+  })
 })

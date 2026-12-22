@@ -8,7 +8,11 @@ const { callProvider, loadConversation, markConversationKbFed, memoryAgentFor, s
     callProvider: vi.fn(),
     loadConversation: vi.fn(),
     markConversationKbFed: vi.fn(),
-    kb: { reviewed: {} as Record<string, string[]>, replies: [] as unknown[] }
+    kb: {
+      reviewed: {} as Record<string, string[]>,
+      replies: [] as unknown[],
+      corrections: [] as unknown[]
+    }
   }))
 
 vi.mock('../../src/main/provider', () => ({ callProvider }))
@@ -20,6 +24,10 @@ vi.mock('../../src/main/kb/store', () => ({
   loadNoteReplies: () => structuredClone(kb.replies),
   saveNoteReplies: (replies: unknown[]) => {
     kb.replies = structuredClone(replies)
+  },
+  loadCorrections: () => structuredClone(kb.corrections),
+  clearCorrections: (read: unknown[]) => {
+    kb.corrections = kb.corrections.slice(read.length)
   },
   loadReviewedKeys: () => structuredClone(kb.reviewed),
   saveReviewedKeys: (keys: Record<string, string[]>) => {
@@ -54,6 +62,23 @@ function record(id: string, overrides: Partial<ConversationRecord> = {}): Conver
 
 describe('runKbAnalysis', () => {
   const agent = { tools: {}, instructions: 'memory rules', maxSteps: 25 }
+
+  it('gives the first pass what the user corrected by hand, once it succeeds only', async () => {
+    kb.reviewed = {}
+    kb.corrections = [
+      { path: 'index-learning.md', date: '2026-12-22', removed: 'Never tables.', added: '' }
+    ]
+    loadConversation.mockImplementation(async (id: string) => record(id))
+    callProvider.mockRejectedValueOnce(new Error('API error 500'))
+    await expect(runKbAnalysis([{ id: 'chat_a' }], { markFed: true })).rejects.toThrow('500')
+    expect(kb.corrections).toHaveLength(1)
+
+    await runKbAnalysis([{ id: 'chat_a' }], { markFed: true })
+    expect(callProvider.mock.calls[1][0][1].content).toContain('> Never tables.')
+    expect(kb.corrections).toEqual([])
+    await runKbAnalysis([{ id: 'chat_b' }], { markFed: true })
+    expect(callProvider.mock.calls[2][0][1].content).not.toContain('Never tables.')
+  })
 
   beforeEach(() => {
     callProvider.mockReset().mockResolvedValue('wrote profile.md')

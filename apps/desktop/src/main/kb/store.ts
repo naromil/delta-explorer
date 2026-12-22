@@ -3,6 +3,12 @@ import { readFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import { app } from 'electron'
 import { emptyKbState, normalizeKbState, type KbPersistedState } from '../../shared/kb'
 import { LEARNING_PREFERENCES_FILE } from '@delta/core/prompts'
+import {
+  correctionOf,
+  localDate,
+  soundCorrections,
+  type MemoryCorrection
+} from '@delta/core/memory-notes'
 import { soundNoteReplies, type NoteReply } from '@delta/core/note-replies'
 import { memoriesDir, writeMemory } from '../memory/store'
 import { writeFileAtomicSync } from '../services/atomic-file'
@@ -76,6 +82,56 @@ export function loadNoteReplies(): NoteReply[] {
 
 export function saveNoteReplies(replies: NoteReply[]): void {
   writeFileAtomicSync(join(kbDir(), 'note-replies.json'), JSON.stringify(replies, null, 1))
+}
+
+/**
+ * A deleted conversation takes its passages, the user's notes on them and the replies with it, and
+ * what the dream had read of it. True when a reply went.
+ */
+export function forgetConversation(id: string): boolean {
+  const { [id]: read, ...keys } = loadReviewedKeys()
+  if (read) saveReviewedKeys(keys)
+  const replies = loadNoteReplies()
+  const kept = replies.filter((reply) => reply.conversationId !== id)
+  if (kept.length === replies.length) return false
+  saveNoteReplies(kept)
+  return true
+}
+
+/* ---- What the user corrected by hand ---- */
+
+/** Changes made on the Memory page since the last dream, which reads them once. */
+export function loadCorrections(): MemoryCorrection[] {
+  try {
+    const path = join(kbDir(), 'corrections.json')
+    if (!existsSync(path)) return []
+    return soundCorrections(JSON.parse(readFileSync(path, 'utf-8')))
+  } catch (err) {
+    console.warn('Failed to read what you corrected in memory:', err)
+    return []
+  }
+}
+
+function saveCorrections(corrections: MemoryCorrection[]): void {
+  const path = join(kbDir(), 'corrections.json')
+  writeFileAtomicSync(path, JSON.stringify(soundCorrections(corrections), null, 1))
+}
+
+/** Keeps what a save or a delete (`after` null) changed. Never throws: the change itself stands. */
+export function recordCorrection(path: string, before: string, after: string | null): void {
+  try {
+    const correction = correctionOf(path, before, after, localDate(new Date()))
+    if (correction) saveCorrections([...loadCorrections(), correction])
+  } catch (err) {
+    console.warn('Failed to keep a correction for the next review:', err)
+  }
+}
+
+/** Drops the corrections a finished pass was given; one made meanwhile waits for the next. */
+export function clearCorrections(read: readonly MemoryCorrection[]): void {
+  if (read.length === 0) return
+  const done = new Set(read.map((item) => JSON.stringify(item)))
+  saveCorrections(loadCorrections().filter((item) => !done.has(JSON.stringify(item))))
 }
 
 /* ---- Legacy prompt ---- */

@@ -63,7 +63,8 @@ import {
 import { registerKbIpcHandlers } from './kb/handlers'
 import { registerMemoryIpcHandlers } from './memory/handlers'
 import { startKbAutoMaintenance, stopKbAutoMaintenance } from './kb/maintenance'
-import { migrateLegacyKbPrompt } from './kb/store'
+import { broadcastNoteReplies } from './kb/note-reply-tool'
+import { forgetConversation, migrateLegacyKbPrompt } from './kb/store'
 import { registerModelCatalogIpcHandlers } from './services/model-catalog'
 import { memoryAgentFor, withAutoLoadedMemories } from './memory/tools'
 import { closeRenderWindow, isRenderWindow } from './materials/render'
@@ -313,6 +314,7 @@ if (!hasSingleInstanceLock) {
       const holder = lookupHolding(id)
       if (holder && holder.window.webContents.id !== event.sender.id) holder.window.close()
       await deleteConversation(id)
+      if (forgetConversation(id)) broadcastNoteReplies()
     })
     ipcMain.handle('conversation-list', async () => {
       return await listConversations()

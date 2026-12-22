@@ -66,7 +66,7 @@ the full chat.
 
 - **It learns how you learn.** A background pass turns your conversations into private markdown
   notes about what you know and how you like to be taught, and every answer reads them. You can
-  browse and edit the notes on the Memory page.
+  browse and edit the notes on the Memory page, and what you correct or delete there stays that way.
 - **Your own materials.** Drag notes, slides or PDFs onto a canvas or the chat box, and that
   conversation reads them (read-only) and cites the file and page.
 - **Links, read.** Paste a link into a question and the answer reads the page (or the PDF) and can
