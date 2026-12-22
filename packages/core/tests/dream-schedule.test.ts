@@ -9,7 +9,10 @@ import {
   dreamCheckDelayMs,
   nextDreamAt,
   packDreamBatches,
-  selectUnfed
+  selectUnfed,
+  AUTO_BACKLOG_INTERVAL_MS,
+  continueDelayMs,
+  leftOfDream
 } from '../src/dream-schedule'
 
 const NOW = Date.parse('2026-12-14T12:00:00.000Z')
@@ -72,6 +75,19 @@ describe('dreamCheckDelayMs', () => {
     expect(dreamCheckDelayMs(NOW + 5 * 60_000, NOW)).toBe(5 * 60_000)
     expect(dreamCheckDelayMs(NOW + 10 * HOUR, NOW)).toBe(DREAM_CHECK_INTERVAL_MS)
     expect(dreamCheckDelayMs(NOW - HOUR, NOW)).toBe(0)
+  })
+})
+
+describe('the rest of a dream', () => {
+  it('leaves what was written after it began to the next one', () => {
+    const items = [{ at: 5 }, { at: 10 }, { at: 11 }, { at: NaN }]
+    expect(leftOfDream(items, 10, (item) => item.at)).toEqual([{ at: 5 }, { at: 10 }, { at: NaN }])
+  })
+
+  it('goes on shortly, or once the user has left the conversations alone', () => {
+    expect(continueDelayMs(null, 1000)).toBe(AUTO_BACKLOG_INTERVAL_MS)
+    expect(continueDelayMs(1000, 1000)).toBe(DREAM_QUIET_MS)
+    expect(continueDelayMs(0, 2 * DREAM_QUIET_MS)).toBe(AUTO_BACKLOG_INTERVAL_MS)
   })
 })
 

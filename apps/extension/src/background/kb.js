@@ -7,14 +7,16 @@
  * Timers are browser.alarms and everything the schedule needs is stored, because the browser
  * suspends an idle background page; a running pass keeps the page awake. */
 
-import { buildConversationMaterial, buildKbMemoryRequest, MATERIAL_SEPARATOR } from '@delta/core/dream-material';
+import { buildConversationMaterial, buildKbMemoryRequest, MATERIAL_SEPARATOR, materialDate } from '@delta/core/dream-material';
 import {
   AUTO_BACKLOG_INTERVAL_MS,
   AUTO_CONFIG_DELAY_MS,
   AUTO_STARTUP_DELAY_MS,
   autoRetryDelayMs,
+  continueDelayMs,
   DREAM_MAX_PASSES,
   dreamCheckDelayMs,
+  leftOfDream,
   nextDreamAt,
   packDreamBatches
 } from '@delta/core/dream-schedule';
@@ -58,7 +60,9 @@ function emptyState() {
     failedAttempts: 0,
     // When the last dream finished its queue, and whether one is still working through it.
     lastDreamAt: null,
-    continuing: false
+    continuing: false,
+    // When that dream began: what was written since waits for the next one.
+    dreamStartedAt: null
   };
 }
 
@@ -74,7 +78,8 @@ async function loadKbState() {
     lastError: iso(raw.lastError),
     failedAttempts: count(raw.failedAttempts),
     lastDreamAt: iso(raw.lastDreamAt),
-    continuing: raw.continuing === true
+    continuing: raw.continuing === true,
+    dreamStartedAt: iso(raw.dreamStartedAt)
   };
 }
 
@@ -168,7 +173,7 @@ function buildPageMaterial(group) {
   const newest = Math.max(...group.records.map((r) => r.timestamp || 0));
   const parts = [
     `Title: ${group.title || '(untitled page)'}`,
-    `Date: ${new Date(newest || Date.now()).toISOString()}`,
+    `Date: ${materialDate(newest || Date.now())}`,
     'Source: expansions on a web page',
     `Page: ${group.url || '(unknown)'}`,
     '---'
@@ -367,16 +372,27 @@ async function runDream() {
     if (!(await learningOn())) return;
     const state = await loadKbState();
     if (!state.continuing && (await dueAt(state)) > Date.now()) { await planNextCheck(); return; }
-    const items = await listItems({ unfedOnly: true });
-    pendingCount = items.length;
+    const startedAt = (state.continuing && Date.parse(state.dreamStartedAt)) || Date.now();
+    const all = await listItems({ unfedOnly: true });
+    pendingCount = all.length;
+    const items = state.continuing ? leftOfDream(all, startedAt, (item) => item.sortKey) : all;
     if (items.length === 0) {
-      if (state.continuing) await updateKbState({ continuing: false });
+      // The rest was written to meanwhile: this dream is done, unless it never read anything.
+      if (state.continuing) {
+        await updateKbState({ continuing: false, ...(state.failedAttempts === 0 ? { lastDreamAt: new Date().toISOString() } : {}) });
+      }
+      if (all.length > 0) await planNextCheck();
       return;
     }
+    await updateKbState({ dreamStartedAt: new Date(startedAt).toISOString() });
     await publishStatus();
     const result = await runExclusive(() => runKbAnalysis(items, { markFed: true, maxPasses: DREAM_MAX_PASSES }));
     const now = new Date().toISOString();
-    pendingCount = await countPending();
+    const waiting = await listItems({ unfedOnly: true });
+    pendingCount = waiting.length;
+    // A run that read nothing has nothing left it can read.
+    const unfinished = result.conversationsAnalyzed > 0
+      && leftOfDream(waiting, startedAt, (item) => item.sortKey).length > 0;
     await updateKbState({
       lastRunAt: now,
       ...(result.conversationsAnalyzed > 0 ? { lastLearnedAt: now } : {}),
@@ -384,10 +400,11 @@ async function runDream() {
       lastError: null,
       failedAttempts: 0,
       // The dream is over once its queue is; until then it continues shortly.
-      ...(pendingCount > 0 ? {} : { lastDreamAt: now }),
-      continuing: pendingCount > 0
+      ...(unfinished ? {} : { lastDreamAt: now }),
+      continuing: unfinished
     });
-    if (pendingCount > 0) schedule(AUTO_BACKLOG_INTERVAL_MS);
+    if (unfinished) schedule(continueDelayMs(await lastMaterialAt(), Date.now()));
+    else if (pendingCount > 0) await planNextCheck();
   } catch (err) {
     const failedAttempts = (await loadKbState()).failedAttempts + 1;
     // A failed dream is retried with backoff, still as the same dream.

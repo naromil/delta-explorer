@@ -220,6 +220,56 @@ describe('the dream (T91)', () => {
     expect(state.lastDreamAt).toBe(new Date().toISOString())
   })
 
+  it('leaves what the user writes while it runs to the next dream', async () => {
+    unfed = [chat('chat_a')]
+    h.runKbAnalysis.mockImplementation(async () => {
+      // The user came back meanwhile and asked something new in another conversation.
+      vi.setSystemTime(Date.now() + 60_000)
+      const now = new Date().toISOString()
+      unfed = [chat('chat_b', { updatedAt: now })]
+      savedListener?.(record('chat_b', { updatedAt: now }))
+      return { conversationsAnalyzed: 1, changes: [] }
+    })
+    vi.setSystemTime('2026-10-24T12:00:00.000Z')
+    startKbAutoMaintenance()
+    await settle()
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS + 5000)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    expect(state.lastDreamAt).not.toBeNull()
+
+    await vi.advanceTimersByTimeAsync(DREAM_INTERVAL_MS / 2)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(DREAM_INTERVAL_MS)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
+    expect(h.runKbAnalysis.mock.calls[1][0].map((meta) => meta.id)).toEqual(['chat_b'])
+  })
+
+  it('goes on with a long queue only once the user has left the conversations alone', async () => {
+    unfed = [chat('chat_a'), chat('chat_b')]
+    h.runKbAnalysis.mockImplementation(async (metas: Array<{ id: string }>) => {
+      unfed = unfed.filter((meta) => meta.id !== metas[0].id)
+      savedListener?.(record('chat_c'))
+      return { conversationsAnalyzed: 1, changes: [] }
+    })
+    startKbAutoMaintenance()
+    await settle()
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS)
+    await vi.advanceTimersByTimeAsync(DREAM_QUIET_MS - 1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(2)
+  })
+
+  it('ends when nothing left can be read, rather than looking again for good', async () => {
+    unfed = [chat('chat_broken')]
+    h.runKbAnalysis.mockResolvedValue({ conversationsAnalyzed: 0, changes: [] })
+    startKbAutoMaintenance()
+    await settle()
+    await vi.advanceTimersByTimeAsync(AUTO_STARTUP_DELAY_MS + 10 * AUTO_BACKLOG_INTERVAL_MS)
+    expect(h.runKbAnalysis).toHaveBeenCalledTimes(1)
+    expect(state.lastDreamAt).not.toBeNull()
+  })
+
   it('does not start a pass twice when two timers fire mid-scan', async () => {
     startKbAutoMaintenance()
     await settle()

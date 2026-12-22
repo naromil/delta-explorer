@@ -39,6 +39,25 @@ export function selectUnfed<T extends { kbFed: boolean }>(metas: T[]): T[] {
   return metas.filter((meta) => !meta.kbFed)
 }
 
+/**
+ * What is left of a dream that began at `startedAt`: the unread items saved before it did. What
+ * the user has written since belongs to the next dream; reading it now would be reading along
+ * with them, again after every answer.
+ */
+export function leftOfDream<T>(
+  unfed: readonly T[],
+  startedAt: number,
+  savedAt: (item: T) => number
+): T[] {
+  return unfed.filter((item) => !(savedAt(item) > startedAt))
+}
+
+/** When the rest of a dream goes on: shortly, but not while the user is in a session. */
+export function continueDelayMs(lastSaveAt: number | null, now: number): number {
+  const quiet = lastSaveAt === null ? 0 : lastSaveAt + DREAM_QUIET_MS - now
+  return Math.max(AUTO_BACKLOG_INTERVAL_MS, quiet)
+}
+
 function parsed(iso: string | null): number {
   const time = iso ? Date.parse(iso) : NaN
   return Number.isFinite(time) ? time : NaN

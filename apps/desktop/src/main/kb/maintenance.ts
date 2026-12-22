@@ -5,12 +5,13 @@ import { loadAppSettings, onAppConfigChanged, resolveRole } from '../config'
 import { listUnfedConversations, onConversationSaved } from '../conversations'
 import { runKbAnalysis } from './run'
 import {
-  AUTO_BACKLOG_INTERVAL_MS,
   AUTO_CONFIG_DELAY_MS,
   AUTO_STARTUP_DELAY_MS,
   autoRetryDelayMs,
+  continueDelayMs,
   DREAM_MAX_PASSES,
   dreamCheckDelayMs,
+  leftOfDream,
   nextDreamAt,
   selectUnfed
 } from '@delta/core/dream-schedule'
@@ -29,7 +30,8 @@ import { loadKbState, saveKbState } from './store'
  *   the app is open, and waits until no conversation was saved for `DREAM_QUIET_MS`;
  * - runs are serialized through one queue, shared with the manual Analyze buttons;
  * - a run makes at most `DREAM_MAX_PASSES` passes, then the queue continues on a short
- *   timer, so first-run history never becomes one huge call;
+ *   timer, so first-run history never becomes one huge call; a conversation the user goes on
+ *   with while a dream runs waits for the next one, so the dream never reads along with them;
  * - failures back off exponentially and land in `state.json` for the UI;
  * - nothing runs without a `kb-maintenance` model assignment.
  */
@@ -44,8 +46,11 @@ let unsubscribeConfig: (() => void) | null = null
 let activeRunController: AbortController | null = null
 /** The last conversation write this session; a dream waits until the user has left them alone. */
 let lastSaveAt: number | null = null
-/** A dream is draining its queue: the next run continues it without waiting for the day. */
-let continuing = false
+/**
+ * When the dream still draining its queue began, or null: the next run continues it without
+ * waiting for the day, with what was saved before then.
+ */
+let dreamStartedAt: number | null = null
 /** Invalidates startup probes and queue scans that straddle a stop. */
 let lifecycle = 0
 
@@ -69,6 +74,10 @@ function errorMessage(err: unknown): string {
 
 async function countPending(): Promise<number> {
   return selectUnfed(await listUnfedConversations()).length
+}
+
+function savedAt(meta: ConversationMeta): number {
+  return Date.parse(meta.updatedAt)
 }
 
 function dueAt(): number {
@@ -146,7 +155,7 @@ async function runDream(): Promise<void> {
     await refreshStatus()
     return
   }
-  if (!continuing && dueAt() > Date.now()) {
+  if (dreamStartedAt === null && dueAt() > Date.now()) {
     planNextCheck()
     return
   }
@@ -158,15 +167,23 @@ async function runDream(): Promise<void> {
   let controller: AbortController | null = null
 
   try {
-    const unfed = selectUnfed(await listUnfedConversations())
+    const startedAt = dreamStartedAt ?? Date.now()
+    const all = selectUnfed(await listUnfedConversations())
     // A stop landed while the queue was being read.
     if (generation !== lifecycle) return
-    pendingCount = unfed.length
+    pendingCount = all.length
+    const unfed = dreamStartedAt === null ? all : leftOfDream(all, startedAt, savedAt)
     if (unfed.length === 0) {
-      continuing = false
+      const state = loadKbState()
+      // The rest was written to meanwhile: this dream is done, unless it never read anything.
+      if (dreamStartedAt !== null && state.failedAttempts === 0) {
+        saveKbState({ ...state, lastDreamAt: new Date().toISOString() })
+      }
+      dreamStartedAt = null
       planNextCheck()
       return
     }
+    dreamStartedAt = startedAt
 
     const runController = new AbortController()
     controller = runController
@@ -183,8 +200,13 @@ async function runDream(): Promise<void> {
     if (runController.signal.aborted || generation !== lifecycle) return
 
     const now = new Date().toISOString()
-    pendingCount = await countPending()
+    const waiting = selectUnfed(await listUnfedConversations())
+    pendingCount = waiting.length
     if (runController.signal.aborted || generation !== lifecycle) return
+    // A run that read nothing has nothing left it can read: a record that does not load
+    // would otherwise keep the dream going for good.
+    const unfinished =
+      result.conversationsAnalyzed > 0 && leftOfDream(waiting, startedAt, savedAt).length > 0
     // A manual pass may have finished while this pass waited in the queue; keep
     // its learning event instead of restoring the snapshot taken before it.
     const state = loadKbState()
@@ -196,11 +218,13 @@ async function runDream(): Promise<void> {
       failedAttempts: 0,
       lastChanges: result.conversationsAnalyzed > 0 ? result.changes : state.lastChanges,
       // The dream is over once its queue is; until then it continues shortly.
-      lastDreamAt: pendingCount > 0 ? state.lastDreamAt : now
+      lastDreamAt: unfinished ? state.lastDreamAt : now
     })
-    continuing = pendingCount > 0
-    if (continuing) schedule(AUTO_BACKLOG_INTERVAL_MS)
-    else planNextCheck()
+    if (unfinished) schedule(continueDelayMs(lastSaveAt, Date.now()))
+    else {
+      dreamStartedAt = null
+      planNextCheck()
+    }
   } catch (err) {
     if (controller?.signal.aborted || generation !== lifecycle) return
     // Read the state as it is *now*: another pass may have finished while this
@@ -215,7 +239,6 @@ async function runDream(): Promise<void> {
       failedAttempts
     })
     // A failed dream is retried with backoff, still as the same dream.
-    continuing = true
     schedule(autoRetryDelayMs(failedAttempts))
   } finally {
     if (activeRunController === controller) activeRunController = null
@@ -296,7 +319,7 @@ export function resetKbMaintenanceForTests(): void {
   pendingCount = 0
   activeRunController = null
   lastSaveAt = null
-  continuing = false
+  dreamStartedAt = null
 }
 
 /* ---- Manual runs (Analyze / Re-Analyze) ---- */
