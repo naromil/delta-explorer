@@ -136,19 +136,30 @@ export function useBesideDrag(
         movePlace(null)
         setDragged(null)
       }
-      const up = (event: PointerEvent): void => {
-        if (event.pointerId !== pointerId) return
-        stop(true)
-        // The click of this release arrives before the next task; none arrives if it landed elsewhere.
+      // The click of a release arrives before the next task; none arrives if it landed elsewhere.
+      const released = (): void => {
         window.setTimeout(() => {
           endedRef.current = false
         }, 0)
       }
-      const cancelled = (): void => stop(false)
+      const up = (event: PointerEvent): void => {
+        if (event.pointerId !== pointerId) return
+        stop(true)
+        released()
+      }
+      const cancelled = (): void => {
+        stop(false)
+        endedRef.current = false
+      }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', up)
       window.addEventListener('pointercancel', cancelled)
-      stopRef.current = stop
+      // Ended by Esc, the button is still down: only the click of its release is part of the drag,
+      // not the next one, wherever that lands.
+      stopRef.current = (drop) => {
+        stop(drop)
+        if (dragging) window.addEventListener('pointerup', released, { once: true })
+      }
     },
     [movePlace, surfaceRef, viewportRef]
   )
