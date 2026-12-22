@@ -327,7 +327,8 @@ function ExpandPromptPanel({
       <div
         ref={panelRef}
         className="canvas-card canvas-card--expansion canvas-expand-draft"
-        style={{ left: inPlace.x - width / 2, top: inPlace.y, width }}
+        // Moved by its transform, which eases with the width: both sides then ease together (T140).
+        style={{ transform: `translate(${inPlace.x - width / 2}px, ${inPlace.y}px)`, width }}
         {...dropProps}
       >
         <div className="canvas-card-surface">
