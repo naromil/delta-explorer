@@ -1418,6 +1418,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       settlingRef.current.clear()
       setNoteLabels(NO_ACTIVITY_LABELS)
       setRewriting([])
+      rewriteTargetsRef.current.clear()
       undoStackRef.current = []
       redoStackRef.current = []
       syncHistory()
@@ -1439,7 +1440,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   }, [board, noun, refreshSessions, replaceDoc])
 
   const moveToOtherBoard = useCallback(async (): Promise<string | null> => {
-    if (requestsRef.current.size > 0) return null
+    // A passage being rewritten would find its answer gone, so it is waited for as an answer is.
+    if (requestsRef.current.size > 0 || rewriteTargetsRef.current.size > 0) return null
     const { id } = metaRef.current
     updateDoc((prev) => ({
       ...prev,
