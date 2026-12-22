@@ -283,11 +283,15 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   alike: `openingSide` (T119) takes the side where a title level with the term has to move down less
   past what already stands there, else the term's half of the card. Afterwards it is the user's:
   a drag, Shift+←/→ or the card's menu.
+- **What is dragged looks held (T142; the essay: "it should actually look like being dragged instead of
+  jumping instantly").** `useBesideDrag` moves the title with the pointer outside React and publishes
+  its place (`HeldCard`), so `CanvasLinks` keeps the term's line on it; the dashed slot glides to the
+  side it would land on, and card and line ease in on release.
 - **A new card's length and width are one choice (T142; the essay: "users only need to decide the
   length preset among the four, and the width will automatically match").** `LengthPicker` shows it in
   the composer and the expand field as four bars as wide as their cards; Alt+0–3 picks one and Alt+←/→
   steps. The composer's draft holds only the width, and its length is read from it. A finished card's
-  width changes alone (Alt+Shift+←/→), without asking again. The free board, whose cards are sized by
+  width changes alone (Width… in its menu, Alt+Shift+←/→), without asking again. The free board, whose cards are sized by
   hand, keeps the length chip.
   An expansion card from before has no `side`; `expansionSide` reads it from where it stood. The term
   stays in `ExpansionNode`; `CanvasLinks` draws the line from the term, measured relative to the scaled

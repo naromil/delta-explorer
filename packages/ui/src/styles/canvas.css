@@ -2708,6 +2708,16 @@
   cursor: grabbing;
 }
 
+.canvas-surface.is-linear .canvas-card.is-dragging .canvas-card-surface {
+  box-shadow: var(--shadow-3);
+}
+
+/* The line to the title in hand is on it, not easing after it; let go, both ease into the slot. */
+.canvas-links .is-held .canvas-link-line,
+.canvas-links .is-held .canvas-link-dot {
+  transition: none;
+}
+
 .canvas-drop-slot {
   position: absolute;
   top: 0;
@@ -2716,6 +2726,10 @@
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   pointer-events: none;
+  transition:
+    transform var(--canvas-settle) var(--canvas-ease),
+    width var(--canvas-settle) var(--canvas-ease),
+    height var(--canvas-settle) var(--canvas-ease);
 }
 
 .canvas-drop-slot.is-expansion,

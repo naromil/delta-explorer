@@ -1,4 +1,5 @@
 import type { CanvasBoardKind, CanvasCard, CanvasLinkContext } from '@delta/core/canvas'
+import { CARD_WIDTHS } from '@delta/core/canvas'
 import type { ConversationMeta, ConversationTarget } from '@delta/core/conversation'
 import { CONVERSATION_SOURCE_LABELS, conversationLabel } from '@delta/core/conversation'
 import type { ContextMenuItem } from '../conversation/ContextMenu'
@@ -34,6 +35,8 @@ export function cardMenuItems(
     /** What Space and Ctrl+click do to this card, in words. */
     fold: { label: string; toggle: () => void } | null
     side: { side: 'left' | 'right'; toggle: () => void } | null
+    /** Opens the list of widths; none for a card that has no presets. */
+    width: (() => void) | null
     remove: () => void
   }
 ): ContextMenuItem[] {
@@ -64,8 +67,27 @@ export function cardMenuItems(
           }
         ]
       : []),
+    ...(actions.width
+      ? [{ label: 'Width…', shortcut: 'Alt+Shift+←/→', onSelect: actions.width }]
+      : []),
     { label: 'Delete', shortcut: 'Del', onSelect: actions.remove }
   ]
+}
+
+const WIDTH_NAMES: Readonly<Record<(typeof CARD_WIDTHS)[number], string>> = {
+  720: 'Full',
+  560: 'Wide',
+  480: 'Medium',
+  400: 'Narrow'
+}
+
+/** The widths a finished answer may take, narrowest first; it is not asked again. */
+export function widthMenuItems(current: number, set: (w: number) => void): ContextMenuItem[] {
+  return [...CARD_WIDTHS].reverse().map((w) => ({
+    label: WIDTH_NAMES[w],
+    ...(w === current ? { detail: 'as it is' } : {}),
+    onSelect: () => set(w)
+  }))
 }
 
 /** Only an answer's branch can receive context, and a note has no branch of its own to send. */

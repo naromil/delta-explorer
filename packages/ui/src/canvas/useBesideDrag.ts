@@ -3,6 +3,8 @@
  * another place among the branches of its fork. "We can't drag expansions into specific position
  * however, they are either left or right", so while the title follows the pointer the layout already
  * stands as the drop would leave it, with a dashed slot where the title will land. Esc puts it back.
+ * What is in hand stays attached: the line to its term follows it (`HeldCard`), and the slot glides
+ * from side to side ("it should actually look like being dragged instead of jumping instantly").
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { RefObject } from 'react'
@@ -14,10 +16,24 @@ import { besideMoveAt, movedBeside } from '@delta/core/linear-canvas'
 /** How far the pointer goes before a press on a title is a drag rather than a click. */
 const DRAG_SLOP = 5
 
+/** The dragged card's place on the plane, which moves with the pointer and outside React. */
+export interface HeldPlace {
+  id: string
+  x: number
+  y: number
+}
+
+/** Where the dragged card is, for `useSyncExternalStore`; null when nothing is dragged. */
+export interface HeldCard {
+  get: () => HeldPlace | null
+  subscribe: (heard: () => void) => () => void
+}
+
 export interface BesideDrag {
   /** The cards as a drop right now would leave them; the canvas's own when nothing is dragged. */
   cards: CanvasCard[]
   draggedId: string | null
+  held: HeldCard
   start: (e: React.PointerEvent, id: string) => void
   /** Ends the drag and changes nothing; null when nothing is dragged. */
   cancel: (() => void) | null
@@ -39,7 +55,23 @@ export function useBesideDrag(
   surfaceRef: RefObject<HTMLDivElement | null>,
   commit: (id: string, to: BesideMove) => void
 ): BesideDrag {
-  const [held, setHeld] = useState<{ id: string; to: BesideMove | null } | null>(null)
+  const [dragged, setDragged] = useState<{ id: string; to: BesideMove | null } | null>(null)
+  const placeRef = useRef<HeldPlace | null>(null)
+  const heardRef = useRef(new Set<() => void>())
+  const movePlace = useCallback((place: HeldPlace | null): void => {
+    placeRef.current = place
+    for (const heard of heardRef.current) heard()
+  }, [])
+  const held = useMemo<HeldCard>(
+    () => ({
+      get: () => placeRef.current,
+      subscribe: (heard) => {
+        heardRef.current.add(heard)
+        return () => heardRef.current.delete(heard)
+      }
+    }),
+    []
+  )
   const layoutRef = useRef<LinearLayout | null>(null)
   const cardsRef = useRef(cards)
   const commitRef = useRef(commit)
@@ -79,17 +111,19 @@ export function useBesideDrag(
         if (!dragging) {
           if (far < DRAG_SLOP) return
           dragging = true
-          setHeld({ id, to: null })
+          setDragged({ id, to: null })
         }
         const point = pointAt(event.clientX, event.clientY)
         // `translate` adds to the place React gives the card, so it is measured from there.
-        article.style.setProperty('--drag-x', `${point.x - grip.x}px`)
-        article.style.setProperty('--drag-y', `${point.y - grip.y}px`)
+        const place = { id, x: point.x - grip.x, y: point.y - grip.y }
+        article.style.setProperty('--drag-x', `${place.x}px`)
+        article.style.setProperty('--drag-y', `${place.y}px`)
+        movePlace(place)
         if (!layoutRef.current) return
         const next = besideMoveAt(cardsRef.current, layoutRef.current, id, point)
         if (sameMove(next, to)) return
         to = next
-        setHeld({ id, to })
+        setDragged({ id, to })
       }
       const stop = (drop: boolean): void => {
         window.removeEventListener('pointermove', move)
@@ -99,7 +133,8 @@ export function useBesideDrag(
         if (!dragging) return
         endedRef.current = true
         if (drop && to) commitRef.current(id, to)
-        setHeld(null)
+        movePlace(null)
+        setDragged(null)
       }
       const up = (event: PointerEvent): void => {
         if (event.pointerId !== pointerId) return
@@ -115,14 +150,14 @@ export function useBesideDrag(
       window.addEventListener('pointercancel', cancelled)
       stopRef.current = stop
     },
-    [surfaceRef, viewportRef]
+    [movePlace, surfaceRef, viewportRef]
   )
 
   useEffect(() => () => stopRef.current?.(false), [])
 
   const shown = useMemo(
-    () => (held?.to ? (movedBeside(cards, held.id, held.to) as CanvasCard[]) : cards),
-    [cards, held]
+    () => (dragged?.to ? (movedBeside(cards, dragged.id, dragged.to) as CanvasCard[]) : cards),
+    [cards, dragged]
   )
   const trackLayout = useCallback((layout: LinearLayout): void => {
     layoutRef.current = layout
@@ -134,9 +169,10 @@ export function useBesideDrag(
   }, [])
   return {
     cards: shown,
-    draggedId: held?.id ?? null,
+    draggedId: dragged?.id ?? null,
+    held,
     start,
-    cancel: held ? () => stopRef.current?.(false) : null,
+    cancel: dragged ? () => stopRef.current?.(false) : null,
     trackLayout,
     dragEnded
   }

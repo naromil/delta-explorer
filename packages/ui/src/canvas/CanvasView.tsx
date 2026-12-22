@@ -85,7 +85,13 @@ import {
 } from './board-helpers'
 import { cardContent } from './card-content'
 import { cardsToDraw, keptCards, nextToDraw } from './card-memo'
-import { cardMenuItems, historyMenuItems, linkMenuItems, planeMenuItems } from './canvas-menus'
+import {
+  cardMenuItems,
+  historyMenuItems,
+  linkMenuItems,
+  planeMenuItems,
+  widthMenuItems
+} from './canvas-menus'
 import { useFocusOnPlane, useWheelOnPlane } from './useBoardSurface'
 import { useBoardNavigation } from './useBoardNavigation'
 import { useBoardNotice } from './useBoardNotice'
@@ -186,6 +192,9 @@ export interface CanvasViewProps {
 }
 
 /** The dashed place a title being dragged will take when it is let go. */
+/** Notes are sized by hand and a page keeps its own width; answers step through the presets. */
+const hasWidth = (card: CanvasCard): boolean => card.kind !== 'note' && card.kind !== 'page'
+
 function slotStyle(item: LinearItem | undefined): React.CSSProperties {
   if (!item) return { display: 'none' }
   const { x, y, w, h } = item.rect
@@ -1319,21 +1328,25 @@ function CanvasBoard({
     [showNotice]
   )
 
-  /** Alt+Shift+←/→: the selected answer one width narrower or wider, its height refitted (T87). */
+  /** Gives an answer another width and refits its height, without asking it again (T87). */
+  const setWidth = useCallback(
+    (card: CanvasCard, w: number): void => {
+      if (w === openCardSize(card).w) return
+      moveItems('Width', [{ id: card.id, rect: { ...card.rect, w } }])
+      requestFit(card.id)
+    },
+    [moveItems, requestFit]
+  )
+
+  /** Alt+Shift+←/→: the selected answer one width narrower or wider. */
   const stepWidth = useCallback(
     (direction: -1 | 1): void => {
       for (const card of cardsRef.current) {
-        if (!selectedRef.current.has(card.id) || card.kind === 'note' || card.kind === 'page') {
-          continue
-        }
-        const open = openCardSize(card)
-        const w = steppedCardWidth(open.w, direction > 0 ? 'wider' : 'narrower')
-        if (w === open.w) continue
-        moveItems('Width', [{ id: card.id, rect: { ...card.rect, w } }])
-        requestFit(card.id)
+        if (!selectedRef.current.has(card.id) || !hasWidth(card)) continue
+        setWidth(card, steppedCardWidth(openCardSize(card).w, direction > 0 ? 'wider' : 'narrower'))
       }
     },
-    [moveItems, requestFit]
+    [setWidth]
   )
 
   const handleExport = async (): Promise<void> => {
@@ -1691,6 +1704,15 @@ function CanvasBoard({
           side: side
             ? { side, toggle: () => moveBeside(id, { side: side === 'left' ? 'right' : 'left' }) }
             : null,
+          width: hasWidth(card)
+            ? () =>
+                setListMenu({
+                  x: e.clientX,
+                  y: e.clientY,
+                  label: 'Width',
+                  items: widthMenuItems(openCardSize(card).w, (w) => setWidth(card, w))
+                })
+            : null,
           remove: () => deleteItems(only)
         }),
         {
@@ -1719,6 +1741,7 @@ function CanvasBoard({
       openListMenu,
       moveBeside,
       setColor,
+      setWidth,
       startNote,
       toggleFold
     ]
@@ -2275,6 +2298,7 @@ function CanvasBoard({
                 anchors={anchors}
                 dragging={false}
                 forks={layout.forks}
+                held={drag.held}
                 selectedIds={selectedIds}
                 dimmedIds={dimmedIds}
                 editingLinkId={editingLinkId}

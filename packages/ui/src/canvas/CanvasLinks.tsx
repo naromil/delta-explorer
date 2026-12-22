@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import type { RefObject } from 'react'
 import type {
   CanvasCard,
@@ -19,6 +19,7 @@ import {
   termLinkGeometry
 } from '@delta/core/canvas'
 import type { LinearFork } from '@delta/core/linear-canvas'
+import type { HeldCard } from './useBesideDrag'
 import type { TermAnchor } from './useLinearView'
 
 interface CanvasLinksProps {
@@ -56,7 +57,11 @@ interface CanvasLinksProps {
   behindIds?: ReadonlySet<string>
   /** The branches of each fork on the board, tied to the card they all follow (T97). */
   forks?: readonly LinearFork[]
+  /** A title in hand on the linear board: the line from its term stays on it (T142). */
+  held?: HeldCard
 }
+
+const NOTHING_HELD: HeldCard = { get: () => null, subscribe: () => () => {} }
 
 const SIDE_ANGLE: Readonly<Record<CanvasSide, number>> = {
   right: 0,
@@ -174,8 +179,10 @@ function CanvasLinks({
   onLabelLink,
   quietIds,
   behindIds,
-  forks = []
+  forks = [],
+  held = NOTHING_HELD
 }: CanvasLinksProps): React.JSX.Element {
+  const inHand = useSyncExternalStore(held.subscribe, held.get)
   // How far each card's text has been scrolled since its terms were measured: a page is longer
   // than its card, and its lines follow the text.
   const [scrolls, setScrolls] = useState<Readonly<Record<string, number>>>({})
@@ -245,6 +252,10 @@ function CanvasLinks({
       : { x: host.rect.w / 2, y: host.rect.h / 2 }
     // A term scrolled out of its card hands its link to the card's edge.
     const from = clampPointInside({ x: host.rect.x + raw.x, y: host.rect.y + raw.y }, host.rect)
+    if (inHand?.id === card.id) {
+      const { d } = termLinkGeometry(from, { ...card.rect, x: inHand.x, y: inHand.y })
+      return [{ id: card.id, from, d, reach: 'all' as const, dim: ' is-held' }]
+    }
     const { d, end } = termLinkGeometry(from, card.rect)
     const reach = reachOf(host.id, from, card.id, end)
     return reach === 'none'

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { ConversationMeta, ConversationSource } from '@delta/core/conversation'
-import { cardMenuItems, historyMenuItems } from '../src/canvas/canvas-menus'
+import { cardMenuItems, historyMenuItems, widthMenuItems } from '../src/canvas/canvas-menus'
 
 function meta(id: string, source: ConversationSource, minute: number): ConversationMeta {
   const at = new Date(Date.UTC(2026, 11, 8, 12, minute)).toISOString()
@@ -110,10 +110,22 @@ describe('cardMenuItems', () => {
         copy: () => {},
         fold: { label: 'Open here', toggle: () => {} },
         side: { side: 'right', toggle: () => {} },
+        width: () => {},
         remove: () => {}
       }
     )
     expect(items.filter((item) => !item.shortcut).map((item) => item.label)).toEqual([])
     expect(items.find((item) => item.label === 'Stand on the left')?.shortcut).toBe('Shift+←')
+  })
+})
+
+describe('widthMenuItems', () => {
+  it('lists the presets narrowest first, marks the one the card has and sets the one picked', () => {
+    const set: number[] = []
+    const items = widthMenuItems(480, (w) => set.push(w))
+    expect(items.map((item) => item.label)).toEqual(['Narrow', 'Medium', 'Wide', 'Full'])
+    expect(items.filter((item) => item.detail).map((item) => item.label)).toEqual(['Medium'])
+    items[3].onSelect()
+    expect(set).toEqual([720])
   })
 })
