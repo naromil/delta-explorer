@@ -9,6 +9,7 @@ import {
   buildTransformToolsNote
 } from '@delta/core/prompts'
 import {
+  onOwnLines,
   parseTransformReply,
   partialTransformText,
   transformToolsDone
@@ -181,8 +182,9 @@ export async function generateTransform(
     }
     const done = transformToolsDone(called)
     // A reply of tool calls alone, with no words after them, left the passage as it was.
-    const text = parseTransformReply(reply, passage) ?? (done.length > 0 ? passage : null)
-    if (text === null) return { ok: false, error: 'The model sent back nothing.' }
+    const parsed = parseTransformReply(reply, passage) ?? (done.length > 0 ? passage : null)
+    if (parsed === null) return { ok: false, error: 'The model sent back nothing.' }
+    const text = onOwnLines(parsed, around.before, around.after)
     return done.length > 0 ? { ok: true, text, done } : { ok: true, text }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }

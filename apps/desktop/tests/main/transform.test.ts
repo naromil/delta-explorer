@@ -95,6 +95,14 @@ describe('generateTransform with the answer tools (T121)', () => {
     expect(reply).toEqual({ ok: true, text: 'A set is a bag of things.' })
   })
 
+  it('puts a code block on lines of its own where the passage stood inside a line', async () => {
+    script.steps = [{ text: '```js\nnew Set()\n```', end: 'stop' }]
+    const reply = await generateTransform(
+      request({ instruction: 'show it in code', before: 'First. ', after: ' Then more.' })
+    )
+    expect(reply).toEqual({ ok: true, text: '\n\n```js\nnew Set()\n```\n\n' })
+  })
+
   it('counts a tool step with no words after it as no change', async () => {
     script.steps = [{ call: { name: 'memory_write', input: {} }, end: 'tool-calls' }]
     const reply = await generateTransform(request())

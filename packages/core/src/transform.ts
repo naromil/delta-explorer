@@ -522,10 +522,25 @@ export function transformToolsDone(calls: readonly string[]): string[] {
   )
 }
 
-const WRAPPING_FENCE = /^```[\w-]*\n([\s\S]*?)\n```$/
+const WRAPPING_FENCE = /^```(markdown|md)?\n([\s\S]*)\n```$/i
+const FENCE_LINE = /^[ \t]*```/gm
 
 /**
- * The replacement for `passage` from the model's reply: a fence around the whole reply is taken
+ * The reply without a fence that only wraps it: one marked as markdown, or a bare one. A fence
+ * in any other language is the rewrite itself (a code block, a drawing), and so is a bare one that
+ * closes before the reply ends, since the last line then closes another block.
+ */
+function unwrapped(text: string): string {
+  const fenced = WRAPPING_FENCE.exec(text)
+  if (!fenced) return text
+  const [, language, inside] = fenced
+  const next = /^[ \t]*```(.*)$/m.exec(inside)
+  if (language === undefined && next?.[1].trim() === '') return text
+  return inside.trim()
+}
+
+/**
+ * The replacement for `passage` from the model's reply: a fence that only wraps the reply is taken
  * off (unless the passage was one), and the passage's own leading and trailing whitespace is
  * kept, so the text around it joins as before. `null` for an empty reply, which is a failure,
  * never a removal: removal is `TRANSFORM_REMOVED`, giving ''. `TRANSFORM_UNCHANGED` gives the
@@ -534,8 +549,7 @@ const WRAPPING_FENCE = /^```[\w-]*\n([\s\S]*?)\n```$/
  */
 export function parseTransformReply(reply: string, passage: string): string | null {
   let text = reply.trim()
-  const fenced = WRAPPING_FENCE.exec(text)
-  if (fenced && !passage.trim().startsWith('```')) text = fenced[1].trim()
+  if (!passage.trim().startsWith('```')) text = unwrapped(text)
   if (text === TRANSFORM_REMOVED) return ''
   if (text === TRANSFORM_UNCHANGED) return passage
   if (text === '') return null
@@ -543,6 +557,16 @@ export function parseTransformReply(reply: string, passage: string): string | nu
   const trail = /\s*$/.exec(passage)?.[0] ?? ''
   const kept = passage.slice(lead.length, passage.length - trail.length)
   return lead + text.split(TRANSFORM_PASSAGE).join(kept) + trail
+}
+
+/**
+ * A rewrite that starts or ends with a fenced block, given lines of its own where the passage
+ * stood inside a line: a fence in the middle of a line is no block.
+ */
+export function onOwnLines(text: string, before: string, after: string): string {
+  const opens = text.startsWith('```') && before !== '' && !before.endsWith('\n')
+  const closes = /(?:^|\n)[ \t]*```$/.test(text) && after !== '' && !after.startsWith('\n')
+  return (opens ? '\n\n' : '') + text + (closes ? '\n\n' : '')
 }
 
 /* ---- A rewrite while it is written ---- */
@@ -572,21 +596,41 @@ export function partialTransformText(reply: string, passage: string): string | n
   // A keyword still being written at the end is not shown as text.
   const cut = text.lastIndexOf('[[')
   const unfinished = cut >= 0 && TRANSFORM_PASSAGE.startsWith(text.slice(cut))
-  return parseTransformReply(unfinished ? text.slice(0, cut) : text, passage)
+  return parseTransformReply(withFenceClosed(unfinished ? text.slice(0, cut) : text), passage)
+}
+
+/** A block still being written is closed, or it would take in the answer's text after it. */
+function withFenceClosed(text: string): string {
+  if ((text.match(FENCE_LINE)?.length ?? 0) % 2 === 0) return text
+  return `${text.replace(/\n[ \t]*`{1,2}$/, '')}\n\`\`\``
 }
 
 /**
  * `turns` as they read with the rewrites written so far in place, for display only. The same list
- * comes back when none has words yet, or its answer changed since it was asked.
+ * comes back when none has words yet, or its answer changed since it was asked. The last passage
+ * goes in first, so the ones before it are still where they were asked.
  */
 export function previewTransforms<T extends RichTextTurn>(
   turns: T[],
   pending: readonly PendingTransform[]
 ): T[] {
-  return pending.reduce((shown, { target, passage, text, instruction }) => {
+  const lastFirst = [...pending].sort((a, b) => b.target.start - a.target.start)
+  return lastFirst.reduce((shown, { target, passage, text, instruction }) => {
     if (text === null) return shown
     return transformInTurns(shown, target, passage, text, instruction)?.turns ?? shown
   }, turns)
+}
+
+/**
+ * Where a passage still being rewritten stands once another transform went in: moved with the
+ * text when it lies after it in the same answer. One that overlaps it stays put, and is refused
+ * by `transformInTurns` as the text there is no longer its passage.
+ */
+export function targetAfter(target: TransformTarget, applied: TransformRecord): TransformTarget {
+  const sameAnswer =
+    target.turnId === applied.turnId && target.parentExpansionId === applied.parentExpansionId
+  if (!sameAnswer || target.start < applied.end) return target
+  return shifted(target, applied.replacement.length - applied.original.length)
 }
 
 /* ---- For the curator ---- */

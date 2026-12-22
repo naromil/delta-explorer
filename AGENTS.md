@@ -888,8 +888,12 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   through the CSS Custom Highlight API (`::highlight(delta-transform)`), and the rewrite shows in its
   place as it is written (T98): main sends the whole text so far on `chat-transform-text`, and
   `previewTransforms` puts it in the turns a card or turn **shows**, never in the document, with the
-  text `inert` meanwhile since its offsets are not the answer's. The finished reply goes in only if
-  the answer is still the text it was asked on. It is an undo step (the chat's history
+  text `inert` meanwhile since its offsets are not the answer's; a fenced block still open is closed
+  in it, or it would take in the text after the passage. A reply that is one fenced block keeps its
+  fence unless it only wraps the reply (bare, or `markdown`), and gets lines of its own
+  (`onOwnLines`). The finished reply goes in only where its passage still stands; on the boards
+  another passage of the same answer may be rewritten meanwhile, and this one moves with the text
+  (`targetAfter`). It is an undo step (the chat's history
   stack holds a `TransformRecord`; the canvas records a patch), and each answer keeps
   `transforms` (`TransformNote`: an excerpt and the instruction), which `buildSingleMaterial`
   lists for the curator as evidence of how the user likes things explained.
@@ -901,8 +905,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   that asks only for a note or a card is answered `TRANSFORM_UNCHANGED`. Text of a step that ended
   in tool calls is not the rewrite (`AgentTools.onStepEnd`). The reply's `done` ("took a note",
   "added 2 cards") becomes the notice (`transformUnchangedNotice`, `transformDoneNotice`); the
-  cards come on `chat-transform-card` and the board places them beside the card once the reply is
-  in, whatever became of the passage.
+  cards come on `chat-transform-card` and the board places them beside the card that shows the
+  passage (the expansion's own, for a passage of its answer) once the reply is in, whatever became
+  of the passage.
 - **Edit and resend never removes cards on the linear board (T131).** `handleEdit` in `CanvasView`
   answers a card again in place (`editCard`) only while nothing hangs from it; with cards after or
   beside it, `branchCard` in `useCanvas` asks the question as a new card under the same parent

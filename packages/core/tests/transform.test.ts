@@ -10,19 +10,21 @@ import {
 } from '../src/prompts'
 import type { ExpansionNode, GuidanceMark } from '../src/rich-text'
 import {
+  TRANSFORM_NOTHING_CHANGED,
+  onOwnLines,
   parseTransformReply,
   partialTransformText,
   previewTransforms,
   redoTransformInTurns,
   removalRange,
+  targetAfter,
+  transformDoneNotice,
   transformInTurns,
   transformLosses,
   transformNotesIn,
   transformRequest,
-  transformDoneNotice,
   transformToolsDone,
   transformUnchangedNotice,
-  TRANSFORM_NOTHING_CHANGED,
   undoTransformInTurns
 } from '../src/transform'
 
@@ -220,6 +222,78 @@ describe('parseTransformReply', () => {
   })
 })
 
+describe('a reply that is a block of its own', () => {
+  it('keeps the fence of a code block or a drawing, and takes off one that only wraps', () => {
+    const code = '```python\nprint(1)\n```'
+    const drawing = '```mermaid\ngraph LR\nA-->B\n```'
+    expect(parseTransformReply(code, 'Some words.')).toBe(code)
+    expect(parseTransformReply(drawing, 'A leads to B.')).toBe(drawing)
+    expect(parseTransformReply('```\nPlain words.\n```', 'Some words.')).toBe('Plain words.')
+    expect(parseTransformReply('```markdown\nSo:\n```js\nx()\n```\n```', 'Some words.')).toBe(
+      'So:\n```js\nx()\n```'
+    )
+  })
+
+  it('keeps two blocks with text between them whole', () => {
+    const two = '```js\na\n```\nand\n```js\nb\n```'
+    const bare = '```\na\n```\nand\n```\nb\n```'
+    expect(parseTransformReply(two, 'Some words.')).toBe(two)
+    expect(parseTransformReply(bare, 'Some words.')).toBe(bare)
+  })
+
+  it('gives a block lines of its own inside a line, and leaves the rest alone', () => {
+    const code = '```js\nx()\n```'
+    expect(onOwnLines(code, 'Before ', ' after.')).toBe(`\n\n${code}\n\n`)
+    expect(onOwnLines(code, 'Before.\n\n', '\n\nAfter.')).toBe(code)
+    expect(onOwnLines(code, '', '')).toBe(code)
+    expect(onOwnLines('Words and `code`', 'Before ', ' after.')).toBe('Words and `code`')
+  })
+})
+
+describe('two rewrites of one answer (targetAfter)', () => {
+  it('moves the later passage with the text and applies it there', () => {
+    const turns = [answer()]
+    const turnId = turns[0].id
+    const later = { turnId, start: 16, end: 30 }
+    const applied = transformInTurns(
+      turns,
+      { turnId, start: 0, end: 14 },
+      'One two three.',
+      'One.',
+      ''
+    )
+    if (!applied) throw new Error('not applied')
+    const moved = targetAfter(later, applied.record)
+    expect(moved).toEqual({ turnId, start: 6, end: 20 })
+    expect(
+      transformInTurns(applied.turns, moved, 'Four five six.', 'Four.', '')?.turns[0].content
+    ).toBe('One.\n\nFour.\n\nSeven eight nine.')
+  })
+
+  it('leaves passages before it, in another answer, and ones it overlaps where they were', () => {
+    const turns = [answer()]
+    const turnId = turns[0].id
+    const applied = transformInTurns(
+      turns,
+      { turnId, start: 16, end: 30 },
+      'Four five six.',
+      '4',
+      ''
+    )
+    if (!applied) throw new Error('not applied')
+    for (const target of [
+      { turnId, start: 0, end: 14 },
+      { turnId: turnId + 1, start: 40, end: 44 },
+      { turnId, parentExpansionId: 9, start: 40, end: 44 }
+    ]) {
+      expect(targetAfter(target, applied.record)).toBe(target)
+    }
+    const across = { turnId, start: 21, end: 40 }
+    expect(targetAfter(across, applied.record)).toBe(across)
+    expect(transformInTurns(applied.turns, across, 'five six.\n\nSeven ei', 'x', '')).toBeNull()
+  })
+})
+
 describe('the passage kept by its keyword (T129)', () => {
   it('adds new text after the passage without the model writing it out again', () => {
     expect(parseTransformReply('[[passage]]\n\nA new paragraph.', ' Old text.\n')).toBe(
@@ -249,7 +323,36 @@ describe('a rewrite while it is written (T98)', () => {
     expect(partialTransformText('``', 'Text.')).toBeNull()
     expect(partialTransformText('```markdown\n- a', '- one')).toBeNull()
     expect(partialTransformText('`x` is', 'Text.')).toBe('`x` is')
-    expect(partialTransformText('```js\nx(', '```js\nf()\n```')).toBe('```js\nx(')
+    expect(partialTransformText('```js\nx(', '```js\nf()\n```')).toBe('```js\nx(\n```')
+  })
+
+  it('closes a block still being written, so the text after the passage stays text', () => {
+    expect(partialTransformText('[[passage]]\n\n```js\nx(', 'Text.')).toBe(
+      'Text.\n\n```js\nx(\n```'
+    )
+    expect(partialTransformText('So:\n```js\nx()\n``', 'Text.')).toBe('So:\n```js\nx()\n```')
+    expect(partialTransformText('So:\n```js\nx()\n```', 'Text.')).toBe('So:\n```js\nx()\n```')
+  })
+
+  it('shows two rewrites of one answer at once, whichever stands first', () => {
+    const turns = [answer()]
+    const first = {
+      id: 'a',
+      target: { turnId: turns[0].id, start: 0, end: 14 },
+      passage: 'One two three.',
+      instruction: '',
+      text: 'One'
+    }
+    const second = {
+      id: 'b',
+      target: { turnId: turns[0].id, start: 16, end: 30 },
+      passage: 'Four five six.',
+      instruction: '',
+      text: 'Four'
+    }
+    const shown = 'One\n\nFour\n\nSeven eight nine.'
+    expect(previewTransforms(turns, [first, second])[0].content).toBe(shown)
+    expect(previewTransforms(turns, [second, first])[0].content).toBe(shown)
   })
 
   it('stands in the answer without changing it, and only where the passage still is', () => {
