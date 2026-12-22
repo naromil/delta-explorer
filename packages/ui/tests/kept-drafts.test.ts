@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { composerToKeep } from '../src/canvas/kept-drafts'
+import type { KeptComposer } from '../src/canvas/kept-drafts'
+import { composerToKeep, withWaiting } from '../src/canvas/kept-drafts'
 
 const draft = { key: 3, parentId: 'answer' }
 
@@ -24,5 +25,34 @@ describe('composerToKeep', () => {
     expect(
       composerToKeep(draft, { key: 2, question: 'the earlier one', answerLength: undefined })
     ).toBeNull()
+  })
+})
+
+describe('withWaiting', () => {
+  type Waiting = KeptComposer<{ key: number; parentId?: string }>
+  const at = (key: number, parentId: string | undefined, question: string): Waiting => ({
+    draft: { key, parentId },
+    typed: { key, question, answerLength: undefined }
+  })
+  const questions = (items: readonly Waiting[]): string[] =>
+    items.map(({ typed }) => typed.question)
+
+  it('leaves each card its own question, and a new session one too', () => {
+    const waiting = [at(1, 'a', 'on a'), at(2, undefined, 'a new session')]
+    expect(questions(withWaiting(waiting, at(3, 'b', 'on b')))).toEqual([
+      'on a',
+      'a new session',
+      'on b'
+    ])
+  })
+
+  it('puts a later question of the same card in place of the earlier one', () => {
+    const waiting = [at(1, 'a', 'earlier'), at(2, 'b', 'on b')]
+    expect(questions(withWaiting(waiting, at(3, 'a', 'later')))).toEqual(['on b', 'later'])
+  })
+
+  it('changes nothing when the composer left held nothing', () => {
+    const waiting = [at(1, 'a', 'on a')]
+    expect(withWaiting(waiting, composerToKeep({ key: 2, parentId: 'a' }, undefined))).toBe(waiting)
   })
 })

@@ -96,6 +96,8 @@ interface CanvasCardViewProps extends CanvasCardActions {
   dragging: boolean
   /** The last card of the thread shows its `+`, for continuing it with the pointer. */
   continuable: boolean
+  /** A question begun under it waits to be finished: its `+` says so without being pointed at. */
+  questionWaiting: boolean
   /** Its height in the pile where cards overlap. */
   stackLevel: number
   pulsing: boolean
@@ -144,6 +146,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     over,
     behind,
     continuable,
+    questionWaiting,
     stackLevel,
     pulsing,
     dimmed,
@@ -543,12 +546,14 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
       {canContinue ? (
         <button
           type="button"
-          className="canvas-continue canvas-continue--bottom"
-          aria-label="Continue below (Enter)"
-          title="Continue below (Enter)"
+          className={`canvas-continue canvas-continue--bottom${questionWaiting ? ' is-waiting' : ''}`}
+          aria-label={
+            questionWaiting ? 'Go on with your question (Enter)' : 'Continue below (Enter)'
+          }
+          title={questionWaiting ? 'Go on with your question (Enter)' : 'Continue below (Enter)'}
           onClick={() => onContinue(card.id)}
         >
-          +
+          {questionWaiting ? '⋯' : '+'}
         </button>
       ) : null}
     </article>

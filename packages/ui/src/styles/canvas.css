@@ -789,7 +789,8 @@
 
 .canvas-card:hover .canvas-continue,
 .canvas-card:focus-visible .canvas-continue,
-.canvas-continue:focus-visible {
+.canvas-continue:focus-visible,
+.canvas-continue.is-waiting {
   opacity: 1;
   transform: scale(1);
 }

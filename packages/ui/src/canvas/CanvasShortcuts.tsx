@@ -40,7 +40,10 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
   {
     title: 'Asking',
     items: [
-      { keys: ['Enter'], what: 'Continue the card you read (a new branch if it has one)' },
+      {
+        keys: ['Enter'],
+        what: 'Continue the card you read (a new branch if it has one), or the question begun there'
+      },
       { keys: ['Ctrl', 'E'], what: 'Expand the selected words beside the card' },
       { keys: ['←', '→'], what: 'With text selected: move its end; with Ctrl, by a word' },
       { keys: ['N'], what: 'Ask a question in a new session' },

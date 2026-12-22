@@ -67,8 +67,7 @@ import type { CanvasExportState } from './CanvasChrome'
 import type { CanvasCardActions } from './CanvasCardView'
 import type { CanvasDraftContext } from './CanvasDraft'
 import CanvasDraft from './CanvasDraft'
-import { useKeepComposer, type KeptComposer } from './kept-drafts'
-import { useKept } from '../lib/kept'
+import { useComposers } from './kept-drafts'
 import CanvasLinks from './CanvasLinks'
 import CanvasNoteView, { CanvasNoteDraft } from './CanvasNoteView'
 import CanvasOutline from './CanvasOutline'
@@ -228,14 +227,10 @@ function CanvasBoard({
   const { expansionWidth, defaultLength } = preferences
   const { cards, links, viewport, turns, setViewport, moveItems } = canvas
   const surfaceRef = useRef<HTMLDivElement>(null)
-  const keptComposer = useKept<KeptComposer<Draft>>(`composer:${canvas.canvasId}`)
-  const restoredTyped = keptComposer.restored?.typed
-  const [draft, setDraft] = useState<Draft | null>(keptComposer.restored?.draft ?? null)
-  const onTyped = useKeepComposer(draft, keptComposer)
-  const draftRef = useRef(draft)
-  useEffect(() => {
-    draftRef.current = draft
-  }, [draft])
+  const composers = useComposers<Draft>(canvas.canvasId)
+  const { draft, draftRef, setDraft } = composers
+  const { close: closeDraft, leave: leaveDraft, resume: resumeDraft } = composers
+  const { nextKey, hasText: hasDraftText } = composers
   /** A passage chosen with Link…, waiting for a click on the card that receives it. */
   const [linkingPassage, setLinkingPassage] = useState<{ from: string; quote: string } | null>(null)
   const { notice, showNotice, clearNotice } = useBoardNotice()
@@ -262,8 +257,14 @@ function CanvasBoard({
   /** Leaving, it is still drawn while it eases back to the cards. */
   const [tree, setTree] = useState<'closed' | 'open' | 'leaving'>('closed')
   const treeOpen = tree === 'open'
+  /** Back to the cards, and to a question being written if one is open. */
   const closeTree = useCallback((): void => {
     setTree((now) => (now === 'open' ? 'leaving' : now))
+    requestAnimationFrame(() =>
+      surfaceRef.current
+        ?.querySelector<HTMLElement>('.canvas-expand-draft textarea, [data-canvas-draft] textarea')
+        ?.focus({ preventScroll: true })
+    )
   }, [])
   useEffect(() => {
     if (tree !== 'leaving') return
@@ -278,7 +279,6 @@ function CanvasBoard({
   const [confirming, setConfirming] = useState<ConfirmRequest | null>(null)
   const confirmingRef = useRef<ConfirmRequest | null>(null)
   const [surfaceBox, setSurfaceBox] = useState({ width: 0, height: 0 })
-  const draftKeyRef = useRef(restoredTyped?.key ?? 0)
   /** The card Enter replies to when no card has focus: the last one touched or asked. */
   const currentIdRef = useRef<string | null>(null)
   /* The Menu key's handler is made after the keyboard hook, so the hook reaches it through here. */
@@ -535,6 +535,14 @@ function CanvasBoard({
     [columnCentre, glideTo, surfaceSize]
   )
 
+  /** The composer stands under the card it continues, so reading one it hides leaves it there. */
+  const leaveDraftFor = useCallback(
+    (id: string): void => {
+      if (draftRef.current && !layoutRef.current.thread.includes(id)) leaveDraft()
+    },
+    [draftRef, leaveDraft]
+  )
+
   /**
    * Selects one card, which becomes the main card; links select without moving anything. `aim` is
    * what the view does about it: a card already open stays where it is unless it was jumped to.
@@ -549,6 +557,7 @@ function CanvasBoard({
       // A card just asked is not in the list yet, so only a connection is told apart.
       if (only === undefined || linksRef.current.some((link) => link.id === only)) return
       currentIdRef.current = only
+      leaveDraftFor(only)
       const previous = mainRef.current
       if (previous !== null && previous !== only) {
         backRef.current = [...backRef.current, previous].slice(-READ_HISTORY_LIMIT)
@@ -558,7 +567,7 @@ function CanvasBoard({
       aimAt(only, aim ?? (title ? 'open' : 'stay'))
       setMain(only)
     },
-    [aimAt, setMain]
+    [aimAt, leaveDraftFor, setMain]
   )
 
   // Undo, a cascade or a canvas load can take away what was selected.
@@ -633,7 +642,7 @@ function CanvasBoard({
         .querySelector<HTMLElement>(`[data-canvas-card="${CSS.escape(id)}"]`)
         ?.focus({ preventScroll: true })
     })
-  }, [setMain, surfaceSize, treeOpen, viewport])
+  }, [draftRef, setMain, surfaceSize, treeOpen, viewport])
 
   const recentre = useCallback((): void => {
     if (mainRef.current !== null) aimAt(mainRef.current, 'jump')
@@ -690,10 +699,11 @@ function CanvasBoard({
       if (mainRef.current !== null) to.current = [...to.current, mainRef.current]
       selectedRef.current = new Set([next])
       setSelectedIds(new Set([next]))
+      leaveDraftFor(next)
       aimAt(next, 'jump')
       setMain(next)
     },
-    [aimAt, setMain]
+    [aimAt, leaveDraftFor, setMain]
   )
 
   const stepThread = useCallback(
@@ -719,11 +729,12 @@ function CanvasBoard({
       if (next !== before && cardsRef.current.some((card) => card.id === next)) {
         selectedRef.current = new Set([next])
         setSelectedIds(new Set([next]))
+        leaveDraftFor(next)
         // The branch switched to takes the place of the one read, and is read from its start.
         if (linear.leadsToMain(next)) aimAt(next, 'open')
       }
     },
-    [aimAt, linear, showNotice]
+    [aimAt, leaveDraftFor, linear, showNotice]
   )
 
   const stepBeside = useCallback(
@@ -754,7 +765,7 @@ function CanvasBoard({
       if (id !== undefined) focusCard(id, false, 'open')
       else if (!draftRef.current) showNotice(`This card has no expansion ${number}.`)
     },
-    [focusCard, numbers, showNotice, treeOpen]
+    [draftRef, focusCard, numbers, showNotice, treeOpen]
   )
 
   const page = useCallback(
@@ -769,7 +780,8 @@ function CanvasBoard({
   /* ---- The tree view ---- */
 
   const openTree = useCallback((): void => {
-    setDraft(null)
+    // Text left selected would take the arrows from the tree.
+    window.getSelection()?.removeAllRanges()
     setTree('open')
   }, [])
   const openTreeRef = useRef(openTree)
@@ -927,7 +939,7 @@ function CanvasBoard({
       )
       if (!hostCard) return { ok: false as const, reason: 'turn-not-found' }
       window.getSelection()?.removeAllRanges()
-      setDraft(null)
+      leaveDraft()
       const result = expandCanvas(
         turnId,
         target,
@@ -948,7 +960,7 @@ function CanvasBoard({
       if (result.ok && result.cardId) focusCard(result.cardId, false, 'open')
       return result
     },
-    [expandCanvas, focusCard, sideNow]
+    [expandCanvas, focusCard, leaveDraft, sideNow]
   )
 
   // A page's text is a user turn, and as expandable as an answer.
@@ -998,7 +1010,7 @@ function CanvasBoard({
       clearNotice()
       setLinkingPassage({ from, quote })
     },
-    [clearNotice, passageCardId, showNotice]
+    [clearNotice, draftRef, passageCardId, setDraft, showNotice]
   )
 
   /** Where a new expansion's field stands: under the last line of its passage, as the card will. */
@@ -1147,7 +1159,8 @@ function CanvasBoard({
     closeExpandPrompt()
     if (askedUnder) focusCard(askedUnder.cardId, false, 'stay')
   }, [askedUnder, closeExpandPrompt, focusCard])
-  // Its card is no longer the one being read, or is gone: there is nothing left to write under.
+  // Its card went to a layer behind or off the board: a question begun waits there, and stands
+  // under its passage again once the card is read and no other field is open.
   const askedLost = askedUnder !== undefined && !askedRect
   useEffect(() => {
     if (askedLost) closeExpandPrompt()
@@ -1420,10 +1433,12 @@ function CanvasBoard({
         unfixed: BOTH_AXES,
         ...next,
         ...(next.note ? {} : { rect: { ...next.rect, w: cardWidthForAnswerLength(length) } }),
-        key: ++draftKeyRef.current
+        key: nextKey()
       })
     },
-    [closeTree, defaultLength]
+      leaveDraft()
+      if (!next.note && resumeDraft(next.parentId)) return
+    [closeTree, defaultLength, leaveDraft, nextKey, resumeDraft, setDraft]
   )
 
   /** A draft after a card, as wide as it (a branch inherits its width, T87). */
@@ -1982,7 +1997,7 @@ function CanvasBoard({
       answerLength
     )
     currentIdRef.current = id
-    setDraft(null)
+    closeDraft()
     // "Every new card … switches on and becomes the main card." One that starts a session stands
     // in the middle, whatever was read before it on this canvas.
     select([id], draftParent ? undefined : 'jump')
@@ -1990,7 +2005,7 @@ function CanvasBoard({
 
   const cancelDraft = (): void => {
     const parentId = draftParent?.id
-    setDraft(null)
+    closeDraft()
     if (parentId !== undefined) focusCard(parentId, false, 'stay')
   }
 
@@ -2036,7 +2051,7 @@ function CanvasBoard({
   const commitNoteDraft = (text: string): void => {
     if (!draft) return
     const parentId = draft.parentId
-    setDraft(null)
+    closeDraft()
     if (text.trim() === '') return
     select([addNote({ x: 0, y: 0, ...DEFAULT_NOTE_SIZE }, text, parentId)])
   }
@@ -2318,6 +2333,7 @@ function CanvasBoard({
                 stackRanks={stackRanks}
                 surfaceRef={surfaceRef}
                 anchors={anchors}
+                      questionWaiting={composers.waitingAt.has(card.id)}
                 dragging={false}
                 forks={layout.forks}
                 held={drag.held}
@@ -2353,8 +2369,8 @@ function CanvasBoard({
                 <CanvasDraft
                   key={draft.key}
                   draftKey={draft.key}
-                  typed={restoredTyped?.key === draft.key ? restoredTyped : undefined}
-                  onTyped={onTyped}
+                  typed={composers.typed}
+                  onTyped={composers.onTyped}
                   rect={draftRect}
                   square={layout.draftSquare}
                   sized={{

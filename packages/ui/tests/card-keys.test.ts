@@ -80,6 +80,7 @@ describe('a card’s title bar and question', () => {
         movable: false,
         dragging: false,
         continuable: true,
+        questionWaiting: false,
         stackLevel: 1,
         pulsing: false,
         dimmed: false,

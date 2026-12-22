@@ -1025,9 +1025,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   modal, the `ShortcutsDialog` (`components/KeyboardShortcuts.tsx`, whose `SHORTCUTS` the Look-Up Guide
   renders too, so add a key there once) and the composer draft, so they
   work from every view and the draft survives `Conversation` unmounting. A board keeps its half-written
-  question by itself, per conversation and in memory (`ui/lib/kept.ts`: the composer's through
-  `useKeepComposer`, an expansion's standing on the board through `keepFor`), so neither another view nor
-  another conversation loses it; Esc or sending it does. The keys that change the view take focus off the
+  questions by itself, per conversation and in memory (`ui/lib/kept.ts`: Chat's composers through
+  `useComposers`, the free board's through `useKeepComposer`, those of expansions standing on the board
+  through `keepFor`), so neither another view nor another conversation loses one; Esc or sending it does. The keys that change the view take focus off the
   field first, as a click would, which is what saves a note. The window opens on the
   Chat tab with a new, empty chat on the linear board (`useCanvas(…, { startFresh: true })`), never the last one. The Home view lists the
   five most recent conversations (`conversation-list`), with "See all conversations" under them

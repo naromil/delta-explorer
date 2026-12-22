@@ -260,6 +260,14 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   successors step aside as older branches. The view keeps it on screen, moving no more than that
   takes (`followRef`), and centres one that starts a thread of its own; a manual scroll lets go. Sending makes the new card the main card. It cannot send while the answer it
   continues is streaming or failed.
+- **A question begun is lost only to Esc, Cancel or being sent (Chat).** Reading a card the composer
+  would hide, asking elsewhere or expanding a passage leaves it waiting at the card it continues
+  (`useComposers`, one a card): that card's `+` is a `⋯`, and Enter there goes on with it. It never comes
+  back by itself, since the composer cuts the thread under its card. An expansion's question
+  (`useExpansionContextMenu`, one a card) does, once its card is read again, taking neither the focus nor
+  the view; expanding another passage of the card carries its words there. The tree view covers both and
+  drops neither. Close with `closeDraft`, or go elsewhere with `leaveDraft`, never with `setDraft(null)`. A
+  file dropped or pasted meanwhile only joins the conversation's materials, and asks nothing by itself.
 - **A session shows between the cards of the thread.** `canvasContinuations` draws a line from each
   card of the thread to the next; titles beside the thread get none (`quietIds` in `CanvasLinks`),
   since their place says what they continue, and a branch the model added writes its `relation` on
