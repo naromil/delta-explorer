@@ -199,8 +199,11 @@
   box-shadow: var(--shadow-3);
 }
 
+/* The entrance stays listed: dropped here and taken up again after, it would play a second time. */
 .canvas-card.is-pulsing .canvas-card-surface {
-  animation: canvas-pulse 860ms var(--canvas-ease);
+  animation:
+    canvas-card-in 380ms var(--canvas-ease-out) both,
+    canvas-pulse 860ms var(--canvas-ease);
 }
 
 .canvas-card:focus {
