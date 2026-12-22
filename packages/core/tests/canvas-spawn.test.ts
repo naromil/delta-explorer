@@ -96,12 +96,19 @@ describe('spawnRect', () => {
   })
 
   it('gives a card the width its length carries, and the usual one without (T123)', () => {
-    expect(spawnRect([answer], 'a', 'explore', 'deeper', 'brief')!.w).toBe(400)
-    expect(spawnRect([answer], 'a', 'explore', 'deeper', 'standard')!.w).toBe(480)
-    expect(spawnRect([answer], 'a', 'explore', 'deeper', 'detailed')!.w).toBe(560)
+    expect(spawnRect([answer], 'a', 'explore', 'deeper', 400)!.w).toBe(400)
     expect(spawnRect([answer], 'a', 'explore', 'deeper')!.w).toBe(SPAWN_SIZES.explore.w)
     for (const length of ['brief', 'standard', 'detailed'] as const) {
       expect(defaultAnswerLengthForWidth(cardWidthForAnswerLength(length))).toBe(length)
+    }
+  })
+
+  it('keeps a wide visual clear of a card only its width reaches', () => {
+    const near: CanvasCard = { ...answer, id: 'n', rect: { x: 470, y: 380, w: 480, h: 300 } }
+    for (const width of Object.values(VISUAL_WIDTHS)) {
+      const rect = spawnRect([answer, near], 'a', 'visual', 'visual', width)!
+      expect(rect.w).toBe(width)
+      expect(rectsOverlap(rect, near.rect)).toBe(false)
     }
   })
 

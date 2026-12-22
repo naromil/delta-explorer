@@ -22,6 +22,7 @@ import {
   DEFAULT_EXPANSION_SIZE,
   DEFAULT_MESSAGE_SIZE,
   DEFAULT_PAGE_SIZE,
+  cardWidthForAnswerLength,
   cascadeCardIds,
   BOTH_AXES,
   fitCardToAnswer,
@@ -1595,9 +1596,14 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       parent: CanvasCard,
       spawn: Extract<CanvasSpawn, { kind: 'visual' }>
     ): void => {
-      const placed = spawnRect(docRef.current.layout.cards, parent.id, 'visual')
-      if (!placed) return
-      const rect = spawn.width ? { ...placed, w: VISUAL_WIDTHS[spawn.width] } : placed
+      const rect = spawnRect(
+        docRef.current.layout.cards,
+        parent.id,
+        'visual',
+        'visual',
+        spawn.width && VISUAL_WIDTHS[spawn.width]
+      )
+      if (!rect) return
       const userTurnId = allocateTurnId()
       const turnId = allocateTurnId()
       const card: CanvasCard = {
@@ -1644,7 +1650,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           parent.id,
           'explore',
           spawnRole(spawn),
-          spawn.length
+          spawn.length && cardWidthForAnswerLength(spawn.length)
         )
         if (!rect) return
         // The length the model chose is asked of the card's answer, as a user's pick is (T123).

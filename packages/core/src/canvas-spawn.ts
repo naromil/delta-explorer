@@ -8,13 +8,7 @@
  */
 import type { CanvasArrangeResult } from './canvas-arrange'
 import type { CanvasCard, CanvasRect } from './canvas'
-import {
-  CARD_WIDTHS,
-  cardRects,
-  cardWidthForAnswerLength,
-  rectClearOf,
-  rectsOverlap
-} from './canvas'
+import { CARD_WIDTHS, cardRects, rectClearOf, rectsOverlap } from './canvas'
 import type { AnswerLength } from './prompts'
 import { tidySelection } from './canvas-tidy'
 import type { TidyItems } from './canvas-tidy'
@@ -131,26 +125,22 @@ export function soundSpawn(raw: unknown): CanvasSpawn | null {
 
 /**
  * A `size` rectangle beside `parent` on `side`: right or left starting level with its top,
- * below starting level with its left edge, moved down past whatever is already there.
+ * below starting level with its left edge, moved down past whatever is already there (`taken`).
  */
-function rectBeside(
-  cards: CanvasCard[],
-  parent: CanvasCard,
+export function rectBeside(
+  taken: CanvasRect[],
+  parent: CanvasRect,
   size: { w: number; h: number },
   side: GuidanceSide
 ): CanvasRect {
-  const { x, y, w, h } = parent.rect
+  const { x, y, w, h } = parent
   const start =
     side === 'left'
       ? { x: x - SPAWN_REACH - size.w, y }
       : side === 'right'
         ? { x: x + w + SPAWN_REACH, y }
         : { x, y: y + h + SPAWN_REACH }
-  return rectClearOf(
-    { ...start, ...size },
-    cards.map((card) => card.rect),
-    SPAWN_GAP
-  )
+  return rectClearOf({ ...start, w: size.w, h: size.h }, taken, SPAWN_GAP)
 }
 
 const ROLE_SIDES: Record<SpawnRole, GuidanceSide> = {
@@ -166,20 +156,19 @@ const ROLE_SIDES: Record<SpawnRole, GuidanceSide> = {
  * visuals below it, starting level with its left edge. Each moves down past whatever is
  * already there, earlier additions included (the settling tidy turns those below into a row). The sides stay clear of the parent's own growth,
  * since an answer only grows downward, and fitting an answer pushes what is below it down.
+ * `width` is the one the model chose, by a length (T123) or for a visual; none keeps the usual size.
  */
 export function spawnRect(
   cards: CanvasCard[],
   parentId: string,
   kind: CanvasSpawn['kind'],
   role: SpawnRole = kind === 'visual' ? 'visual' : 'deeper',
-  length?: AnswerLength
+  width?: number
 ): CanvasRect | null {
   const parent = cards.find((card) => card.id === parentId)
-  // A length the model chose brings its preset's width (T123); none keeps the usual size.
-  const size = length
-    ? { ...SPAWN_SIZES[kind], w: cardWidthForAnswerLength(length) }
-    : SPAWN_SIZES[kind]
-  return parent ? rectBeside(cards, parent, size, ROLE_SIDES[role]) : null
+  if (!parent) return null
+  const size = { ...SPAWN_SIZES[kind], ...(width === undefined ? {} : { w: width }) }
+  return rectBeside(cardRects(cards), parent.rect, size, ROLE_SIDES[role])
 }
 
 /**
@@ -203,7 +192,7 @@ export function spawnDistances(
   if (!parent) return null
   const { x, y, w, h } = parent.rect
   return (['right', 'left', 'below'] as const).map((side) => {
-    const rect = rectBeside(cards, parent, size, side)
+    const rect = rectBeside(cardRects(cards), parent.rect, size, side)
     if (side === 'below') {
       const gap = Math.round(rect.y - (y + h))
       return { side, gap, drop: Math.max(0, gap - SPAWN_REACH) }
@@ -234,7 +223,12 @@ export function guidanceCardRect(
 ): CanvasRect | null {
   const host = cards.find((card) => card.id === hostId)
   if (!host) return null
-  return rectBeside(cards, host, GUIDANCE_CARD_SIZES[mark.size ?? 'medium'], mark.side ?? 'right')
+  return rectBeside(
+    cardRects(cards),
+    host.rect,
+    GUIDANCE_CARD_SIZES[mark.size ?? 'medium'],
+    mark.side ?? 'right'
+  )
 }
 
 /**
