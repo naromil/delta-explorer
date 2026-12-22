@@ -39,3 +39,20 @@ describe('an answer with a passage being rewritten (T98)', () => {
     expect(read('Short', 9).rewriting).toBeUndefined()
   })
 })
+
+describe('a visual the model added', () => {
+  const read = (own: Turn[]): ReturnType<typeof cardContent> =>
+    cardContent(
+      { ...card, spawned: true, visual: true },
+      { turns: own, streamingTurnIds: new Set() }
+    )
+
+  it('is titled by the name it came with, so no title is asked for it', () => {
+    expect(read(turns).title).toBe('What is entropy?')
+    expect(cardContent(card, { turns, streamingTurnIds: new Set() }).title).toBeUndefined()
+  })
+
+  it('takes the title its own answer got when it was asked again', () => {
+    expect(read([turns[0], { ...turns[1], title: 'Entropy, drawn' }]).title).toBe('Entropy, drawn')
+  })
+})

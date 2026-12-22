@@ -71,7 +71,8 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
       expansions: turn?.expansions ?? NO_EXPANSIONS,
       highlights: turn?.highlights,
       marks: turn?.marks,
-      title: turn?.title,
+      // A visual the model added came with its name, so none is asked for.
+      title: turn?.title ?? (card.visual ? user?.content : undefined),
       status: streaming ? 'streaming' : failed ? 'failed' : 'done',
       ...state,
       ...(failed ? { failure: blank ? 'Stopped before an answer.' : content } : {})
