@@ -165,6 +165,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `guidance.ts`                            | Guidance marks: `parseGuidanceReply`, `locateQuote`, `placeGuidanceMarks` (anchorable, clear of expansions), `soundTurnMarks`, `setGuidanceInTurns` (marks + title) / `setGuidanceStatusInTurns`, `guidanceOutcomes` for the curator                                                                                                                                                                                                                                      |
 | `words.ts`                               | `readerWordCount`: words as a reader counts them, Chinese/Japanese by two characters a word (guidance quote cap, `isTermSelection`); `FULL_WIDTH_SENTENCE_END`                                                                                                                                                                                                                                                                                                            |
 | `note-replies.ts`                        | Notes on highlights and the dream's replies (T122): `NoteReply`, `noteId` (FNV, the same in main and renderer), `soundNoteReplies`, `sortNoteReplies`, `withNoteReply`, `markNoteRepliesSeen`                                                                                                                                                                                                                                                                             |
+| `memory-notes.ts`                        | Notes and corrections between two dreams (T91): `withInboxNote`, `waitingNotes` (what answers are given of the inbox), `soundNote`, `correctionOf`, `correctionsMaterial`, `localDate`                                                                                                                                                                                                                                                                                    |
 | `transform.ts`                           | Transform (T90): `transformInTurns` (splice; expansions and marks inside go, highlights are cut, what follows shifts; a `TransformRecord`), `undoTransformInTurns` / `redoTransformInTurns`, `transformLosses`, `transformRequest`, `parseTransformReply`, `soundTurnTransforms`, `transformNotesIn`                                                                                                                                                                      |
 | `dream-material.ts`                      | What the dream reads (T91): `buildConversationMaterial` (threads, expansions, highlights, marks, with a key per item so `reviewed` ones are left out; the app brings the `hash`, the extension also `about` and `notes`), `MATERIAL_SEPARATOR`                                                                                                                                                                                                                            |
 | `dream-schedule.ts`                      | When the dream runs, in both apps: `nextDreamAt`, `dreamCheckDelayMs`, `packDreamBatches`, `autoRetryDelayMs` and the intervals                                                                                                                                                                                                                                                                                                                                           |
@@ -207,7 +208,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                                                   |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                                              |
 | Memory tools        | `memory/tools.ts`             | `memory_*` AI SDK tools + `memoryAgentFor(mode)` (`answer` reads only, `notes`, `curator`; catalog gate, fail-open) + `memory-updated` broadcast                                                                                                                   |
-| Notes pass          | `memory/notes.ts`             | `takeNotes(request, reply)`: after the pass that marked an answer said it is worth a note, the memory tools write quick notes in the background, one pass at a time (T91)                                                                                          |
+| Notes pass          | `memory/notes.ts`             | `keepNote(note)`: the line the pass after an answer wrote goes to the inbox, no request; `takeNotes(request, reply)`: when the user asked to have something remembered, corrected or forgotten, a pass with the memory tools, one at a time (T91)                  |
 | Request log         | `request-log.ts`              | `logRequest`: one JSON line per model call (kind, provider, model, step, input/cached/output tokens) in `{userData}/logs/requests.jsonl` (T91)                                                                                                                     |
 | Memory browser IPC  | `memory/handlers.ts`          | `memory-*` handlers for the Knowledge view: list, read, write, remove and open the folder, through the store's path rules                                                                                                                                          |
 | Window state        | `window-state.ts`             | `loadWindowState` / `trackWindowState`: the main window's size, position and maximized flag in `config/window-state.json`; `fitWindowState` distrusts it                                                                                                           |
@@ -500,9 +501,11 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   - **The answer only reads; two stages write (T91: about two requests per answer).** Chat, canvas,
     look-up and expand answers get `memoryAgentFor('answer')`: `memory_ls`/`cat`/`grep` and the read
     rules, never a write tool, so the user never waits on a note and no note step resends the
-    conversation. Stage one is the notes pass: the pass after an answer (`generateGuidance`) also
-    replies `"notes": true` when the exchange shows something that should change future answers, or
-    the user asked to remember, correct or forget something; only then `takeNotes` (`memory/notes.ts`)
+    conversation. Stage one is a line in the reply of the pass after an answer (`generateGuidance`):
+    `"note"`, what the user's own words showed about them, which `keepNote` adds to the inbox with
+    the local date, at no request of its own (the first version only flagged the exchange, and in
+    its first 75 passes never once did). `"remember": true`, only when the user asks to have
+    something remembered, corrected or forgotten, starts the notes pass: `takeNotes` (`memory/notes.ts`)
     runs in the background, after the marks and title have gone to the window: the guidance request
     unchanged, its reply, then `buildNotesInstruction` with the memory rules (`MEMORY_NOTES_WRITE_RULES`)
     in that last user message, so the prefix stays cacheable, with the full tools (`memoryAgentFor('notes')`,
@@ -527,8 +530,19 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     Symbolization_: "save the way of coding a custom type of diagrams into a skill file"). An answer
     reads the one for the kind it is about to draw, and the dream never rewords a block. Nothing is
     saved unasked: "Most users do not need one".
+  - **The user's hand outranks the dream.** A save or delete on the Memory page is kept in
+    `kb/corrections.json` (`recordCorrection`: the lines taken out and written) and given to the next
+    dream's first pass ahead of the conversations; the curator brings the other files into line,
+    logs a changed preference as the user's own correction and never infers the old one back. A pass
+    that succeeds clears what it was given. What the user asked to have forgotten is never recorded
+    again. Deleting a conversation also drops its notes' replies and its reviewed keys
+    (`forgetConversation`).
+  - **`index-learning.md` is written for whoever answers next**: whole sentences that say what to do
+    and when, under 250 words, never lists of traits or subjects.
   - **Auto-loading.** A file directly in the root whose name starts with `index` is injected into
-    every memory prompt (8k chars per file, 16k total). No other file ever is, including a nested
+    every memory prompt (8k chars per file, 16k total), and so are the notes waiting in `inbox.md`
+    (`waitingNotes`, 3k chars, the newest), so one card's note reaches the next before the dream
+    files it. No other file ever is, including a nested
     `index.md`: the rest of the tree is listed by path and read on demand. The prompts state this rule
     to the agent (`AUTO_LOADED_MEMORY_PREFIX`), and still recommend subdirectory indexes and collection files.
   - **Transport.** Tools and instructions reach `callProviderStream` as one `AgentTools` value on the
@@ -1057,8 +1071,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   conversation, and items read before are left out (a thread's earlier exchanges are counted). A
   conversation with nothing new is marked fed without a call. `packDreamBatches` puts several
   conversations in one curator pass (60k characters, 8 at most), at most `DREAM_MAX_PASSES` (6) a
-  run; a longer queue continues every 45s, and the dream is finished, `lastDreamAt` set, once it is
-  empty. Failures back off 2m → 30m as the same dream. `kbFed` and `markConversationKbFed` keep
+  run; a longer queue continues after 45s, or once the user has left the conversations alone, and
+  the dream is finished, `lastDreamAt` set, once nothing saved before it began is left
+  (`leftOfDream`): what the user writes while it runs waits for the next one. Failures back off 2m → 30m as the same dream. `kbFed` and `markConversationKbFed` keep
   their meaning. All runs (manual or automatic) share one queue, so writes never interleave.
   Nothing runs without a `kb-maintenance` model, and `settings.json → kbAutoMaintain` (default true,
   Settings → General) stops it. Status is pushed as `kb-status` (`nextDreamAt` while conversations
