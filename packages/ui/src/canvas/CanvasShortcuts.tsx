@@ -43,10 +43,6 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       { keys: ['Enter'], what: 'Continue the card you read (a new branch if it has one)' },
       { keys: ['Ctrl', 'E'], what: 'Expand the selected words beside the card' },
       { keys: ['←', '→'], what: 'With text selected: move its end; with Ctrl, by a word' },
-      {
-        keys: ['Alt', '← →'],
-        what: 'While expanding: which side it stands on; with Shift, its width'
-      },
       { keys: ['N'], what: 'Ask a question in a new session' },
       { keys: ['T'], what: 'Write a note after the card you read' },
       {
@@ -68,11 +64,11 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       {
         keys: ['Alt', '1', '2', '3'],
-        what: 'While asking: a brief, standard or detailed answer; Alt+0 lets the model choose'
+        what: 'While asking: a brief, standard or detailed answer, its card as wide as that needs; Alt+0 lets the model choose'
       },
       { keys: ['Esc'], what: 'Stop the focused answer while it is written' },
       { keys: ['Double-click'], what: 'On empty space: continue the card you read' },
-      { keys: ['Alt', '← →'], what: 'While asking: the next width preset' },
+      { keys: ['Alt', '← →'], what: 'While asking: the next shorter or longer of these' },
       { keys: ['Ctrl', 'Click'], what: 'On a dashed guidance mark: silence it' },
       {
         keys: ['Tab', 'Enter', 'Delete'],

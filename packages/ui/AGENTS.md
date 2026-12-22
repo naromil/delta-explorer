@@ -46,7 +46,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
 | Canvas composer, follow, links        | `ui/canvas/CanvasView.tsx`                                                                                                                     |
 | Canvas session links                  | `shared/canvas.ts` (`canvasContinuations`) + `ui/canvas/CanvasLinks.tsx` (`quietIds`)                                                          |
 | Canvas keys                           | `ui/canvas/useCanvasKeyboard.ts` + `CanvasShortcuts.tsx` (the list); a focused card's own keys in `handleCardKeyDown`, its E in `card-keys.ts` |
-| Expanding on the canvas               | `expandSelection` in `CanvasView.tsx`; side and width in the field: `ExpandPrompt.tsx` (`ExpandPlacement`)                                     |
+| Expanding on the canvas               | `expandSelection`, `sideNow` in `CanvasView.tsx`; the field: `ExpandPrompt.tsx` (`ExpandUnder`)                                                |
+| Length and width of a new card        | `LengthPicker.tsx`, `ANSWER_LENGTH_STEPS` in `shared/answer-length.ts`, `cardWidthForAnswerLength` in `shared/canvas.ts`                       |
 | Canvas undo                           | `shared/canvas-history.ts`, `recorded` in `ui/canvas/useCanvas.ts`                                                                             |
 | Canvas notes, connections             | `shared/canvas.ts` (types, `normalizeCanvasLayout`), `ui/canvas/useCanvasLayout.ts`, `CanvasNoteView`, `CanvasLinks`                           |
 | Asking about selected cards           | `shared/canvas-selection.ts` (`sourceExcerpts`), `shared/prompts.ts` (`buildCanvasSourcesNote`)                                                |
@@ -221,7 +222,7 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   too) and refits its height; answers and the draft have no resize handle (#166), notes still do.
   Each preset carries a default length (`defaultAnswerLengthForWidth`: 720 none, 560 detailed, 480
   standard, 400 brief), which the draft, the canvas's expand field (`defaultAnswerLength`) and a guidance
-  card start with; Alt+0–3 still changes it. `unfixed`
+  card start with, one choice with the width in the first two (T142, below). `unfixed`
   now only marks a card not fitted yet, so a card put down `centred` keeps its centre on its first fit
   (`withSizeFixed` drops both).
 - **The question opens the card's body from the start** (T98), two lines at most with the rest on a
@@ -253,7 +254,7 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   (`Draft.note`). `linearLayout` places it after the card it continues, and that card's other
   successors step aside as older branches. The view keeps it on screen, moving no more than that
   takes (`followRef`), and centres one that starts a thread of its own; a manual scroll lets go. Sending makes the new card the main card. It cannot send while the answer it
-  continues is streaming or failed. Alt+←/→ steps its width.
+  continues is streaming or failed.
 - **A session shows between the cards of the thread.** `canvasContinuations` draws a line from each
   card of the thread to the next; titles beside the thread get none (`quietIds` in `CanvasLinks`),
   since their place says what they continue, and a branch the model added writes its `relation` on
@@ -272,14 +273,22 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   layout.** Ctrl+E (or the selection bar's Expand) opens `ExpandPrompt` in place (_Convenient
   Interaction of Canvas_: "The expansion prompt should be written on place instead of a pop-up
   field"): a card on the plane, where and as wide as the expansion will be, under the last line of the
-  passage (`openingPlacement` measures it, `expandAt` places it, `inPlace` draws it). The host is not
+  passage (`standUnder` measures it, `expandAt` places it, `inPlace` draws it). The host is not
   dimmed until Enter, so it can be read while asking; a question begun stays until Enter, Esc or its
   card is no longer read, a blank one goes with the next press elsewhere. Transform's field still
-  floats. It has a side and width chip (`ExpandPlacement`: Alt+←/→ the side, Alt+Shift+←/→ the width, which brings its
-  length, T87). The chip starts on the side `openingSide` picks (T119): the one where a title level
-  with the term has to move down less past what already stands there, else the term's half of the
-  card; Enter makes the card at once (`expandSelection` → `canvas.expand`, which returns the
+  floats. Enter makes the card at once (`expandSelection` → `canvas.expand`, which returns the
   `cardId`), stores its `side`, and makes it the main card, so it lies over its host under the term.
+- **Nobody chooses a new expansion's side (T142; the essay: "based on the real-time traffics of each
+  side").** `sideNow` reads it off the board as the card is made, for the field and for a guidance mark
+  alike: `openingSide` (T119) takes the side where a title level with the term has to move down less
+  past what already stands there, else the term's half of the card. Afterwards it is the user's:
+  a drag, Shift+←/→ or the card's menu.
+- **A new card's length and width are one choice (T142; the essay: "users only need to decide the
+  length preset among the four, and the width will automatically match").** `LengthPicker` shows it in
+  the composer and the expand field as four bars as wide as their cards; Alt+0–3 picks one and Alt+←/→
+  steps. The composer's draft holds only the width, and its length is read from it. A finished card's
+  width changes alone (Alt+Shift+←/→), without asking again. The free board, whose cards are sized by
+  hand, keeps the length chip.
   An expansion card from before has no `side`; `expansionSide` reads it from where it stood. The term
   stays in `ExpansionNode`; `CanvasLinks` draws the line from the term, measured relative to the scaled
   `.canvas-card-surface`. `folded` has no meaning on a canvas.

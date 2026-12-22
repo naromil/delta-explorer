@@ -1,5 +1,7 @@
 import { useState } from 'react'
-import { CARD_WIDTHS } from '@delta/core/canvas'
+import { ANSWER_LENGTH_PRESETS, ANSWER_LENGTH_STEPS } from '@delta/core/answer-length'
+import type { AnswerLength } from '@delta/core/answer-length'
+import { cardWidthForAnswerLength } from '@delta/core/canvas'
 import {
   DEFAULT_BOARD_PREFERENCES,
   TRANSFORM_DEFAULT_LIMIT,
@@ -31,42 +33,30 @@ const MARKS: ChoiceSetting<'markDensity'> = {
   hint: 'How many guidance marks an answer may get for its length; every answer gets at least one.'
 }
 
+const lengthLabel = (length: AnswerLength): string =>
+  `${ANSWER_LENGTH_PRESETS[length].label} (${ANSWER_LENGTH_PRESETS[length].sentences})`
+
 const LENGTH: ChoiceSetting<'defaultLength'> = {
   key: 'defaultLength',
   label: 'Length of new cards',
   options: [
-    { value: 'none', label: 'None (the model chooses)' },
-    { value: 'brief', label: 'Brief (2–3 sentences)' },
-    { value: 'standard', label: 'Standard (5–8 sentences)' },
-    { value: 'detailed', label: 'Detailed (12–20 sentences)' }
+    { value: 'none', label: 'Like the card it continues' },
+    { value: 'brief', label: lengthLabel('brief') },
+    { value: 'standard', label: lengthLabel('standard') },
+    { value: 'detailed', label: lengthLabel('detailed') }
   ],
-  hint: 'The length a new question starts with. Alt+1–3 changes it before you send.'
+  hint: 'The length a new question starts with; on Chat its card is as wide as that length needs. Alt+1–3 changes it before you send, and Alt+0 lets the model choose.'
 }
 
-/** The four widths and the length each carries (T87), narrowest last. */
-const WIDTH_LABELS: Record<number, string> = {
-  [CARD_WIDTHS[0]]: 'Full (the model chooses the length)',
-  [CARD_WIDTHS[1]]: 'Wide (Detailed)',
-  [CARD_WIDTHS[2]]: 'Medium (Standard)',
-  [CARD_WIDTHS[3]]: 'Narrow (Brief)'
-}
-
-const WIDTH: ChoiceSetting<'expansionWidth'> = {
+/** Stored as the width, which carries the length (T142). */
+const EXPANSION_LENGTH: ChoiceSetting<'expansionWidth'> = {
   key: 'expansionWidth',
-  label: 'Width of new expansions',
-  options: CARD_WIDTHS.map((w) => ({ value: w, label: WIDTH_LABELS[w] ?? `${w}` })),
-  hint: 'The width an expansion starts at, with the length that goes with it. Alt+Shift+←/→ steps it.'
-}
-
-const SIDE: ChoiceSetting<'expansionSide'> = {
-  key: 'expansionSide',
-  label: 'Side of new expansions',
-  options: [
-    { value: 'room', label: 'Where there is room' },
-    { value: 'right', label: 'Always right' },
-    { value: 'left', label: 'Always left' }
-  ],
-  hint: 'Which side an expansion opens on. Alt+←/→ flips it while you ask.'
+  label: 'Length of new expansions',
+  options: ANSWER_LENGTH_STEPS.map((length) => ({
+    value: cardWidthForAnswerLength(length),
+    label: length ? lengthLabel(length) : 'Any length (the model chooses)'
+  })),
+  hint: 'The length an expansion starts with on Chat, and the width that goes with it. Alt+←/→ steps it while you ask.'
 }
 
 const TREE: ChoiceSetting<'treeShape'> = {
@@ -104,8 +94,7 @@ const MOTION: ChoiceSetting<'motion'> = {
 const CHOICES = {
   markDensity: MARKS,
   defaultLength: LENGTH,
-  expansionWidth: WIDTH,
-  expansionSide: SIDE,
+  expansionWidth: EXPANSION_LENGTH,
   treeShape: TREE,
   cardTextSize: TEXT,
   motion: MOTION

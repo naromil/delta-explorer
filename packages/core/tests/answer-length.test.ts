@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  ANSWER_LENGTH_STEPS,
   answerLengthFromKey,
   soundAnswerLength,
   soundTurnAnswerLengths,
+  steppedAnswerLength,
   withAnswerLength
 } from '../src/answer-length'
+import { CARD_WIDTHS, cardWidthForAnswerLength, defaultAnswerLengthForWidth } from '../src/canvas'
 import type { ProviderMessage } from '../src/messages'
 import { ANSWER_LENGTH_PRESETS, buildAnswerLengthInstruction } from '../src/prompts'
 
@@ -79,5 +82,21 @@ describe('answer length presets (T86)', () => {
     ])
     expect('answerLength' in turn).toBe(false)
     expect(turn.expansions[0].answerLength).toBe('detailed')
+  })
+})
+
+describe('length and width as one choice (T142)', () => {
+  it('gives each of the four lengths a width of its own, wider as the answer gets longer', () => {
+    const widths = ANSWER_LENGTH_STEPS.map(cardWidthForAnswerLength)
+    expect(widths).toEqual([...CARD_WIDTHS].reverse())
+    expect(widths.map(defaultAnswerLengthForWidth)).toEqual(ANSWER_LENGTH_STEPS)
+  })
+
+  it('steps through the four and stops at either end', () => {
+    expect(steppedAnswerLength('brief', 1)).toBe('standard')
+    expect(steppedAnswerLength('detailed', 1)).toBeUndefined()
+    expect(steppedAnswerLength(undefined, 1)).toBeUndefined()
+    expect(steppedAnswerLength(undefined, -1)).toBe('detailed')
+    expect(steppedAnswerLength('brief', -1)).toBe('brief')
   })
 })

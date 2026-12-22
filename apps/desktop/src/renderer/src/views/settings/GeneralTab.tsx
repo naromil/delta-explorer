@@ -71,9 +71,7 @@ function GeneralTab({
         <BoardSettings keys={['cardTextSize', 'motion', 'treeShape']} />
       </SettingsGroup>
       <SettingsGroup title="New cards">
-        <BoardSettings
-          keys={['defaultLength', 'expansionWidth', 'expansionSide', 'transformDefault']}
-        />
+        <BoardSettings keys={['defaultLength', 'expansionWidth', 'transformDefault']} />
       </SettingsGroup>
       <SettingsGroup title="Guidance">
         <GuidanceMarksToggle>

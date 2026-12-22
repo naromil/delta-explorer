@@ -5,7 +5,13 @@ import { useEffect, useRef, useState } from 'react'
 import type { CanvasLinkContext, CanvasRect } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
 import { AnswerLengthChip } from '../conversation/AnswerLengthChip'
-import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
+import { LengthPicker } from '../conversation/LengthPicker'
+import {
+  ANSWER_LENGTH_KEYS_HINT,
+  CARD_LENGTH_KEYS_HINT,
+  handleAnswerLengthKey,
+  handleLengthStepKey
+} from '../lib/answer-length'
 import type { TypedQuestion } from './kept-drafts'
 
 export interface CanvasDraftSession {
@@ -31,8 +37,16 @@ interface CanvasDraftProps {
   rect: CanvasRect
   /** Its corners where it joins the card it continues. */
   square?: SquareEdges
+  /**
+   * The linear board: the length sizes the card (T142), so the board holds it. Elsewhere the card is
+   * sized by hand and the draft keeps its own length, starting with `initialAnswerLength`.
+   */
+  sized?: {
+    length: AnswerLength | undefined
+    onLength: (length: AnswerLength | undefined) => void
+  }
   /** The length it asks for until the user picks another; none lets the model choose. */
-  initialAnswerLength: AnswerLength | undefined
+  initialAnswerLength?: AnswerLength
   /** Beside the buttons while nothing is being linked. */
   hint?: string
   /** The free board sizes a draft by a corner: where the handle sits, and the press on it. */
@@ -60,10 +74,10 @@ interface CanvasDraftProps {
   onContextMode: (id: string, context: CanvasLinkContext) => void
   onContextRemove: (id: string) => void
   /**
-   * Alt+arrows: steps to grow (1) or shrink (-1) by: the width through the presets (T87), the
-   * height by the board's step (`resizeKeyStep`).
+   * Alt+arrows on the free board: steps to grow (1) or shrink (-1) by: the width through the
+   * presets (T87), the height by the board's step (`resizeKeyStep`).
    */
-  onResizeBy: (stepsW: number, stepsH: number) => void
+  onResizeBy?: (stepsW: number, stepsH: number) => void
   /** `answerLength` is the preset chosen with Alt+1–3 (T86); none lets the model choose. */
   onSubmit: (question: string, answerLength?: AnswerLength) => void
   onCancel: () => void
@@ -129,6 +143,7 @@ function CanvasDraft({
   onTyped,
   rect,
   square,
+  sized,
   initialAnswerLength,
   hint = '',
   resize,
@@ -151,9 +166,11 @@ function CanvasDraft({
   onCancel
 }: CanvasDraftProps): React.JSX.Element {
   const [question, setQuestion] = useState(typed?.question ?? '')
-  const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
+  const [ownLength, setOwnLength] = useState<AnswerLength | undefined>(
     typed ? typed.answerLength : initialAnswerLength
   )
+  const answerLength = sized ? sized.length : ownLength
+  const setAnswerLength = sized?.onLength ?? setOwnLength
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const trimmed = question.trim()
   const asked = trimmed === '' && onPage ? LOOKUP_DEFAULT_QUERY : trimmed
@@ -176,6 +193,7 @@ function CanvasDraft({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
     if (handleAnswerLengthKey(e, setAnswerLength)) return
+    if (sized && handleLengthStepKey(e, answerLength, setAnswerLength)) return
     if (e.key === 'Escape') {
       e.preventDefault()
       e.stopPropagation()
@@ -183,7 +201,7 @@ function CanvasDraft({
     } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       submit()
-    } else if (e.altKey && e.key.startsWith('Arrow')) {
+    } else if (onResizeBy && e.altKey && e.key.startsWith('Arrow')) {
       e.preventDefault()
       e.stopPropagation()
       const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[
@@ -234,7 +252,11 @@ function CanvasDraft({
               </select>
             </label>
           )}
-          <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
+          {sized ? (
+            <LengthPicker value={answerLength} onChange={setAnswerLength} />
+          ) : (
+            <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
+          )}
         </div>
         <textarea
           ref={inputRef}
@@ -244,7 +266,7 @@ function CanvasDraft({
             onPage ? 'Ask about this page, or press Enter to summarize it' : 'What should go here?'
           }
           value={question}
-          title={ANSWER_LENGTH_KEYS_HINT}
+          title={sized ? CARD_LENGTH_KEYS_HINT : ANSWER_LENGTH_KEYS_HINT}
           onChange={(e) => {
             setQuestion(e.target.value)
             onActivity()

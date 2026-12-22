@@ -1,6 +1,12 @@
 import type { AnswerLength } from '@delta/core/answer-length'
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { CanvasCard, CanvasLinkContext, CanvasPoint, CanvasRect } from '@delta/core/canvas'
+import type {
+  CanvasCard,
+  CanvasExpansionSide,
+  CanvasLinkContext,
+  CanvasPoint,
+  CanvasRect
+} from '@delta/core/canvas'
 import {
   BOTH_AXES,
   CANVAS_COLORS,
@@ -8,6 +14,7 @@ import {
   DEFAULT_MESSAGE_SIZE,
   DEFAULT_NOTE_SIZE,
   cascadeCardIds,
+  cardWidthForAnswerLength,
   defaultAnswerLengthForWidth,
   gridSpacing,
   openCardSize,
@@ -43,7 +50,7 @@ import type { HighlightNotesValue } from './highlight-notes'
 import ContextMenu from '../conversation/ContextMenu'
 import type { ContextMenuItem, ContextMenuState } from '../conversation/ContextMenu'
 import ExpandPrompt from '../conversation/ExpandPrompt'
-import type { ExpandOpening } from '../conversation/ExpandPrompt'
+import type { ExpandUnder } from '../conversation/ExpandPrompt'
 import ExpandSelectionBar from '../conversation/ExpandSelectionBar'
 import { ToolActivityContext } from '../lib/tool-activity'
 import { useExpansionContextMenu } from '../conversation/useExpansionContextMenu'
@@ -209,7 +216,7 @@ function CanvasBoard({
 }: CanvasViewProps): React.JSX.Element {
   const host = useUiHost()
   const preferences = useBoardPreferences()
-  const { expansionWidth, expansionSide: sideSetting } = preferences
+  const { expansionWidth, defaultLength } = preferences
   const { cards, links, viewport, turns, setViewport, moveItems } = canvas
   const surfaceRef = useRef<HTMLDivElement>(null)
   const keptComposer = useKept<KeptComposer<Draft>>(`composer:${canvas.canvasId}`)
@@ -826,9 +833,27 @@ function CanvasBoard({
 
   /* ---- Expansions: asked in the field, placed by the layout ---- */
 
+  /** Where a line of a card's text stands, from the card's top left corner. */
+  const termInCard = useCallback((card: Element, line: DOMRect): ExpandUnder['term'] => {
+    const box = card.getBoundingClientRect()
+    return { x: line.left + line.width / 2 - box.left, y: line.top - box.top }
+  }, [])
+
   /**
-   * Expand on a guidance mark asks at once, on the side and at the width the guidance pass chose;
-   * Silence just hides the mark. Both are kept for the curator.
+   * The side a new expansion stands on: nobody chooses it (_Convenient Interaction of Canvas_:
+   * "placed to the left or right based on the real-time traffics of each side"), so it is read off
+   * the board as the card is made. Once it stands there, it can be dragged to the other side.
+   */
+  const sideNow = useCallback((hostId: string, term?: ExpandUnder['term']): CanvasExpansionSide => {
+    const { items } = layoutRef.current
+    const host = items.get(hostId)?.rect
+    if (!host || !term) return 'right'
+    return openingSide(items, hostId, { x: host.x + term.x, y: host.y + term.y })
+  }, [])
+
+  /**
+   * Expand on a guidance mark asks at once, at the width the guidance pass chose; Silence just
+   * hides the mark. Both are kept for the curator.
    */
   const setGuidanceStatus = canvas.setGuidanceStatus
   const expandCanvas = canvas.expand
@@ -853,6 +878,12 @@ function CanvasBoard({
         selection: source.slice(mark.start, mark.end),
         ...(scope.expansionId !== undefined ? { parentExpansionId: scope.expansionId } : {})
       }
+      const cardEl = surfaceRef.current?.querySelector(
+        `[data-canvas-card="${CSS.escape(card.id)}"]`
+      )
+      const line = [...(cardEl?.querySelectorAll<HTMLElement>('[data-guidance]') ?? [])]
+        .find((element) => element.dataset.guidance?.endsWith(`:${mark.start}`))
+        ?.getClientRects()[0]
       const result = expandCanvas(
         scope.turnId,
         target,
@@ -861,7 +892,7 @@ function CanvasBoard({
           hostId: card.id,
           rect,
           unfixed: BOTH_AXES,
-          side: mark.side === 'left' ? 'left' : 'right'
+          side: sideNow(card.id, cardEl && line ? termInCard(cardEl, line) : undefined)
         },
         // The size the pass chose carries its preset's length (T87).
         defaultAnswerLengthForWidth(rect.w)
@@ -874,12 +905,12 @@ function CanvasBoard({
       // "Every new card … switches on and becomes the main card."
       if (result.cardId) focusCard(result.cardId, false, 'open')
     },
-    [expandCanvas, focusCard, setGuidanceStatus, showNotice]
+    [expandCanvas, focusCard, setGuidanceStatus, showNotice, sideNow, termInCard]
   )
 
   /** The expand field's answer: the card is made at once, beside its term, and read. */
   const expandSelection = useCallback<ExpandRequest>(
-    (turnId, target, prompt, _images, answerLength, placement) => {
+    (turnId, target, prompt, _images, answerLength, under) => {
       const hostCard = cardsRef.current.find((card) =>
         target.parentExpansionId !== undefined
           ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
@@ -888,23 +919,27 @@ function CanvasBoard({
       if (!hostCard) return { ok: false as const, reason: 'turn-not-found' }
       window.getSelection()?.removeAllRanges()
       setDraft(null)
-      const width = placement?.width ?? DEFAULT_EXPANSION_SIZE.w
       const result = expandCanvas(
         turnId,
         target,
         prompt,
         {
           hostId: hostCard.id,
-          rect: { x: 0, y: 0, w: width, h: DEFAULT_EXPANSION_SIZE.h },
+          rect: {
+            x: 0,
+            y: 0,
+            w: cardWidthForAnswerLength(answerLength),
+            h: DEFAULT_EXPANSION_SIZE.h
+          },
           unfixed: BOTH_AXES,
-          side: placement?.side ?? 'right'
+          side: sideNow(hostCard.id, under?.term)
         },
         answerLength
       )
       if (result.ok && result.cardId) focusCard(result.cardId, false, 'open')
       return result
     },
-    [expandCanvas, focusCard]
+    [expandCanvas, focusCard, sideNow]
   )
 
   // A page's text is a user turn, and as expandable as an answer.
@@ -957,35 +992,22 @@ function CanvasBoard({
     [clearNotice, passageCardId, showNotice]
   )
 
-  /**
-   * How a new expansion's field opens: under the last line of its passage, where the card will lie,
-   * and on the side where its term stands and there is room beside it (T119). The passage's card and
-   * first line tell that; without them, the right.
-   */
-  const openingPlacement = useCallback(
-    (passage: Range | null): ExpandOpening => {
+  /** Where a new expansion's field stands: under the last line of its passage, as the card will. */
+  const standUnder = useCallback(
+    (passage: Range | null): ExpandUnder | undefined => {
       const start = passage?.startContainer
       const element = start instanceof Element ? start : start?.parentElement
       const hostEl = element?.closest<HTMLElement>('[data-canvas-card]')
       const hostId = hostEl?.dataset.canvasCard
-      const box = surfaceRef.current?.getBoundingClientRect()
-      const line = passage?.getClientRects()[0] ?? passage?.getBoundingClientRect()
-      const bottom = passage?.getBoundingClientRect().bottom
-      const under =
-        hostEl && hostId !== undefined && bottom !== undefined
-          ? { under: { cardId: hostId, bottom: bottom - hostEl.getBoundingClientRect().top } }
-          : {}
-      // Settings may fix the width and the side (#183); by room is T119's choice below.
-      const width = expansionWidth
-      if (sideSetting !== 'room') return { side: sideSetting, width, ...under }
-      if (hostId === undefined || !box || !line) return { side: 'right', width, ...under }
-      const term = screenToWorld(viewportRef.current, {
-        x: line.left + line.width / 2 - box.left,
-        y: line.top - box.top
-      })
-      return { side: openingSide(layoutRef.current.items, hostId, term), width, ...under }
+      if (!passage || !hostEl || hostId === undefined) return undefined
+      const whole = passage.getBoundingClientRect()
+      return {
+        cardId: hostId,
+        bottom: whole.bottom - hostEl.getBoundingClientRect().top,
+        term: termInCard(hostEl, passage.getClientRects()[0] ?? whole)
+      }
     },
-    [expansionWidth, sideSetting]
+    [termInCard]
   )
 
   // Notes on highlights (T122): Highlight opens the new highlight's note field at once.
@@ -1054,7 +1076,7 @@ function CanvasBoard({
     turns,
     onExpand: expandSelection,
     defaultAnswerLength: defaultAnswerLengthForWidth(expansionWidth),
-    defaultPlacement: openingPlacement,
+    standUnder,
     onUnfold: () => {},
     canExpandTurn,
     onHighlight: highlightWithNote,
@@ -1068,7 +1090,7 @@ function CanvasBoard({
 
   /* The question of a new expansion, written where its card will stand. */
   const { expandPrompt, closeExpandPrompt } = selection
-  const askedUnder = expandPrompt?.initialPlacement?.under
+  const askedUnder = expandPrompt?.under
   const askedItem = askedUnder && layout.items.get(askedUnder.cardId)
   const askedRect = askedItem && !askedItem.behind ? askedItem.rect : undefined
   const expandAt =
@@ -1353,9 +1375,20 @@ function CanvasBoard({
     (next: Omit<Draft, 'key'>): void => {
       followRef.current = true
       closeTree()
-      setDraft({ unfixed: BOTH_AXES, ...next, key: ++draftKeyRef.current })
+      // A card's width and the length it asks for are one choice (T142): what the width it was
+      // given carries (T87), or the length Settings names for every new card (#183).
+      const length = startingAnswerLength(
+        { defaultLength },
+        defaultAnswerLengthForWidth(next.rect.w)
+      )
+      setDraft({
+        unfixed: BOTH_AXES,
+        ...next,
+        ...(next.note ? {} : { rect: { ...next.rect, w: cardWidthForAnswerLength(length) } }),
+        key: ++draftKeyRef.current
+      })
     },
-    [closeTree]
+    [closeTree, defaultLength]
   )
 
   /** A draft after a card, as wide as it (a branch inherits its width, T87). */
@@ -1948,11 +1981,10 @@ function CanvasBoard({
     )
   }
 
-  /** Alt+←/→ in the composer: its width steps through the presets (T87). */
-  const resizeDraftBy = (stepsW: number): void => {
-    if (!draft || stepsW === 0) return
-    const w = steppedCardWidth(draft.rect.w, stepsW > 0 ? 'wider' : 'narrower')
-    if (w !== draft.rect.w) setDraft({ ...draft, rect: { ...draft.rect, w } })
+  /** The length chosen in the composer, which is its width too (T142). */
+  const setDraftLength = (length: AnswerLength | undefined): void => {
+    const w = cardWidthForAnswerLength(length)
+    setDraft((prev) => prev && { ...prev, rect: { ...prev.rect, w } })
     refollow()
   }
 
@@ -2279,12 +2311,10 @@ function CanvasBoard({
                   onTyped={onTyped}
                   rect={draftRect}
                   square={layout.draftSquare}
-                  // A width carries a default length (T87): a narrower card is a shorter answer.
-                  // Settings may name a length for every new card (#183).
-                  initialAnswerLength={startingAnswerLength(
-                    preferences,
-                    defaultAnswerLengthForWidth(draftRect.w)
-                  )}
+                  sized={{
+                    length: defaultAnswerLengthForWidth(draftRect.w),
+                    onLength: setDraftLength
+                  }}
                   held={false}
                   sessions={draftSessions}
                   parentId={draftParent?.id}
@@ -2307,7 +2337,6 @@ function CanvasBoard({
                   onActivity={refollow}
                   onContextMode={setDraftContextMode}
                   onContextRemove={removeDraftContext}
-                  onResizeBy={resizeDraftBy}
                   onCancel={cancelDraft}
                   onSubmit={submitDraft}
                 />

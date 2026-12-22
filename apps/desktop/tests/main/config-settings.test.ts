@@ -121,7 +121,6 @@ describe('normalizeAppSettings', () => {
         markDensity: 'fewer',
         defaultLength: 'brief',
         expansionWidth: 560,
-        expansionSide: 'left',
         transformDefault: '  give an example  ',
         cardTextSize: 'large',
         motion: 'calm'
@@ -130,7 +129,6 @@ describe('normalizeAppSettings', () => {
       markDensity: 'fewer',
       defaultLength: 'brief',
       expansionWidth: 560,
-      expansionSide: 'left',
       transformDefault: 'give an example',
       cardTextSize: 'large',
       motion: 'calm'
@@ -140,7 +138,6 @@ describe('normalizeAppSettings', () => {
         markDensity: 'lots',
         defaultLength: 'huge',
         expansionWidth: 333,
-        expansionSide: 'up',
         transformDefault: 7,
         cardTextSize: 'xl',
         motion: 'fast'

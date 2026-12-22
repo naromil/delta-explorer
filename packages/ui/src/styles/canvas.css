@@ -1012,6 +1012,7 @@
 
 .canvas-draft-meta {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
   padding-right: 8px;
@@ -2816,11 +2817,6 @@
 
 .canvas-card--note.is-title .canvas-card-surface {
   border-radius: var(--radius-sm);
-}
-
-.expand-placement-chip {
-  cursor: pointer;
-  white-space: nowrap;
 }
 
 /* ---- The tree view: zooming out of the thread lands here ---- */

@@ -2,28 +2,26 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
 import type { AnswerLength } from '@delta/core/answer-length'
-import type { CanvasExpansionSide } from '@delta/core/canvas'
-import {
-  DEFAULT_EXPANSION_SIZE,
-  defaultAnswerLengthForWidth,
-  steppedCardWidth
-} from '@delta/core/canvas'
+import { cardWidthForAnswerLength } from '@delta/core/canvas'
 import { AnswerLengthChip } from './AnswerLengthChip'
+import { LengthPicker } from './LengthPicker'
 import { useImageAttachments } from './useImageAttachments'
 import { attachmentSrc } from '../lib/image-attachments'
-import { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'
+import {
+  ANSWER_LENGTH_KEYS_HINT,
+  CARD_LENGTH_KEYS_HINT,
+  handleAnswerLengthKey,
+  handleLengthStepKey
+} from '../lib/answer-length'
 import { useBoardPreferences } from '../lib/board-preferences'
 
-/** Where a canvas expansion stands and how wide it is (T89: "Expansions have layout configuration"). */
-export interface ExpandPlacement {
-  side: CanvasExpansionSide
-  width: number
-}
-
-/** Where a canvas opens the field: what it starts with, and the card and line it stands under. */
-export interface ExpandOpening extends ExpandPlacement {
-  /** The card holding the passage, and how far below that card's top the passage ends. */
-  under?: { cardId: string; bottom: number }
+/** The passage a canvas's field stands under, measured from the top left of the card holding it. */
+export interface ExpandUnder {
+  cardId: string
+  /** Where the passage ends, down the card. */
+  bottom: number
+  /** The middle of its first line, which decides the side the expansion will stand on. */
+  term: { x: number; y: number }
 }
 
 /** What stands in the field, not sent yet. */
@@ -31,7 +29,6 @@ export interface TypedExpansion {
   prompt: string
   attachments: ImageAttachment[]
   answerLength: AnswerLength | undefined
-  placement: ExpandPlacement | undefined
 }
 
 /** The top middle of the card the question will become, on a canvas's plane. */
@@ -48,17 +45,9 @@ export interface ExpandPromptState {
   /** That passage in words, for a field that stands as a card. */
   about?: string
   /** `answerLength` is the preset chosen with Alt+1–3 (T86); never offered while editing. */
-  onSubmit: (
-    prompt: string,
-    attachments: ImageAttachment[],
-    answerLength?: AnswerLength,
-    placement?: ExpandPlacement
-  ) => void
-  /**
-   * The side and width a new canvas expansion starts with; the field then offers them (Alt+←/→
-   * for the side, Alt+Shift+←/→ for the width, which brings its length along, T87).
-   */
-  initialPlacement?: ExpandOpening
+  onSubmit: (prompt: string, attachments: ImageAttachment[], answerLength?: AnswerLength) => void
+  /** Set by a board that draws the field as the card it will become (`inPlace`). */
+  under?: ExpandUnder
   /** Present when editing an existing question. */
   initialPrompt?: string
   /** The length it starts with; none when absent (T87). */
@@ -103,9 +92,6 @@ function ExpandPromptPanel({
   const [attachments, setAttachments] = useState<ImageAttachment[]>(typed?.attachments ?? [])
   const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
     typed ? typed.answerLength : state.initialAnswerLength
-  )
-  const [placement, setPlacement] = useState<ExpandPlacement | undefined>(
-    typed?.placement ?? state.initialPlacement
   )
   const allowImages = state.allowImages === true
   const { notice, busy, addFiles } = useImageAttachments(
@@ -174,8 +160,8 @@ function ExpandPromptPanel({
   }, [state, onClose, onCancel, onPlane])
 
   const report = useCallback((): void => {
-    onTyped?.({ prompt: inputRef.current?.value ?? '', attachments, answerLength, placement })
-  }, [answerLength, attachments, onTyped, placement])
+    onTyped?.({ prompt: inputRef.current?.value ?? '', attachments, answerLength })
+  }, [answerLength, attachments, onTyped])
   useEffect(report, [report])
 
   const editing = state.initialPrompt !== undefined
@@ -185,23 +171,8 @@ function ExpandPromptPanel({
 
   const submit = (prompt: string): void => {
     if (busy) return
-    state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined, placement)
+    state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined)
     onClose()
-  }
-
-  /** Alt+←/→ turns the side; with Shift it steps the width, and the length that width carries. */
-  const handlePlacementKey = (e: React.KeyboardEvent): boolean => {
-    if (!placement || !e.altKey || e.ctrlKey || e.metaKey) return false
-    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return false
-    e.preventDefault()
-    if (e.shiftKey) {
-      const width = steppedCardWidth(placement.width, e.key === 'ArrowRight' ? 'wider' : 'narrower')
-      setPlacement({ ...placement, width })
-      setAnswerLength(defaultAnswerLengthForWidth(width))
-    } else {
-      setPlacement({ ...placement, side: e.key === 'ArrowLeft' ? 'left' : 'right' })
-    }
-    return true
   }
 
   const handlePaste = (e: React.ClipboardEvent): void => {
@@ -232,10 +203,10 @@ function ExpandPromptPanel({
     defaultValue: typed?.prompt ?? state.initialPrompt,
     onInput: report,
     onPaste: handlePaste,
-    title: offersLength ? ANSWER_LENGTH_KEYS_HINT : undefined,
+    title: !offersLength ? undefined : onPlane ? CARD_LENGTH_KEYS_HINT : ANSWER_LENGTH_KEYS_HINT,
     onKeyDown: (e: React.KeyboardEvent): void => {
       if (offersLength && handleAnswerLengthKey(e, setAnswerLength)) return
-      if (handlePlacementKey(e)) return
+      if (onPlane && handleLengthStepKey(e, answerLength, setAnswerLength)) return
       if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
         e.preventDefault()
         submit(inputRef.current?.value ?? '')
@@ -263,18 +234,6 @@ function ExpandPromptPanel({
   const lengthChip = !offersLength ? null : (
     <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
   )
-  const placementChip = placement ? (
-    <button
-      type="button"
-      className="answer-length-chip expand-placement-chip"
-      title="Where the expansion stands: Alt+← or Alt+→ for the side, Alt+Shift+← or → for the width"
-      onClick={() =>
-        setPlacement({ ...placement, side: placement.side === 'left' ? 'right' : 'left' })
-      }
-    >
-      {placement.side === 'left' ? '← Left' : 'Right →'} · {placement.width}
-    </button>
-  ) : null
   const imageButton = allowImages ? (
     <>
       <input
@@ -322,7 +281,8 @@ function ExpandPromptPanel({
   }
 
   if (inPlace) {
-    const width = placement?.width ?? DEFAULT_EXPANSION_SIZE.w
+    // The length and the width are one choice (T142), so the card shows what is chosen by its size.
+    const width = cardWidthForAnswerLength(answerLength)
     return (
       <div
         ref={panelRef}
@@ -341,8 +301,7 @@ function ExpandPromptPanel({
           {imageRow}
           <textarea ref={inputRef} rows={1} {...field} />
           <div className="canvas-expand-draft-foot">
-            {lengthChip}
-            {placementChip}
+            <LengthPicker value={answerLength} onChange={setAnswerLength} />
             {imageButton}
           </div>
           {noticeLine}
@@ -362,7 +321,6 @@ function ExpandPromptPanel({
       <div className="expand-prompt-row">
         <input ref={inputRef} type="text" {...field} />
         {lengthChip}
-        {placementChip}
         {imageButton}
       </div>
       {noticeLine}

@@ -10,7 +10,6 @@ describe('board preferences (#183)', () => {
   it('defaults to what the boards did before the settings existed', () => {
     expect(normalizeBoardPreferences(undefined)).toEqual(DEFAULT_BOARD_PREFERENCES)
     expect(DEFAULT_BOARD_PREFERENCES.expansionWidth).toBe(DEFAULT_EXPANSION_SIZE.w)
-    expect(DEFAULT_BOARD_PREFERENCES.expansionSide).toBe('room')
     expect(DEFAULT_BOARD_PREFERENCES.treeShape).toBe('branches')
   })
 

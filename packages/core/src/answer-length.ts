@@ -16,6 +16,21 @@ export { ANSWER_LENGTH_PRESETS } from './prompts'
 
 export const ANSWER_LENGTHS: readonly AnswerLength[] = ['brief', 'standard', 'detailed']
 
+/** The four a new card is asked with, shortest first; none, the last, lets the model choose. */
+export const ANSWER_LENGTH_STEPS: ReadonlyArray<AnswerLength | undefined> = [
+  ...ANSWER_LENGTHS,
+  undefined
+]
+
+/** The next of the four longer (1) or shorter (-1); the same one at either end. */
+export function steppedAnswerLength(
+  length: AnswerLength | undefined,
+  direction: -1 | 1
+): AnswerLength | undefined {
+  const at = ANSWER_LENGTH_STEPS.indexOf(length) + direction
+  return ANSWER_LENGTH_STEPS[Math.min(Math.max(at, 0), ANSWER_LENGTH_STEPS.length - 1)]
+}
+
 /** A stored or sent preset, or undefined when it is not one. */
 export function soundAnswerLength(value: unknown): AnswerLength | undefined {
   return ANSWER_LENGTHS.find((length) => length === value)

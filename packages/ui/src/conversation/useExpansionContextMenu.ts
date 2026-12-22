@@ -18,12 +18,7 @@ import { useUiHost } from '../host'
 import { isEditableTarget } from '../lib/editable'
 import { anchoredRange, isAnchoredRange, transformRange } from '../lib/markdown'
 import type { ContextMenuItem, ContextMenuState } from './ContextMenu'
-import type {
-  ExpandOpening,
-  ExpandPlacement,
-  ExpandPromptState,
-  TypedExpansion
-} from './ExpandPrompt'
+import type { ExpandPromptState, ExpandUnder, TypedExpansion } from './ExpandPrompt'
 import { useKept } from '../lib/kept'
 import type { ExpandSelectionBarState } from './ExpandSelectionBar'
 import type { FramePopupAt } from './ExpansionFrame'
@@ -71,7 +66,7 @@ export type ExpandRequest = (
   prompt?: string,
   attachments?: ImageAttachment[],
   answerLength?: AnswerLength,
-  placement?: ExpandPlacement
+  under?: ExpandUnder
 ) => ExpandOutcome
 
 interface SourceAnchor {
@@ -123,18 +118,13 @@ interface UseExpansionContextMenuOptions {
   /** The length the expand field starts with (T87: the canvas's, from its expansion width). */
   defaultAnswerLength?: AnswerLength
   /**
-   * The side and width a new expansion starts with, offered in the field (the canvas, T89); or
-   * worked out from the passage when the field opens (T119: the side follows the term and the
-   * titles already beside the card).
+   * Where the field stands on the board, as the card it will become; without it, or a passage it
+   * cannot place, the field floats over the passage.
    */
-  defaultPlacement?: ExpandPlacement | ((passage: Range | null) => ExpandOpening)
+  standUnder?: (passage: Range | null) => ExpandUnder | undefined
   /** The conversation whose half-written question, standing on the board, is kept while it is away. */
   keepFor?: string
 }
-
-/** Whether the field stands on the board, under its passage, rather than floating over it. */
-const isStanding = (opening: ExpandOpening | ExpandPlacement): opening is ExpandOpening =>
-  'under' in opening && opening.under !== undefined
 
 /** A new expansion's question as it stood when its board left the screen. */
 interface KeptExpansion {
@@ -142,7 +132,7 @@ interface KeptExpansion {
   target: ExpansionTarget
   selection: string
   at: FramePopupAt
-  opening: ExpandOpening
+  under: ExpandUnder
   typed: TypedExpansion
 }
 
@@ -684,7 +674,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     onTransform,
     onLinkSelection,
     defaultAnswerLength,
-    defaultPlacement,
+    standUnder,
     keepFor,
     nestExpansions = false
   } = options
@@ -736,7 +726,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       prompt?: string,
       attachments?: ImageAttachment[],
       answerLength?: AnswerLength,
-      placement?: ExpandPlacement
+      under?: ExpandUnder
     ) => {
       const pending = pendingRef.current
       if (!pending) return
@@ -780,7 +770,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         return
       }
 
-      const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength, placement)
+      const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength, under)
       if (!outcome.ok) showNotice(refusalMessage(outcome.reason))
     },
     [onExpand, nestExpansions, showNotice]
@@ -791,11 +781,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       pendingRef.current = pending
       setSelectionBar(null)
       tintPassage(pending.range)
-      const opening =
-        kept?.opening ??
-        (typeof defaultPlacement === 'function'
-          ? defaultPlacement(pending.range)
-          : defaultPlacement)
+      const under = kept?.under ?? standUnder?.(pending.range)
       const { target, turnId, selection } = pending
       setExpandPrompt({
         x: at.x,
@@ -804,26 +790,26 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         about: pending.selection,
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
-        ...(opening ? { initialPlacement: opening } : {}),
+        ...(under ? { under } : {}),
         ...(kept ? { typed: kept.typed } : {}),
         // Only a question standing on the board is kept; one in the floating field closes anyway.
-        ...(target && opening && isStanding(opening)
+        ...(target && under
           ? {
               onTyped: (typed) => {
                 keepExpansion(
                   typed.prompt.trim() === ''
                     ? null
-                    : { turnId, target, selection, at, opening, typed }
+                    : { turnId, target, selection, at, under, typed }
                 )
               }
             }
           : {}),
         // Enter on the field left blank is the plain define/explain answer (T84).
-        onSubmit: (prompt, attachments, answerLength, placement) =>
-          submit(prompt.trim() ? prompt : undefined, attachments, answerLength, placement)
+        onSubmit: (prompt, attachments, answerLength) =>
+          submit(prompt.trim() ? prompt : undefined, attachments, answerLength, under)
       })
     },
-    [allowImages, defaultAnswerLength, defaultPlacement, keepExpansion, submit, tintPassage]
+    [allowImages, defaultAnswerLength, keepExpansion, standUnder, submit, tintPassage]
   )
 
   /* Once, when the board is back: its half-written question stands under the passage again. */

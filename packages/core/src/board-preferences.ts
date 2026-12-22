@@ -6,9 +6,6 @@
 import { CARD_WIDTHS, DEFAULT_EXPANSION_SIZE } from './canvas'
 import type { AnswerLength, MarkDensity } from './prompts'
 
-/** Which side a new expansion's field offers: by the room beside its term (T119), or always one. */
-export type ExpansionSideSetting = 'room' | 'right' | 'left'
-
 /** The size of the text on cards: three steps around today's 14 px. */
 export type CardTextSize = 'small' | 'normal' | 'large'
 
@@ -30,9 +27,8 @@ export interface BoardPreferences {
   markDensity: MarkDensity
   /** The length a new card's field starts on; `none` lets the model choose, as before. */
   defaultLength: AnswerLength | 'none'
-  /** The width a new expansion starts at, one of `CARD_WIDTHS`; its length comes with it (T87). */
+  /** The width a new expansion starts at, one of `CARD_WIDTHS`, and so the length it asks for (T142). */
   expansionWidth: number
-  expansionSide: ExpansionSideSetting
   /** What an empty Transform field stands for; '' keeps the built-in "simplify". */
   transformDefault: string
   cardTextSize: CardTextSize
@@ -47,7 +43,6 @@ export const DEFAULT_BOARD_PREFERENCES: BoardPreferences = {
   markDensity: 'normal',
   defaultLength: 'none',
   expansionWidth: DEFAULT_EXPANSION_SIZE.w,
-  expansionSide: 'room',
   transformDefault: '',
   cardTextSize: 'normal',
   motion: 'full',
@@ -79,11 +74,6 @@ export function normalizeBoardPreferences(raw: unknown): BoardPreferences {
       typeof width === 'number' && (CARD_WIDTHS as readonly number[]).includes(width)
         ? width
         : DEFAULT_BOARD_PREFERENCES.expansionWidth,
-    expansionSide: oneOf(
-      record.expansionSide,
-      ['room', 'right', 'left'],
-      DEFAULT_BOARD_PREFERENCES.expansionSide
-    ),
     transformDefault:
       typeof record.transformDefault === 'string'
         ? record.transformDefault.trim().slice(0, TRANSFORM_DEFAULT_LIMIT)
