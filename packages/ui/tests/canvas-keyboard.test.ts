@@ -66,6 +66,20 @@ describe('canvas keys', () => {
     expect(e.preventDefault).toHaveBeenCalled()
   })
 
+  // Esc used to reach a question half written under the tree view, and drop it unseen.
+  it('Escape closes what lies over a question being written before the question', () => {
+    const actions = actionsWith()
+    const closeTree = vi.fn()
+    const cancelDraft = vi.fn()
+    Object.assign(actions, { closeTree, cancelDraft })
+    press('Escape', actions)
+    expect(closeTree).toHaveBeenCalledOnce()
+    expect(cancelDraft).not.toHaveBeenCalled()
+    Object.assign(actions, { closeTree: null })
+    press('Escape', actions)
+    expect(cancelDraft).toHaveBeenCalledOnce()
+  })
+
   it('leaves a key alone when it is being typed into a field', () => {
     const actions = actionsWith()
     const field = new (globalThis.HTMLElement as unknown as new () => HTMLElement)()

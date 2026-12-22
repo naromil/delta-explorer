@@ -1147,7 +1147,7 @@ function CanvasBoard({
   })
 
   /* The question of a new expansion, written where its card will stand. */
-  const { expandPrompt, closeExpandPrompt } = selection
+  const { expandPrompt, closeExpandPrompt, setAsideExpansion, resumeExpansion } = selection
   const askedUnder = expandPrompt?.under
   const askedItem = askedUnder && layout.items.get(askedUnder.cardId)
   const askedRect = askedItem && !askedItem.behind ? askedItem.rect : undefined
@@ -1163,11 +1163,19 @@ function CanvasBoard({
   // under its passage again once the card is read and no other field is open.
   const askedLost = askedUnder !== undefined && !askedRect
   useEffect(() => {
-    if (askedLost) closeExpandPrompt()
-  }, [askedLost, closeExpandPrompt])
+    if (askedLost) setAsideExpansion()
+    else if (!expandPrompt) {
+      resumeExpansion((cardId) => {
+        const item = layout.items.get(cardId)
+        return item?.face === 'full' && !item.behind
+      })
+    }
+  }, [askedLost, expandPrompt, layout, resumeExpansion, setAsideExpansion])
   const expandY = expandAt?.y
   useEffect(() => {
-    if (expandY !== undefined) revealOnScreen({ y: expandY, h: EXPAND_DRAFT_HEIGHT })
+    if (expandY !== undefined && !expandPrompt?.resumed) {
+      revealOnScreen({ y: expandY, h: EXPAND_DRAFT_HEIGHT })
+    }
     // Only as it opens: from then on the view is the reader's.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [expandPrompt])
@@ -1618,13 +1626,15 @@ function CanvasBoard({
     closeHelp: helpOpen ? () => setHelpOpen(false) : null,
     closeTree: treeOpen ? closeTree : null,
     cancelPicking: linkingPassage ? () => setLinkingPassage(null) : null,
-    cancelDraft: draft
-      ? () => {
-          const parentId = draft.parentId
-          setDraft(null)
-          if (parentId !== undefined) focusCard(parentId, false, 'stay')
-        }
-      : null,
+    cancelDraft: expandAt
+      ? cancelExpand
+      : draft
+        ? () => {
+            const parentId = draft.parentId
+            closeDraft()
+            if (parentId !== undefined) focusCard(parentId, false, 'stay')
+          }
+        : null,
     clearSelection: () => {
       selectedRef.current = new Set()
       setSelectedIds(new Set())
@@ -2404,12 +2414,7 @@ function CanvasBoard({
                 />
               ) : null}
               {expandAt ? (
-                <ExpandPrompt
-                  state={expandPrompt}
-                  inPlace={expandAt}
-                  onClose={closeExpandPrompt}
-                  onCancel={cancelExpand}
-                />
+                <ExpandPrompt state={expandPrompt} inPlace={expandAt} onClose={closeExpandPrompt} />
               ) : null}
             </div>
             {showEmpty ? <CanvasEmpty /> : null}

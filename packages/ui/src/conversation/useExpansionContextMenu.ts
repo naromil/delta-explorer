@@ -122,11 +122,11 @@ interface UseExpansionContextMenuOptions {
    * cannot place, the field floats over the passage.
    */
   standUnder?: (passage: Range | null) => ExpandUnder | undefined
-  /** The conversation whose half-written question, standing on the board, is kept while it is away. */
+  /** The conversation whose half-written questions, standing on the board, are kept while it is away. */
   keepFor?: string
 }
 
-/** A new expansion's question as it stood when its board left the screen. */
+/** A new expansion's question, begun and not sent: all it takes to stand under its passage again. */
 interface KeptExpansion {
   turnId: number
   target: ExpansionTarget
@@ -656,6 +656,12 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   pickExpansionAnswer: (id: number, at: FramePopupAt) => void
   closeContextMenu: () => void
   closeExpandPrompt: () => void
+  /** The card asked about left the board: a question begun waits for it, and the field closes. */
+  setAsideExpansion: () => void
+  /** Puts back a question waiting at a card `shown` accepts, quietly; nothing when there is none. */
+  resumeExpansion: (shown: (cardId: string) => boolean) => void
+  /** Whether something is typed in the field standing on the board. */
+  expansionBegun: () => boolean
   dismissNotice: () => void
 } {
   /** What an empty Transform field stands for, set in Settings; '' is the built-in simplify (#183). */
@@ -678,9 +684,29 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     keepFor,
     nestExpansions = false
   } = options
-  const { restored: keptExpansion, keep: keepExpansion } = useKept<KeptExpansion>(
-    keepFor === undefined ? null : `expansion:${keepFor}`
+  const { restored: keptExpansions, keep: keepExpansions } = useKept<readonly KeptExpansion[]>(
+    keepFor === undefined ? null : `expansions:${keepFor}`
   )
+  /** The question in the field on the board once something is typed in it. */
+  const begunRef = useRef<KeptExpansion | null>(null)
+  /** Those begun at other cards, or behind another field: at most one a card, the latest last. */
+  const waitingRef = useRef<readonly KeptExpansion[]>(keptExpansions ?? [])
+  const keepBegun = useCallback(
+    (begun: KeptExpansion | null, waiting = waitingRef.current): void => {
+      begunRef.current = begun
+      waitingRef.current = waiting
+      const all = begun ? [...waiting, begun] : waiting
+      keepExpansions(all.length > 0 ? all : null)
+    },
+    [keepExpansions]
+  )
+  /** The question in the field, if one is begun, joins those waiting. */
+  const setAsideBegun = useCallback((): void => {
+    const begun = begunRef.current
+    if (!begun) return
+    const others = waitingRef.current.filter((item) => item.under.cardId !== begun.under.cardId)
+    keepBegun(null, [...others, begun])
+  }, [keepBegun])
 
   // Submits happen after the menu opened; read the newest turns, not the
   // closure captured when the menu rendered.
@@ -691,7 +717,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     canExpandTurnRef.current = canExpandTurn
   }, [turns, canExpandTurn])
 
-  const pendingRef = useRef<PendingSelection | null>(null)
   const barRangeRef = useRef<Range | null>(null)
   /** Takes the tint off the passage the open field is about. */
   const clearPassageRef = useRef<() => void>(() => {})
@@ -721,21 +746,21 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     setNotice(null)
   }, [])
 
+  /** Asks about `pending`; false when it cannot be asked, which the notice says. */
   const submit = useCallback(
     (
+      pending: PendingSelection,
       prompt?: string,
       attachments?: ImageAttachment[],
       answerLength?: AnswerLength,
       under?: ExpandUnder
-    ) => {
-      const pending = pendingRef.current
-      if (!pending) return
-
-      const turn = turnsRef.current.find((item) => item.id === pending.turnId)
-      if (!turn) {
-        showNotice(refusalMessage('turn-not-found'))
-        return
+    ): boolean => {
+      const refuse = (reason: string): false => {
+        showNotice(refusalMessage(reason))
+        return false
       }
+      const turn = turnsRef.current.find((item) => item.id === pending.turnId)
+      if (!turn) return refuse('turn-not-found')
 
       let target: ExpansionTarget | null = null
       const range = pending.range
@@ -745,87 +770,81 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         // the snapshot, which is re-validated below.
         if (anchors) {
           const resolved = resolveTarget(turn, anchors, pending.selection, nestExpansions)
-          if (!resolved.ok) {
-            showNotice(refusalMessage(resolved.reason))
-            return
-          }
+          if (!resolved.ok) return refuse(resolved.reason)
           target = resolved.target
         }
       }
 
       if (!target) target = pending.target
-      if (!target) {
-        showNotice(refusalMessage('selection-mismatch'))
-        return
-      }
+      if (!target) return refuse('selection-mismatch')
 
       const scope = sourceFor(turn, target.parentExpansionId ?? null)
-      if (!scope || !isAnchoredRange(scope.source, target)) {
-        showNotice(refusalMessage('not-anchored'))
-        return
-      }
+      if (!scope || !isAnchoredRange(scope.source, target)) return refuse('not-anchored')
       const refusal = validateExpansionTarget(scope.source, scope.siblings, target)
-      if (refusal !== null) {
-        showNotice(refusalMessage(refusal))
-        return
-      }
+      if (refusal !== null) return refuse(refusal)
 
       const outcome = onExpand(pending.turnId, target, prompt, attachments, answerLength, under)
-      if (!outcome.ok) showNotice(refusalMessage(outcome.reason))
+      return outcome.ok || refuse(outcome.reason)
     },
     [onExpand, nestExpansions, showNotice]
   )
 
+  /**
+   * Opens the field on a passage, or puts back `kept`. A question begun is never dropped for it: to
+   * another passage of the same card its words go along, and at another card it waits.
+   */
   const openPrompt = useCallback(
-    (pending: PendingSelection, at: FramePopupAt, kept?: KeptExpansion) => {
-      pendingRef.current = pending
+    (pending: PendingSelection, at: FramePopupAt, kept?: KeptExpansion, resumed = false) => {
       setSelectionBar(null)
       tintPassage(pending.range)
       const under = kept?.under ?? standUnder?.(pending.range)
+      setAsideBegun()
+      const taken = kept ?? waitingRef.current.find((item) => item.under.cardId === under?.cardId)
       const { target, turnId, selection } = pending
+      const begin = (typed: TypedExpansion): KeptExpansion | null =>
+        target && under && typed.prompt.trim() !== ''
+          ? { turnId, target, selection, at, under, typed }
+          : null
+      keepBegun(
+        taken ? begin(taken.typed) : null,
+        waitingRef.current.filter((item) => item !== taken)
+      )
       setExpandPrompt({
         x: at.x,
         y: at.y,
         ...(pending.range ? { passage: pending.range } : {}),
-        about: pending.selection,
+        about: selection,
         allowImages,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
         ...(under ? { under } : {}),
-        ...(kept ? { typed: kept.typed } : {}),
+        ...(taken ? { typed: taken.typed } : {}),
+        ...(resumed ? { resumed } : {}),
         // Only a question standing on the board is kept; one in the floating field closes anyway.
-        ...(target && under
-          ? {
-              onTyped: (typed) => {
-                keepExpansion(
-                  typed.prompt.trim() === ''
-                    ? null
-                    : { turnId, target, selection, at, under, typed }
-                )
-              }
-            }
-          : {}),
+        ...(under ? { onTyped: (typed) => keepBegun(begin(typed)) } : {}),
         // Enter on the field left blank is the plain define/explain answer (T84).
         onSubmit: (prompt, attachments, answerLength) =>
-          submit(prompt.trim() ? prompt : undefined, attachments, answerLength, under)
+          submit(pending, prompt.trim() ? prompt : undefined, attachments, answerLength, under)
       })
     },
-    [allowImages, defaultAnswerLength, keepExpansion, standUnder, submit, tintPassage]
+    [allowImages, defaultAnswerLength, keepBegun, setAsideBegun, standUnder, submit, tintPassage]
   )
 
-  /* Once, when the board is back: its half-written question stands under the passage again. */
-  const openPromptRef = useRef(openPrompt)
-  useEffect(() => {
-    openPromptRef.current = openPrompt
-  }, [openPrompt])
-  useEffect(() => {
-    if (!keptExpansion) return
-    const { turnId, target, selection, at } = keptExpansion
-    const timer = window.setTimeout(
-      () => openPromptRef.current({ turnId, target, selection, range: null }, at, keptExpansion),
-      0
-    )
-    return () => window.clearTimeout(timer)
-  }, [keptExpansion])
+  const setAsideExpansion = useCallback((): void => {
+    setAsideBegun()
+    tintPassage(null)
+    setExpandPrompt(null)
+  }, [setAsideBegun, tintPassage])
+
+  const resumeExpansion = useCallback(
+    (shown: (cardId: string) => boolean): void => {
+      const kept = waitingRef.current.findLast((item) => shown(item.under.cardId))
+      if (!kept) return
+      const { turnId, target, selection, at } = kept
+      openPrompt({ turnId, target, selection, range: null }, at, kept, true)
+    },
+    [openPrompt]
+  )
+  const expansionBegun = useCallback((): boolean => begunRef.current !== null, [])
 
   /** Confirms what goes with the passage, then rewrites it while its text stays tinted. */
   const runTransform = useCallback(
@@ -873,7 +892,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       setSelectionBar(null)
       const kept = range ? range.cloneRange() : null
       tintPassage(kept)
-      keepExpansion(null)
+      setAsideBegun()
       setExpandPrompt({
         x: at.x,
         y: at.y,
@@ -888,7 +907,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           )
       })
     },
-    [keepExpansion, runTransform, tintPassage, transformDefault]
+    [runTransform, setAsideBegun, tintPassage, transformDefault]
   )
 
   const handleContextMenu = useCallback(
@@ -909,7 +928,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         hint: string | undefined,
         copied: string
       ): void => {
-        pendingRef.current = pending
         setCtxMenu({
           ...at,
           canExpand: target !== null,
@@ -935,7 +953,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
 
       // Questions get Copy / Select All only: they are not text to explore.
       if (!canExpandTurn(turn)) {
-        pendingRef.current = null
         setCtxMenu({
           ...at,
           canExpand: false,
@@ -1030,7 +1047,6 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       }
 
       // Nothing targeted, but Copy / Select All must still be reachable.
-      pendingRef.current = null
       setCtxMenu({
         ...at,
         canExpand: false,
@@ -1315,7 +1331,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       if (!node) return
       setSelectionBar(null)
       tintPassage(null)
-      keepExpansion(null)
+      setAsideBegun()
       setExpandPrompt({
         x: at.x,
         y: at.y,
@@ -1327,7 +1343,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         }
       })
     },
-    [keepExpansion, confirmDroppingNested, onEditExpansion, tintPassage]
+    [confirmDroppingNested, onEditExpansion, setAsideBegun, tintPassage]
   )
 
   const removeExpansion = useCallback(
@@ -1377,8 +1393,8 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   const closeExpandPrompt = useCallback(() => {
     tintPassage(null)
     setExpandPrompt(null)
-    keepExpansion(null)
-  }, [keepExpansion, tintPassage])
+    keepBegun(null)
+  }, [keepBegun, tintPassage])
 
   return {
     ctxMenu,
@@ -1393,6 +1409,9 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     pickExpansionAnswer,
     closeContextMenu,
     closeExpandPrompt,
+    setAsideExpansion,
+    resumeExpansion,
+    expansionBegun,
     dismissNotice
   }
 }

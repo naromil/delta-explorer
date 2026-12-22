@@ -44,8 +44,15 @@ export interface ExpandPromptState {
   passage?: Range
   /** That passage in words, for a field that stands as a card. */
   about?: string
-  /** `answerLength` is the preset chosen with Alt+1–3 (T86); never offered while editing. */
-  onSubmit: (prompt: string, attachments: ImageAttachment[], answerLength?: AnswerLength) => void
+  /**
+   * `answerLength` is the preset chosen with Alt+1–3 (T86); never offered while editing. False when
+   * nothing could be asked, such as about a passage that has changed: what was typed then stays.
+   */
+  onSubmit: (
+    prompt: string,
+    attachments: ImageAttachment[],
+    answerLength?: AnswerLength
+  ) => boolean | void
   /** Set by a board that draws the field as the card it will become (`inPlace`). */
   under?: ExpandUnder
   /** Present when editing an existing question. */
@@ -59,18 +66,18 @@ export interface ExpandPromptState {
   /** What was in it before its board left the screen; it goes on from there. */
   typed?: TypedExpansion
   /** Hears what is in the field, for a board that keeps it while it is away. */
+  /** Put back by itself, with its card: it takes neither the focus nor the view. */
+  resumed?: boolean
   onTyped?: (typed: TypedExpansion) => void
 }
 
 interface ExpandPromptProps {
   state: ExpandPromptState | null
   onClose: () => void
-  /** Esc, where that does more than close it; `onClose` otherwise. */
-  onCancel?: () => void
   /**
    * Set, the field is written on the plane as the card it will become ("The expansion prompt should
-   * be written on place instead of a pop-up field"), so it must be rendered there; unset, it floats
-   * over the window by its passage.
+   * be written on place instead of a pop-up field"), so it must be rendered there, and Esc is the board's,
+   * which may have something over it to close first; unset, it floats over the window by its passage.
    */
   inPlace?: ExpandInPlace
 }
@@ -78,7 +85,6 @@ interface ExpandPromptProps {
 function ExpandPromptPanel({
   state,
   onClose,
-  onCancel = onClose,
   inPlace
 }: ExpandPromptProps & { state: ExpandPromptState }): React.JSX.Element {
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null)
@@ -90,6 +96,7 @@ function ExpandPromptPanel({
   const [shift, setShift] = useState({ x: 0, y: 0 })
   const { typed, onTyped } = state
   const [attachments, setAttachments] = useState<ImageAttachment[]>(typed?.attachments ?? [])
+  const typedLength = typed?.prompt.length ?? 0
   const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
     typed ? typed.answerLength : state.initialAnswerLength
   )
@@ -133,9 +140,12 @@ function ExpandPromptPanel({
   useEffect(() => {
     const focusTimer = setTimeout(() => {
       // The canvas alone moves its plane; focus must not scroll it.
+      if (state.resumed) return
       inputRef.current?.focus({ preventScroll: onPlane })
       if (state.initialPrompt) inputRef.current?.select()
     }, 0)
+      // What was typed before goes on from its end.
+      else inputRef.current?.setSelectionRange(typedLength, typedLength)
 
     const handleMouseDown = (e: MouseEvent): void => {
       if (!panelRef.current || panelRef.current.contains(e.target as Node)) return
@@ -145,19 +155,17 @@ function ExpandPromptPanel({
     }
 
     const handleKeyDown = (e: KeyboardEvent): void => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      if (onPlane) e.preventDefault()
-      onCancel()
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose()
     }
 
     document.addEventListener('mousedown', handleMouseDown, true)
-    document.addEventListener('keydown', handleKeyDown)
+    if (!onPlane) document.addEventListener('keydown', handleKeyDown)
     return () => {
       clearTimeout(focusTimer)
       document.removeEventListener('mousedown', handleMouseDown, true)
       document.removeEventListener('keydown', handleKeyDown)
     }
-  }, [state, onClose, onCancel, onPlane])
+  }, [state, onClose, onPlane, typedLength])
 
   const report = useCallback((): void => {
     onTyped?.({ prompt: inputRef.current?.value ?? '', attachments, answerLength })
@@ -171,8 +179,8 @@ function ExpandPromptPanel({
 
   const submit = (prompt: string): void => {
     if (busy) return
-    state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined)
-    onClose()
+    const asked = state.onSubmit(prompt, attachments, offersLength ? answerLength : undefined)
+    if (asked !== false) onClose()
   }
 
   const handlePaste = (e: React.ClipboardEvent): void => {
