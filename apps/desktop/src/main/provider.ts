@@ -59,7 +59,7 @@ export interface AgentTools {
    * Claude Code, may, and hands each search's results here so that their addresses can be
    * opened. HTTP routes ignore it: one wire format, no provider tools.
    */
-  webSearch?: (results: string) => void
+  webSearch?: (results: string, query: string) => void
   /** Shows what the model is doing, for steps that run outside these tools (a search). */
   activity?: (label: string) => void
 }

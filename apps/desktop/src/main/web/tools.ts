@@ -194,6 +194,17 @@ async function report(operation: () => Promise<string>): Promise<string> {
   }
 }
 
+/** What stopped a search before the service answered, said of the search and not of a page. */
+function searchFailed(err: unknown): never {
+  if (err instanceof WebSearchError) throw err
+  const reason = err instanceof Error ? err.message : 'unknown error'
+  throw new WebSearchError(
+    err instanceof Error && err.name === 'TimeoutError'
+      ? 'the search service did not answer in time'
+      : reason
+  )
+}
+
 /** Reads web pages for the model; see `./urls.ts` for which addresses it may open. */
 export function createWebTools(options: WebToolOptions): ToolSet {
   const cache = new Map<string, Promise<LoadedPage>>()
@@ -250,10 +261,12 @@ export function createWebTools(options: WebToolOptions): ToolSet {
               `No more than ${MAX_SEARCHES} searches in one answer; answer with what you have.`
             )
           }
-          const result = formatSearchResults(asked, await search(asked, callOptions.abortSignal))
-          // The results' addresses may be opened, as links on a page read may.
-          options.allowed.addText(result)
-          return result
+          const results = await search(asked, callOptions.abortSignal).catch(searchFailed)
+          // The results' addresses may be opened, as links on a page read may; the query's not.
+          for (const { title, url, passages } of results) {
+            options.allowed.addText([title, url, ...passages].join('\n'))
+          }
+          return formatSearchResults(asked, results)
         })
     })
   }
@@ -305,7 +318,7 @@ export function withWeb(
       maxSteps: Math.max(agent.maxSteps, WEB_MAX_STEPS),
       toolImages,
       ...(searchConfig.service === 'model'
-        ? { webSearch: (results: string) => allowed.addText(results) }
+        ? { webSearch: (results: string, query: string) => allowed.addText(results, query) }
         : {})
     }
   } catch (err) {

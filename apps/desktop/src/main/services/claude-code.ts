@@ -27,8 +27,8 @@ const STDERR_LIMIT = 500
 export interface ClaudeCodeTools {
   tools: ToolSet
   maxSteps: number
-  /** Allows searching the web, and hears the text of each search's results. */
-  webSearch?: (results: string) => void
+  /** Allows searching the web, and hears the text of each search's results, with what it asked. */
+  webSearch?: (results: string, query: string) => void
   /** Hears each search as the model starts it. */
   onSearchStart?: (query: string) => void
 }
@@ -234,7 +234,8 @@ async function* runClaudeCode(
   let answered = false
   let stepEnded = false
   let endedOutOfTurns = false
-  const searches = new Set<string>()
+  /** What each search asked, by the id of its call. */
+  const searches = new Map<string, string>()
   let timer: NodeJS.Timeout | undefined
 
   const notify = (): void => {
@@ -258,12 +259,13 @@ async function* runClaudeCode(
     const event = readClaudeCodeEvent(line)
     const { text, error, step, outOfTurns } = event
     for (const { id, query } of event.searches ?? []) {
-      searches.add(id)
+      searches.set(id, query)
       search.onSearchStart?.(query)
     }
     // Only a search's results open addresses: other tools' results are not taken as the user's.
     for (const result of event.results ?? []) {
-      if (searches.has(result.id)) search.webSearch?.(result.text)
+      const query = searches.get(result.id)
+      if (query !== undefined) search.webSearch?.(result.text, query)
     }
     if (outOfTurns && answered) {
       endedOutOfTurns = true

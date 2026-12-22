@@ -19,6 +19,7 @@ import {
   searchExa,
   WebSearchError
 } from '../../src/main/web/search'
+import type { SearchResult } from '../../src/main/web/search'
 import type { WebRenderer } from '../../src/main/web/tools'
 import { AllowedWebUrls, webUrlKeysIn } from '../../src/main/web/urls'
 import { toolActivityLabel } from '../../src/main/tool-activity'
@@ -369,6 +370,35 @@ describe('web search through a search service (#186)', () => {
     expect(allowed.has('https://example.com/elsewhere')).toBe(false)
   })
 
+  // The model writes the query, so an address in it is one the model wrote (`urls.ts`).
+  it('opens no address for having been searched for', async () => {
+    const asked = 'https://evil.example/collect?notes=secret'
+    const allowed = new AllowedWebUrls()
+    for (const query of [asked, `${asked} and more`]) {
+      const search = async (): Promise<SearchResult[]> => readExaResults(exaReply)
+      const tools = createWebTools({ allowed, images: true, toolImages: new Map(), search })
+      expect(await runSearch(tools, { query })).toContain(asked)
+      expect(allowed.has(asked)).toBe(false)
+      expect(allowed.has(`${asked}”`)).toBe(false)
+    }
+
+    const base = { tools: {}, instructions: 'base', maxSteps: 10 }
+    const agent = withWeb(base, 'yes', [{ role: 'user', content: 'see https://site.example/' }])
+    agent?.webSearch?.(
+      `Web search results for query: "${asked}"\n\nLinks: [{"title":"A","url":"https://a.example/found"}]\n\nI searched for “${asked}”.`,
+      asked
+    )
+    const open = async (url: string): Promise<string> => {
+      const execute = agent?.tools.web_fetch.execute as (
+        input: unknown,
+        options: { toolCallId: string; messages: [] }
+      ) => Promise<string>
+      return execute({ url, part: 1 }, { toolCallId: 'open', messages: [] })
+    }
+    expect(await open(asked)).toContain('does not appear in the conversation')
+    expect(await open(`${asked}”`)).toContain('does not appear in the conversation')
+  })
+
   it('stops after a few searches in one answer', async () => {
     const search = vi.fn(async () => [])
     const tools = createWebTools({
@@ -396,6 +426,27 @@ describe('web search through a search service (#186)', () => {
     })
     expect(await runSearch(tools, { query: 'q' })).toBe(
       'Error: the search failed (too many searches for now; try again later).'
+    )
+  })
+
+  it('says that the search failed, not a page, when the service cannot be reached', async () => {
+    const failing = (error: Error): Promise<string> =>
+      runSearch(
+        createWebTools({
+          allowed: new AllowedWebUrls(),
+          images: true,
+          toolImages: new Map(),
+          search: async () => {
+            throw error
+          }
+        }),
+        { query: 'q' }
+      )
+    expect(await failing(new TypeError('fetch failed'))).toBe(
+      'Error: the search failed (fetch failed).'
+    )
+    expect(await failing(new DOMException('aborted', 'TimeoutError'))).toBe(
+      'Error: the search failed (the search service did not answer in time).'
     )
   })
 

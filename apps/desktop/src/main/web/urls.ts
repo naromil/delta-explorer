@@ -3,13 +3,14 @@
  * or page context, earlier answers) or in a page read during this answer. A model that read
  * hostile text could otherwise write an address of its own that carries the user's notes out in
  * its query string. Addresses are compared without their scheme and fragment, so the model may
- * write https:// for an address the user typed as `example.com/page`.
+ * write https:// for an address the user typed as `example.com/page`. A search query is written by
+ * the model too, so results that repeat it open none of its addresses.
  */
 
-const SCHEMED_URL = /\bhttps?:\/\/[^\s<>"'`]+/gi
+const SCHEMED_URL = /\bhttps?:\/\/[^\s<>"'`“”‘’]+/gi
 /** `example.com/path`, `www.example.org`: a host with a letter TLD, optionally a path. */
 const BARE_URL =
-  /(?<![\w@./:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{2,5})?(?:\/[^\s<>"'`]*)?/gi
+  /(?<![\w@./:-])(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,24}(?::\d{2,5})?(?:\/[^\s<>"'`“”‘’]*)?/gi
 const TRAILING = /[.,;:!?'"*_)\]}>]+$/
 
 /** A matching key: host, port, path and query, without scheme or fragment. */
@@ -55,8 +56,11 @@ export function webUrlKeysIn(text: string): string[] {
 export class AllowedWebUrls {
   private readonly keys = new Set<string>()
 
-  addText(text: string): void {
+  /** Opens the addresses in `text`, but for those in `query`, the search it answers. */
+  addText(text: string, query = ''): void {
+    const asked = new Set(webUrlKeysIn(query))
     for (const key of webUrlKeysIn(text)) {
+      if (asked.has(key)) continue
       this.keys.add(key)
       // Matching ignores a trailing slash on the path either way.
       this.keys.add(key.endsWith('/') ? key.slice(0, -1) : `${key}/`)
