@@ -1284,6 +1284,23 @@ export function fitCardToAnswer(
   return own && (own.w !== card.rect.w || own.h !== card.rect.h) ? updates : []
 }
 
+/**
+ * Fits a card that is collapsed on the free canvas and read on the linear one, which shows it
+ * whole at the height it returns to (`openCardSize`): that height is fitted, and it stays
+ * collapsed where it was. The same list comes back when nothing changes.
+ */
+export function fitCollapsedCard(
+  cards: CanvasCard[],
+  id: string,
+  measure: (width: number) => number | null
+): CanvasCard[] {
+  const card = cardById(cards, id)
+  if (!card || card.kind === 'note' || card.collapsedFrom === undefined) return cards
+  const size = fittedCardSize(card, measure)
+  if (!size || size.h === card.collapsedFrom) return cards
+  return cards.map((item) => (item === card ? { ...card, collapsedFrom: size.h } : item))
+}
+
 /** `unfixed` less the dimensions a resize from `before` to `after` changed; undefined when none is left. */
 export function unfixedAfterResize(
   unfixed: CanvasAxes | undefined,

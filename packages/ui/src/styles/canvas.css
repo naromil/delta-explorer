@@ -437,6 +437,15 @@
 }
 
 /*
+ * On the linear board an answer's card is always as tall as the answer, so a scrollbar would only
+ * flash while the card eases to its height. The room it was given goes to the padding.
+ */
+.canvas-surface.is-linear .canvas-card:not(.canvas-card--page) .canvas-card-body {
+  padding-right: 16px;
+  scrollbar-width: none;
+}
+
+/*
  * What was asked opens the answer (T83), in two lines at most; a click shows the rest (T98). The
  * clamp is on the inner box: lines past it would still be painted in a padding of its own.
  */
@@ -2809,7 +2818,8 @@
   border-radius: var(--radius-pill);
   color: var(--text-3);
   font-size: 11px;
-  line-height: 18px;
+  /* As tall as a line of the title, borders included, so it makes no title bar taller. */
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
 }
 

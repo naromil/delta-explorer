@@ -133,6 +133,11 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   for one fit per board (`fittedRef`), so a height drawn by hand on the free canvas follows its answer;
   a card standing as a title waits in `fitCardIds` until it is shown whole, since a title bar cannot be
   measured.
+- **A card shown whole stays as tall as what is in it (T144).** `useKeptFit` watches the title bar and
+  the answer: the bar gains a label and a count when a card moves beside the thread (an exact fit), and
+  a visual's later step may be taller (it only grows, so stepping back moves no card below). So bodies
+  on the linear board show no scrollbar, which would flash while a card eases open; pages still do.
+  A card collapsed on the free canvas has the height it returns to fitted (`fitCollapsedCard`).
 - **A page card belongs to the extension, but its model is shared.** `kind: 'page'` holds a web page's
   text in a user turn (`turnId`, `title`, `url`). It roots every session that continues it:
   `turnsThroughCard` sends it as `buildPageCanvasContextMessage`, and a term expanded on it is asked as

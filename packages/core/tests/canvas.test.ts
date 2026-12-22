@@ -20,6 +20,7 @@ import {
   continuationCandidates,
   continuationParent,
   fitCardToAnswer,
+  fitCollapsedCard,
   withSizeFixed,
   defaultAnswerLengthForWidth,
   fittedCardSize,
@@ -480,6 +481,24 @@ describe('rectClearBelow', () => {
     const others = [rect(0, 0, 100, 100), rect(0, 100, 100, 50)]
     expect(rectClearBelow(rect(0, 50, 100, 40), others)).toEqual(rect(0, 150, 100, 40))
     expect(rectClearBelow(rect(500, 50, 100, 40), others)).toEqual(rect(500, 50, 100, 40))
+  })
+})
+
+describe('fitting a card collapsed on the free canvas, as the linear one shows it', () => {
+  const folded: CanvasCard = { ...message('a', 1, rect(0, 0, 300, 40)), collapsedFrom: 200 }
+
+  it('fits the height it returns to, and leaves it collapsed where it is', () => {
+    const cards = [folded, message('b', 3, rect(0, 40, 300, 200), 'a')]
+    const fitted = fitCollapsedCard(cards, 'a', () => 340.2)
+    expect(fitted[0]).toEqual({ ...folded, collapsedFrom: 341 })
+    expect(fitted[1]).toBe(cards[1])
+  })
+
+  it('hands back the same list when nothing changes', () => {
+    const cards = [folded, message('b', 3, rect(0, 40, 300, 200))]
+    expect(fitCollapsedCard(cards, 'a', () => 200)).toBe(cards)
+    expect(fitCollapsedCard(cards, 'a', () => null)).toBe(cards)
+    expect(fitCollapsedCard(cards, 'b', () => 300)).toBe(cards)
   })
 })
 

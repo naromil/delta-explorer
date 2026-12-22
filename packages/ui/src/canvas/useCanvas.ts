@@ -25,6 +25,7 @@ import {
   cascadeCardIds,
   BOTH_AXES,
   fitCardToAnswer,
+  fitCollapsedCard,
   normalizeCanvasLayout,
   openCardSize,
   withoutField,
@@ -1368,7 +1369,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         return next
       })
       const card = docRef.current.layout.cards.find((item) => item.id === id)
-      if (measure === null || !card || card.kind === 'note' || card.collapsedFrom !== undefined) {
+      if (measure === null || !card || card.kind === 'note') return
+      if (card.collapsedFrom !== undefined) {
+        if (isFree) return
+        const cards = fitCollapsedCard(docRef.current.layout.cards, id, measure)
+        if (cards === docRef.current.layout.cards) return
+        updateDoc((prev) => ({ ...prev, layout: { ...prev.layout, cards } }))
         return
       }
       const updates = fitCardToAnswer(docRef.current.layout.cards, id, measure)
@@ -1381,7 +1387,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         }
       }))
     },
-    [updateCards, updateDoc]
+    [isFree, updateCards, updateDoc]
   )
 
   const exportCanvas = useCallback(async (): Promise<ExportResult> => {

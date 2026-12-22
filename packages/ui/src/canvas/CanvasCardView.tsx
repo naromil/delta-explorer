@@ -26,6 +26,7 @@ import {
 import { canScrollBy, joinClasses, layerStyle } from './board-helpers'
 import { cardKeyAction } from './card-keys'
 import { sameCardProps } from './card-memo'
+import { useKeptFit } from './useKeptFit'
 
 export type CanvasCardStatus = 'streaming' | 'done' | 'failed'
 
@@ -41,7 +42,7 @@ export interface CanvasCardActions {
   onContextMenu: (e: React.MouseEvent) => void
   onOpenExpansion: (expansionId: number) => void
   /** Back along the session: an expansion's term, or the card a message continues. */
-  /** The card's content changed height by itself (its question opened): fit it again. */
+  /** The card's content changed height by itself (its question opened, `useKeptFit`): fit it again. */
   onRefit: (id: string) => void
   /** Keys pressed while the card itself has focus (not a button or field inside it). */
   onCardKeyDown: (e: React.KeyboardEvent, id: string) => void
@@ -273,6 +274,14 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   useLayoutEffect(() => {
     if (waiting && !editing) refit()
   }, [waiting, editing, refit])
+  useKeptFit({
+    articleRef,
+    cardId,
+    whole: face === 'full' && drawn && !editing && card.kind !== 'page',
+    width: rect.w,
+    height: rect.h,
+    refit
+  })
   const expansionId = card.kind === 'expansion' ? card.expansionId : undefined
   // A page is the text it was opened on: nothing to edit or answer again.
   const answered = card.kind !== 'page'
