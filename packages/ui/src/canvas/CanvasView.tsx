@@ -1436,6 +1436,8 @@ function CanvasBoard({
     (next: Omit<Draft, 'key'>): void => {
       followRef.current = true
       closeTree()
+      leaveDraft()
+      if (!next.note && resumeDraft(next.parentId)) return
       // A card's width and the length it asks for are one choice (T142): what the width it was
       // given carries (T87), or the length Settings names for every new card (#183).
       const length = startingAnswerLength(
@@ -1449,8 +1451,6 @@ function CanvasBoard({
         key: nextKey()
       })
     },
-      leaveDraft()
-      if (!next.note && resumeDraft(next.parentId)) return
     [closeTree, defaultLength, leaveDraft, nextKey, resumeDraft, setDraft]
   )
 
@@ -1521,6 +1521,8 @@ function CanvasBoard({
   useEffect(() => {
     materialsDroppedRef.current = (items) => {
       canvas.addMaterials(items)
+      // Every request names them, so a question being written takes them along by itself.
+      if (hasDraftText() || selection.expansionBegun()) return
       const id = canvas.ask(
         { x: 0, y: 0, ...DEFAULT_MESSAGE_SIZE },
         dropQuestion(items),
@@ -1533,7 +1535,7 @@ function CanvasBoard({
       currentIdRef.current = id
       select([id])
     }
-  }, [canvas, select])
+  }, [canvas, hasDraftText, select, selection])
 
   /** Pins the view to the composer again and brings it on screen. */
   const refollow = useCallback((): void => {
@@ -2331,6 +2333,7 @@ function CanvasBoard({
                       movable={item.role !== 'main' && item.role !== 'thread' && !item.behind}
                       dragging={drag.draggedId === card.id}
                       continuable={item.role === 'main' && !draft}
+                      questionWaiting={composers.waitingAt.has(card.id)}
                       stackLevel={stackLevel}
                       pulsing={pulseId === card.id}
                       dimmed={dimmed}
@@ -2348,7 +2351,6 @@ function CanvasBoard({
                 stackRanks={stackRanks}
                 surfaceRef={surfaceRef}
                 anchors={anchors}
-                      questionWaiting={composers.waitingAt.has(card.id)}
                 dragging={false}
                 forks={layout.forks}
                 held={drag.held}
@@ -2433,9 +2435,9 @@ function CanvasBoard({
                 shape={preferences.treeShape}
                 leaving={tree === 'leaving'}
                 onPick={pickInTree}
+                onDelete={handleDeleteInTree}
                 onClose={closeTree}
               />
-                onDelete={handleDeleteInTree}
             ) : null}
           </div>
 

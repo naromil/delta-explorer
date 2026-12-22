@@ -260,6 +260,8 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
     // in pan mode, every click panning, until Space was pressed again.
     const onBlur = (): void => actionsRef.current.holdSpace(false)
     const onPaste = (e: ClipboardEvent): void => {
+      // An image a field attached to its question is not one for the conversation too.
+      if (e.defaultPrevented) return
       // Files go to the conversation wherever they are pasted, the composer included: a field
       // would take only the text of their names.
       const files = pastedFiles(e)

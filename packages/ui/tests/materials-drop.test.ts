@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { carriesFiles, dropEffectFor, dropFailureNotice } from '../src/lib/materials-drop'
+import {
+  carriesFiles,
+  dropEffectFor,
+  dropFailureNotice,
+  pastedFiles
+} from '../src/lib/materials-drop'
 
 describe('materials drop (T73, T77)', () => {
   it('takes only drags that carry files', () => {
@@ -30,5 +35,37 @@ describe('the answer to a drag of files (#179)', () => {
   it('never asks a move, which would tell the source to delete the file', () => {
     expect(dropEffectFor('move')).toBeNull()
     expect(dropEffectFor('none')).toBeNull()
+  })
+})
+
+describe('what a paste carries (T117)', () => {
+  const paste = (names: string[], text = ''): string[] =>
+    pastedFiles({
+      clipboardData: {
+        files: names.map((name) => ({ name })),
+        getData: () => text
+      } as unknown as DataTransfer
+    }).map((file) => file.name)
+
+  it('takes files copied in a file manager, whose text only names them', () => {
+    expect(paste(['ch3.pdf', 'notes.md'], '/home/me/ch3.pdf\n/home/me/notes.md')).toEqual([
+      'ch3.pdf',
+      'notes.md'
+    ])
+    expect(paste(['ch3.pdf'], '/home/me/ch3.pdf')).toEqual(['ch3.pdf'])
+    expect(paste(['image.png'], '/home/me/image.png')).toEqual(['image.png'])
+  })
+
+  it('takes a picture copied alone', () => {
+    expect(paste(['image.png'])).toEqual(['image.png'])
+  })
+
+  it('takes the text of cells or paragraphs copied with a picture of them', () => {
+    expect(paste(['image.png'], 'Year\tSales\n2025\t12')).toEqual([])
+  })
+
+  it('takes nothing from a paste of text', () => {
+    expect(paste([], 'plain text')).toEqual([])
+    expect(pastedFiles({ clipboardData: null })).toEqual([])
   })
 })

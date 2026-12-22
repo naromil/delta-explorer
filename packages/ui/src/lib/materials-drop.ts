@@ -44,12 +44,20 @@ export interface MaterialsDropTarget {
   onFiles: (files: File[], point: DropPoint) => void
 }
 
+/** What the browser calls a picture on the clipboard that is no file. */
+const CLIPBOARD_PICTURE = /^image\.\w+$/
+
 /**
  * The files a paste carries: those copied in a file manager, or an image (T117: "I can't paste
- * them either"). None when it carries only text.
+ * them either"). None when it carries text: a spreadsheet or a word processor puts a picture of what
+ * was copied beside it, and the text is what was copied. A file manager's text only names its files.
  */
 export function pastedFiles(event: Pick<ClipboardEvent, 'clipboardData'>): File[] {
-  return Array.from(event.clipboardData?.files ?? [])
+  const files = Array.from(event.clipboardData?.files ?? [])
+  const [picture] = files
+  if (files.length !== 1 || !CLIPBOARD_PICTURE.test(picture.name)) return files
+  const text = event.clipboardData?.getData('text/plain').trim() ?? ''
+  return text === '' || text.endsWith(picture.name) ? files : []
 }
 
 /** The line a drop reports when some or all of it could not be kept. */

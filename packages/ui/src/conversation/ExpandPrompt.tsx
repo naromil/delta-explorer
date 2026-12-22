@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { pastedFiles } from '../lib/materials-drop'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
 import type { AnswerLength } from '@delta/core/answer-length'
@@ -65,9 +66,9 @@ export interface ExpandPromptState {
   mode?: 'expand' | 'transform'
   /** What was in it before its board left the screen; it goes on from there. */
   typed?: TypedExpansion
-  /** Hears what is in the field, for a board that keeps it while it is away. */
   /** Put back by itself, with its card: it takes neither the focus nor the view. */
   resumed?: boolean
+  /** Hears what is in the field, for a board that keeps it while it is away. */
   onTyped?: (typed: TypedExpansion) => void
 }
 
@@ -95,8 +96,8 @@ function ExpandPromptPanel({
   /** How far the passage has moved since the field opened on it. */
   const [shift, setShift] = useState({ x: 0, y: 0 })
   const { typed, onTyped } = state
-  const [attachments, setAttachments] = useState<ImageAttachment[]>(typed?.attachments ?? [])
   const typedLength = typed?.prompt.length ?? 0
+  const [attachments, setAttachments] = useState<ImageAttachment[]>(typed?.attachments ?? [])
   const [answerLength, setAnswerLength] = useState<AnswerLength | undefined>(
     typed ? typed.answerLength : state.initialAnswerLength
   )
@@ -139,13 +140,13 @@ function ExpandPromptPanel({
 
   useEffect(() => {
     const focusTimer = setTimeout(() => {
-      // The canvas alone moves its plane; focus must not scroll it.
       if (state.resumed) return
+      // The canvas alone moves its plane; focus must not scroll it.
       inputRef.current?.focus({ preventScroll: onPlane })
       if (state.initialPrompt) inputRef.current?.select()
-    }, 0)
       // What was typed before goes on from its end.
       else inputRef.current?.setSelectionRange(typedLength, typedLength)
+    }, 0)
 
     const handleMouseDown = (e: MouseEvent): void => {
       if (!panelRef.current || panelRef.current.contains(e.target as Node)) return
@@ -185,7 +186,7 @@ function ExpandPromptPanel({
 
   const handlePaste = (e: React.ClipboardEvent): void => {
     if (!allowImages) return
-    const images = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'))
+    const images = pastedFiles(e).filter((f) => f.type.startsWith('image/'))
     if (images.length === 0) return
     e.preventDefault()
     void addFiles(images)
@@ -194,7 +195,10 @@ function ExpandPromptPanel({
   const handleDrop = (e: React.DragEvent): void => {
     if (!allowImages) return
     e.preventDefault()
-    void addFiles(Array.from(e.dataTransfer.files))
+    const files = Array.from(e.dataTransfer.files)
+    // Images are the question's; anything else is for the board under it, which takes any file.
+    if (files.every((f) => f.type.startsWith('image/'))) e.stopPropagation()
+    void addFiles(files)
   }
 
   const field = {

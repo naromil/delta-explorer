@@ -15,7 +15,7 @@ import {
 import type { ExpandRequest, HighlightRequest, TransformHandler } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
 import { attachmentSrc } from '@delta/ui/lib/image-attachments'
-import { useMaterialsDrop } from '@delta/ui/lib/materials-drop'
+import { pastedFiles, useMaterialsDrop } from '@delta/ui/lib/materials-drop'
 import {
   AnswerLengthChip,
   ANSWER_LENGTH_KEYS_HINT,
@@ -323,7 +323,7 @@ function Conversation({
   }
 
   const handlePaste = (e: React.ClipboardEvent<HTMLTextAreaElement>): void => {
-    const images = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'))
+    const images = pastedFiles(e).filter((f) => f.type.startsWith('image/'))
     if (images.length === 0) return
     e.preventDefault()
     void addFiles(images)

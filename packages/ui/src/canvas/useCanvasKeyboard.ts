@@ -230,6 +230,8 @@ export function useCanvasKeyboard(actions: CanvasKeyboardActions): void {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => handleKeyDown(e, actionsRef.current)
     const onPaste = (e: ClipboardEvent): void => {
+      // An image a field attached to its question is not one for the conversation too.
+      if (e.defaultPrevented) return
       // Files go to the conversation wherever they are pasted, the composer included: a field
       // would take only the text of their names.
       const files = pastedFiles(e)
