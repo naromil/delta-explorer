@@ -458,13 +458,14 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       }
       const { turns, layout } = docRef.current
       const messages = messageCardRequest(layout.cards, layout.links, turns, card)
-      // Exploration cards go beside it, so the model hears how far each side would place one,
-      // and how the user has treated the cards it added before, to judge whether one is welcome.
+      // The model hears how the user has treated the cards it added before, to judge whether one is
+      // welcome, and on the free board how far each side would place it: the linear board picks the
+      // side by the traffic there (T142), so its requests carry no distances.
       startSend(
         card,
         host.canvasTools && !card.spawned
           ? withAddedCardHistory(
-              withSpawnDistances(messages, layout.cards, card.id),
+              isFree ? withSpawnDistances(messages, layout.cards, card.id) : messages,
               layout.cards,
               turns,
               card.id
@@ -472,7 +473,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           : messages
       )
     },
-    [asksElsewhere, host, startSend]
+    [asksElsewhere, host, isFree, startSend]
   )
 
   /** An expansion's request, to the asker or the host. */
@@ -623,16 +624,17 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       }
       if (!asked) return null
       if (!placed) return [...asked, { role: 'assistant', content: source }]
-      // The guidance pass picks each mark's side; it hears how far each side would place it.
+      // On the free board the guidance pass picks each mark's side, so it hears how far each lands.
       const owner = layout.cards.find((item) =>
         scope.expansionId === undefined
           ? item.kind === 'message' && item.turnId === scope.turnId
           : item.kind === 'expansion' && item.expansionId === scope.expansionId
       )
-      const withDistances = owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
+      const withDistances =
+        isFree && owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
       return [...withGuidanceHistory(withDistances, turns), { role: 'assistant', content: source }]
     },
-    []
+    [isFree]
   )
 
   /** Answers already sent to `host.titleAnswer` this session, by scope and text: asked once. */

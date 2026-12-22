@@ -114,8 +114,9 @@ export interface UiHost {
    */
   beliefFeedback?: (feedback: BeliefFeedback) => Promise<boolean>
   /**
-   * The host gives a canvas answer the canvas tools (`canvas: { explore }`), so a request says
-   * where a card beside it would land (`withSpawnDistances`). A host without them hears nothing.
+   * The host gives a canvas answer the canvas tools (`canvas: { explore }`), so a request says how
+   * the cards the model added before were treated, and on the free board where a card beside it
+   * would land (`withSpawnDistances`). A host without them hears nothing.
    */
   canvasTools?: boolean
   /**

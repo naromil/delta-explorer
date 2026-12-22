@@ -182,9 +182,7 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   from it. The zoom is always 1 (`--canvas-zoom` is 1): the wheel ignores sideways movement, and
   Ctrl+wheel out opens the tree view. The transform is never a React style prop (`paintViewport`).
 - **A canvas answer can add cards beside itself.** A canvas card's `chat-send` carries
-  `canvas: { explore }` (on a host with `canvasTools`, its newest user message also says where a
-  card on each side would land right now, `withSpawnDistances`, as the guidance pass's request does
-  for its side choice, T57), and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
+  `canvas: { explore }`, and main adds `canvas_add_visual` and (when `explore`) `canvas_add_explore`
   to the memory tools (`withCanvasTools`, more steps, limits in `CANVAS_SPAWN_LIMITS`), with
   `buildCanvasToolInstructions`: a small visual may sit inside the answer as a visual block (at
   most one, counted as about 60 words of its length; T47), and larger ones go in cards. The tools only
@@ -202,13 +200,15 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   An answer gets at most 2 explorations, and main refuses a question it has already taken for that
   answer. There are no follow-up buttons under an answer: guidance belongs in the text itself (the
   essay "Guided Learning and Exploration"), so a canvas saved with the old `suggestions` loses them at
-  load (`soundCard`). Expand on a guidance mark makes its expansion card at once, on the side and at
-  the width the guidance pass chose (`guidanceCardRect`; below counts as right), and reads it.
+  load (`soundCard`). Expand on a guidance mark makes its expansion card at once, at the width the
+  guidance pass chose (`guidanceCardRect`) and on the side with less in the way (T142), and reads it.
   An expansion's `chat-expand` carries `canvas: { explore: false }`, so it draws as an answer does:
   asked to show something, its answer turns itself into the visual (`EXPANSION_VISUAL_RULE`), and a
   visual it adds hangs from the expansion's card.
   No tools means no cards: a tool-less model or the extension's host (which ignores the flag) answer
   as before. Claude Code reaches the tools over MCP like the memory tools.
+  Only the free board's requests say where a card on each side would land (`withSpawnDistances`,
+  T57); this board picks sides by its own traffic, so its requests leave that out (T142).
 - **The model chooses the answer's length; the card's height follows it, the width never** (the
   essays "Word Limit and Model Response" and _Convenient Interaction of Canvas_: "The width are not
   automatic and only manually set … The height is only automatically adjusted and should be
