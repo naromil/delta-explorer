@@ -143,7 +143,8 @@ export function useLinearView(
    * stands the expansion's title at that height, and an expansion that is the main card under it;
    * `CanvasLinks` starts the line there. A card easing to its width has its text at that width from
    * the first frame (`--card-width`), so this is right before the card has finished growing. A
-   * card is measured again whenever its size changes.
+   * card is measured again whenever its size changes, or its answer's: a visual's shorter step
+   * moves the terms under it in a card that stays as tall.
    */
   useLayoutEffect(() => {
     const surface = surfaceRef.current
@@ -193,7 +194,11 @@ export function useLinearView(
     }
     measure()
     const observer = new ResizeObserver(measure)
-    for (const hostEl of hosts.values()) observer.observe(hostEl)
+    for (const hostEl of hosts.values()) {
+      observer.observe(hostEl)
+      const content = hostEl.querySelector('.message-content')
+      if (content) observer.observe(content)
+    }
     return () => observer.disconnect()
   }, [cards, layout, surfaceRef])
 
