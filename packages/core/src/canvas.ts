@@ -183,7 +183,17 @@ export interface CanvasLayout {
   links: CanvasLink[]
   /** Standing cards brought forward, lowest first. Any card not named here is above them. */
   stack: string[]
+  /**
+   * On the linear board only: where each card stood on the free board it came from, for when the
+   * canvas goes back (`toFreeBoard`). Reading it as a thread moves and sizes cards as it likes.
+   */
+  places?: CanvasPlace[]
   webChat?: CanvasWebChat
+}
+
+export interface CanvasPlace {
+  id: string
+  rect: CanvasRect
 }
 
 export type CanvasSide = 'right' | 'bottom' | 'left' | 'top'
@@ -1913,6 +1923,17 @@ function soundStack(raw: unknown, ids: ReadonlySet<string>): string[] {
   return [...new Set(raw)].filter((id): id is string => ids.has(id as string))
 }
 
+function soundPlaces(raw: unknown, ids: ReadonlySet<string>): CanvasPlace[] {
+  if (!Array.isArray(raw)) return []
+  return firstOfEachId(
+    raw.filter(
+      (place): place is CanvasPlace =>
+        ids.has((place as Partial<CanvasPlace> | null)?.id as string) &&
+        isRect((place as CanvasPlace).rect)
+    )
+  )
+}
+
 function soundWebChat(raw: unknown, ids: ReadonlySet<string>): CanvasWebChat | undefined {
   const value = raw as Partial<CanvasWebChat> | null | undefined
   if (typeof value?.site !== 'string' || typeof value.url !== 'string') return undefined
@@ -1925,7 +1946,7 @@ function soundWebChat(raw: unknown, ids: ReadonlySet<string>): CanvasWebChat | u
 }
 
 /** The first card holding each id; every lookup by id would find only that one. */
-function firstOfEachId(cards: CanvasCard[]): CanvasCard[] {
+function firstOfEachId<T extends { id: string }>(cards: T[]): T[] {
   const seen = new Set<string>()
   return cards.filter((card) => {
     if (seen.has(card.id)) return false
@@ -1947,6 +1968,7 @@ export function normalizeCanvasLayout(raw: unknown, turns: Turn[]): CanvasLayout
   const viewportOk =
     Number.isFinite(viewport?.x) && Number.isFinite(viewport?.y) && Number.isFinite(viewport?.zoom)
   const webChat = soundWebChat(value.webChat, ids)
+  const places = value.board === 'free' ? [] : soundPlaces(value.places, ids)
   return {
     ...(value.board === 'free' ? { board: 'free' as const } : {}),
     cards: cards.map((card) => soundCard(card, ids, value.board === 'free')),
@@ -1960,6 +1982,7 @@ export function normalizeCanvasLayout(raw: unknown, turns: Turn[]): CanvasLayout
           zoom: Math.min(Math.max(viewport!.zoom, MIN_ZOOM), MAX_ZOOM)
         }
       : DEFAULT_VIEWPORT,
+    ...(places.length > 0 ? { places } : {}),
     ...(webChat ? { webChat } : {})
   }
 }

@@ -62,9 +62,12 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   board, so no record is ever written by two hooks. The history menu's "Open as a canvas" / "Open as
   a chat" (`offerOtherBoard`) goes through `moveToOtherBoard`: refused while an answer is written,
   else the layout is converted and saved, this hook starts a new one, and `conversation-open` opens it
-  on the other board. `toFreeBoard` (`shared/canvas-board.ts`) keeps every card where it stands, and
-  only when cards lie over each other, as those read as a thread do, lays them out from the tree and
-  tidies them. `toLinearBoard` changes no card, so going back and forth loses nothing.
+  on the other board. `toLinearBoard` (`shared/canvas-board.ts`) takes along where each card stood
+  (`layout.places`), as reading a canvas as a thread moves and sizes its cards; `toFreeBoard` puts
+  them back exactly there and stands what was asked in the chat beside the card it hangs from. A
+  canvas that was never on the free board keeps its places too, unless cards lie over each other:
+  it spreads them by the thread and tidies them. A rewrite under way refuses the move as an answer
+  does.
 - **The interface calls it by `canvas.noun`**: "chat" on the desktop's linear board, else "canvas".
   Never write either word into a string both boards show.
 

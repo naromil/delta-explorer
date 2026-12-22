@@ -1,21 +1,26 @@
 /**
  * Moving a canvas between its two boards (T100). The linear board reads a canvas from its tree and
  * never looks at where cards stand; the free board shows them exactly where they stand. So a canvas
- * goes to the linear board as it is, and to the free one as it is too, unless cards that were only
- * ever read as a thread lie over each other: those are laid out from the tree. Everything is pure.
+ * goes to the linear board as it is, taking along where its cards stood (`places`), and comes back
+ * to the free one exactly there, with the cards added meanwhile beside what they hang from. One
+ * that was never on the free board goes as it is too, unless cards that were only ever read as a
+ * thread lie over each other: those are laid out from the tree. Everything is pure.
  */
 import { tidySelection } from './canvas-tidy'
 import type {
   CanvasCard,
   CanvasExpansionSide,
+  CanvasFrame,
   CanvasLayout,
+  CanvasPlace,
   CanvasPoint,
   CanvasRect
 } from './canvas'
-import { DEFAULT_VIEWPORT, rectsOverlap, withoutField } from './canvas'
+import { DEFAULT_VIEWPORT, containsRect, rectsOverlap, withoutField } from './canvas'
 import { boundsOf } from './canvas-selection'
+import { rectBeside } from './canvas-spawn'
 import { expansionSide } from './linear-canvas'
-import { canvasChildren } from './main-thread'
+import { canvasChildren, isSideCard, upstreamOf } from './main-thread'
 
 /** Space between cards before they are tidied: clear of joining, so each can still be moved. */
 const SPREAD_GAP = 96
@@ -78,9 +83,39 @@ function spread(cards: CanvasCard[]): CanvasCard[] {
   return cards.map((card) => ({ ...card, rect: rects.get(card.id) ?? card.rect }))
 }
 
+/**
+ * Every card back where it stood, and the ones asked on the linear board beside the card they hang
+ * from, clear of the rest and of any frame that card is not in.
+ */
+function returned(
+  cards: CanvasCard[],
+  places: readonly CanvasPlace[],
+  frames: readonly CanvasFrame[]
+): CanvasCard[] {
+  const byId = new Map(cards.map((card) => [card.id, card]))
+  const rects = new Map(places.filter(({ id }) => byId.has(id)).map(({ id, rect }) => [id, rect]))
+  const place = (card: CanvasCard, above: ReadonlySet<string>): CanvasRect => {
+    const known = rects.get(card.id)
+    if (known) return known
+    const parent = byId.get(upstreamOf(card) ?? '')
+    const beside =
+      parent && !above.has(parent.id) ? place(parent, new Set(above).add(card.id)) : undefined
+    const all = [...rects.values()]
+    const from = beside ?? boundsOf([...all, ...frames.map((frame) => frame.rect)]) ?? card.rect
+    const taken = frames.map((frame) => frame.rect).filter((rect) => !containsRect(rect, from))
+    const side = beside && isSideCard(card) ? expansionSide(card, parent) : 'below'
+    const rect = rectBeside([...all, ...taken], from, card.rect, side)
+    rects.set(card.id, rect)
+    return rect
+  }
+  return cards.map((card) => ({ ...card, rect: place(card, new Set()) }))
+}
+
 export function toFreeBoard(layout: CanvasLayout): CanvasLayout {
   let cards = layout.cards
-  if (anyOverlap(cards)) {
+  if (layout.places) {
+    cards = returned(cards, layout.places, layout.frames)
+  } else if (anyOverlap(cards)) {
     cards = spread(cards)
     const tidied = tidySelection(
       { cards, frames: [], links: layout.links },
@@ -93,7 +128,7 @@ export function toFreeBoard(layout: CanvasLayout): CanvasLayout {
   }
   const bounds = boundsOf(cards.map((card) => card.rect))
   return {
-    ...layout,
+    ...withoutField(layout, 'places'),
     board: 'free',
     cards,
     viewport: bounds
@@ -103,5 +138,6 @@ export function toFreeBoard(layout: CanvasLayout): CanvasLayout {
 }
 
 export function toLinearBoard(layout: CanvasLayout): CanvasLayout {
-  return { ...withoutField(layout, 'board'), viewport: DEFAULT_VIEWPORT }
+  const places = layout.cards.map(({ id, rect }) => ({ id, rect }))
+  return { ...withoutField(layout, 'board'), places, viewport: DEFAULT_VIEWPORT }
 }

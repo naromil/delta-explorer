@@ -98,6 +98,78 @@ describe('moving a canvas to the free board', () => {
   })
 })
 
+describe('a board arranged by hand, read as a chat and brought back', () => {
+  const placed: CanvasLayout = {
+    ...layoutOf([
+      message('a', { x: 40, y: 0, w: 560, h: 300 }),
+      message('b', { x: 900, y: 130, w: 400, h: 200 }, 'a'),
+      message('c', { x: 40, y: 700, w: 560, h: 300 })
+    ]),
+    board: 'free',
+    frames: [{ id: 'f', rect: { x: 0, y: -60, w: 700, h: 400 }, title: 'Start' }]
+  }
+  /** What the chat leaves: the cards moved and grown, and two asked there lying over them. */
+  const chat = toLinearBoard(placed)
+  const read = normalizeCanvasLayout(
+    JSON.parse(
+      JSON.stringify({
+        ...chat,
+        cards: [
+          ...chat.cards.map((card) => ({ ...card, rect: { ...card.rect, y: 90, h: 800 } })),
+          message('d', { x: 0, y: 0, w: 720, h: 440 }, 'b'),
+          { ...expansion('e', 'a', 'left'), turnId: 971 }
+        ]
+      })
+    ),
+    ['a', 'b', 'c', 'd'].flatMap((id) => {
+      const n = id.charCodeAt(0) * 10
+      return [
+        { id: n, role: 'user' as const, content: 'q', expansions: [] },
+        {
+          id: n + 1,
+          role: 'assistant' as const,
+          content: 'an answer',
+          expansions:
+            id === 'a'
+              ? [
+                  {
+                    id: 1,
+                    start: 0,
+                    end: 2,
+                    originalText: 'an',
+                    answer: 'x',
+                    children: [],
+                    status: 'done' as const,
+                    folded: false
+                  }
+                ]
+              : []
+        }
+      ]
+    })
+  )
+  const back = toFreeBoard(read)
+
+  it('puts every card back where it stood, at its size, with its frame around it', () => {
+    for (const id of ['a', 'b', 'c']) expect(rectOf(back, id)).toEqual(rectOf(placed, id))
+    expect(back.frames).toEqual(placed.frames)
+    expect('places' in back).toBe(false)
+  })
+
+  it('stands what was asked in the chat beside the card it hangs from, clear of all', () => {
+    expect(back.cards).toHaveLength(5)
+    const [a, b, d, e] = ['a', 'b', 'd', 'e'].map((id) => rectOf(back, id))
+    expect(d).toMatchObject({ x: b.x, w: 720, h: 440 })
+    expect(d.y).toBeGreaterThan(b.y + b.h)
+    expect(e.x + e.w).toBeLessThan(a.x)
+    back.cards.forEach((card, i) =>
+      back.cards
+        .slice(i + 1)
+        .forEach((other) => expect(rectsOverlap(card.rect, other.rect)).toBe(false))
+    )
+  })
+})
+
 describe('the board a canvas is on', () => {
   it('is kept at load, and anything unknown is the linear one', () => {
     expect(normalizeCanvasLayout({ board: 'free' }, []).board).toBe('free')
