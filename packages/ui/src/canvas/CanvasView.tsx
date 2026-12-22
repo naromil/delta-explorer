@@ -41,7 +41,7 @@ import {
 } from '@delta/core/linear-canvas'
 import { isSideCard, upstreamOf } from '@delta/core/main-thread'
 import type { GuidanceMark } from '@delta/core/rich-text'
-import { findExpansionInTurns, isHighlighted } from '@delta/core/rich-text'
+import { findExpansionInTurns, highlightAt, isHighlighted } from '@delta/core/rich-text'
 import type { ExpansionRange } from '@delta/core/rich-text'
 import { visualExpansionIds } from '@delta/core/visual-answer'
 import type { NoteReply } from '@delta/core/note-replies'
@@ -1019,6 +1019,24 @@ function CanvasBoard({
     [termInCard]
   )
 
+  /** Asks in the canvas's own dialog; resolves false when cancelled or replaced by another. */
+  const askConfirm = useCallback(
+    (text: { message: string; detail: string }, confirmLabel: string): Promise<boolean> =>
+      new Promise((resolve) => {
+        confirmingRef.current?.resolve(false)
+        const request = { ...text, confirmLabel, resolve }
+        confirmingRef.current = request
+        setConfirming(request)
+      }),
+    []
+  )
+  const finishConfirm = useCallback((confirmed: boolean): void => {
+    const request = confirmingRef.current
+    confirmingRef.current = null
+    setConfirming(null)
+    request?.resolve(confirmed)
+  }, [])
+
   // Notes on highlights (T122): Highlight opens the new highlight's note field at once.
   const [openNote, setOpenNote] = useState<HighlightNotesValue['open']>(null)
   const [noteReplies, setNoteReplies] = useState<ReadonlyMap<string, NoteReply>>(new Map())
@@ -1049,11 +1067,30 @@ function CanvasBoard({
         parentExpansionId === undefined
           ? turn?.highlights
           : findExpansionInTurns(turns, parentExpansionId)?.node.highlights
-      const adding = !isHighlighted(scope, range)
-      toggleHighlight(turnId, range, parentExpansionId)
-      setOpenNote(adding ? { turnId, parentExpansionId, offset: range.start, fresh: true } : null)
+      if (!isHighlighted(scope, range)) {
+        toggleHighlight(turnId, range, parentExpansionId)
+        setOpenNote({ turnId, parentExpansionId, offset: range.start, fresh: true })
+        return
+      }
+      const remove = (): void => {
+        toggleHighlight(turnId, range, parentExpansionId)
+        setOpenNote(null)
+      }
+      // The user's own words go with it, and removing a highlight is no undo step.
+      if (!highlightAt(scope, range.start)?.note) remove()
+      else {
+        void askConfirm(
+          {
+            message: 'Remove this highlight?',
+            detail: 'Your note on it goes too, and cannot be brought back.'
+          },
+          'Remove'
+        ).then((confirmed) => {
+          if (confirmed) remove()
+        })
+      }
     },
-    [toggleHighlight, turns]
+    [askConfirm, toggleHighlight, turns]
   )
   const markReplySeen = useCallback(
     (id: string): void => {
@@ -1181,24 +1218,6 @@ function CanvasBoard({
   const { undo, redo, setColor, addNote, updateNote } = canvas
   const { labelLink, reverseLink, setLinkContext } = canvas
 
-  /** Asks in the canvas's own dialog; resolves false when cancelled or replaced by another. */
-  const askConfirm = useCallback(
-    (text: { message: string; detail: string }, confirmLabel: string): Promise<boolean> =>
-      new Promise((resolve) => {
-        confirmingRef.current?.resolve(false)
-        const request = { ...text, confirmLabel, resolve }
-        confirmingRef.current = request
-        setConfirming(request)
-      }),
-    []
-  )
-  const finishConfirm = useCallback((confirmed: boolean): void => {
-    const request = confirmingRef.current
-    confirmingRef.current = null
-    setConfirming(null)
-    request?.resolve(confirmed)
-  }, [])
-
   /** Deletes, asking only about cards it would take along that were not chosen. */
   const deleteItems = useCallback(
     (ids: ReadonlySet<string>): void => {
@@ -1285,11 +1304,14 @@ function CanvasBoard({
 
   /**
    * Edit and resend: a card nothing hangs from answers again in place. One with cards after or
-   * beside it stays as it is, and the question opens a branch under the same parent (T131).
+   * beside it, or with highlights and notes in its answer, stays as it is, and the question opens
+   * a branch under the same parent (T131).
    */
   const handleEdit = useCallback(
     (id: string, question: string): boolean => {
-      if (cascadeCardIds(cardsRef.current, id).size > 1) {
+      const card = cardsRef.current.find((item) => item.id === id)
+      const marked = card ? cardContent(card, canvasRef.current).highlights : undefined
+      if (cascadeCardIds(cardsRef.current, id).size > 1 || (marked?.length ?? 0) > 0) {
         const branch = branchCard(id, question)
         if (branch === null) {
           showNotice('That passage is no longer available.')

@@ -858,7 +858,8 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   (`setHighlightNoteInTurns`, kept when highlights merge or a Transform cuts them). On the Chat board
   Highlight (button or Ctrl/Cmd+H) opens the new highlight's note field at once (`highlightWithNote`
   in `CanvasView`, `HighlightNotes.tsx` in the card's right margin, context in `highlight-notes.ts`):
-  Enter keeps it, Esc leaves a plain highlight; folded, a note is a gold rule along its passage, with a
+  Enter keeps it, Esc leaves a plain highlight; removing a highlight that holds a note asks first,
+  as that is no undo step; folded, a note is a gold rule along its passage, with a
   dot while a reply is unread. Replies cost no call of their own (#188: "we won't have more than 2
   calls per cards"): the dream's material lists each new note with its `noteId`
   (`MaterialOptions.replies`, the dream only), and the curator answers it with `reply_to_note`
@@ -910,7 +911,7 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   of the passage.
 - **Edit and resend never removes cards on the linear board (T131).** `handleEdit` in `CanvasView`
   answers a card again in place (`editCard`) only while nothing hangs from it; with cards after or
-  beside it, `branchCard` in `useCanvas` asks the question as a new card under the same parent
+  beside it, or highlights (and their notes) in its answer, `branchCard` in `useCanvas` asks the question as a new card under the same parent
   (another expansion of the same passage for an expansion, a thread of its own for a first card).
   A card asked again takes its waiting size before any text comes (T132: a layout effect in
   `CanvasCardView` refits it). The free board still asks, then replaces.
