@@ -99,6 +99,16 @@ describe('diagram blocks', () => {
     expect(visual.params).toEqual([])
   })
 
+  it('read a button as a slider from 0 to 1 that carries its words', () => {
+    const graph = parseVisual('graph', 'y = x + t\nbutton t: Add one\nbutton y: no\nbutton: no')
+    if (graph?.kind !== 'graph') throw new Error('not a graph')
+    expect(graph.params).toEqual([{ name: 't', min: 0, max: 1, start: 0, button: 'Add one' }])
+    expect(graph.curves[0].fn(2, { t: 1 })).toBe(3)
+    const scene = parseVisual('scene', 'button t: Move\nA = node (t, 0)')
+    if (scene?.kind !== 'scene') throw new Error('not a scene')
+    expect(scene.params.map((param) => param.button)).toEqual(['Move'])
+  })
+
   it('read a graph parameter as a slider that curves, lines and points may use', () => {
     const visual = parseVisual(
       'graph',

@@ -12,6 +12,8 @@ export interface GraphParam {
   min: number
   max: number
   start: number
+  /** `button t: Transpose`: a button with these words that plays t from 0 to 1 and back. */
+  button?: string
 }
 
 /** A number written as an expression without x (`-2`, `pi/2`, `sqrt(2)`). */
@@ -26,8 +28,17 @@ export function startValues(params: GraphParam[]): Vars {
   return Object.fromEntries(params.map((param) => [param.name, param.start]))
 }
 
-/** `a: 0 | 5` or `a: 0 | 5 | 1`; anything else on the line is not a parameter. */
+/**
+ * `a: 0 | 5` or `a: 0 | 5 | 1`, or `button t: what it does`; anything else on the line is not a
+ * parameter.
+ */
 export function parseParam(line: string): GraphParam | null {
+  const button = /^button\s+([a-z])\s*:\s*(\S.*)$/i.exec(line)
+  if (button) {
+    const name = button[1].toLowerCase()
+    const words = button[2].replace(/[*_`]{2,}|`/g, '').trim()
+    return isParameterName(name) ? { name, min: 0, max: 1, start: 0, button: words } : null
+  }
   const match = /^([a-z])\s*:\s*(.+\|.+)$/i.exec(line)
   const name = match?.[1].toLowerCase()
   if (!match || !name || !isParameterName(name)) return null

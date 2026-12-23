@@ -6,6 +6,7 @@
  *
  *   caption: what the whole shows          x: 0 | 10   y: 0 | 6   (the view; y points up)
  *   a: 0 | 60 | 30                         a slider, as in `graph`
+ *   button t: Transpose                    a slider as a button: a press plays t from 0 to 1 or back
  *   let h = 3 sin(a pi/180)                a value computed from sliders and earlier lets
  *   point (x, y) · line (x, y) (x, y) … · arrow (x, y) (x, y) … · polygon (x, y) (x, y) (x, y) …
  *   circle (x, y, r) · rect (x, y, w, h) · text (x, y): words · plot: sin(x) · plot (0, 6): x^2

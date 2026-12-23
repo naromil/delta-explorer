@@ -1529,6 +1529,18 @@
   margin-left: 6px;
   overflow: hidden;
   color: var(--text-3);
+/* A drawing's own buttons read from the left, and one that is on stays lit. */
+.md-visual-control--text[aria-pressed] {
+  margin-left: 0;
+  padding: 0 9px;
+}
+
+.md-visual-control[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
   font-size: 0.82em;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;

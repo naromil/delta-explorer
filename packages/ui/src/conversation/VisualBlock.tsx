@@ -697,12 +697,18 @@ function useParameters(params: GraphParam[]): {
     let began: number | null = null
     const tick = (now: number): void => {
       began ??= now
-      const along = triangle(playing.from + (now - began) / SWEEP_MS)
+      const { from, to } = playing
+      const time = to === undefined ? 0 : Math.min(1, (now - began) / PRESS_MS)
+      const along =
+        to === undefined
+          ? triangle(from + (now - began) / SWEEP_MS)
+          : from + (to - from) * easeInOut(time)
       setMoved((current) => ({
         ...current,
         [param.name]: param.min + along * (param.max - param.min)
       }))
-      frame = requestAnimationFrame(tick)
+      if (time < 1) frame = requestAnimationFrame(tick)
+      else setPlaying(null)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
@@ -788,12 +794,24 @@ function ParameterValue({
   )
 }
 
-/** A row per slider: play it back and forth, its value, and the slider itself. */
+/** A row per slider: play it back and forth, its value, and the slider itself; buttons in one. */
 function ParameterSliders({
   params,
   parameters
 }: {
   params: GraphParam[]
+/** A button's change from one end to the other. */
+const PRESS_MS = 700
+
+/** The reader's own setting, or a page that only takes a picture (`data-still` on its root). */
+const reducedMotion = (): boolean =>
+  document.documentElement.hasAttribute('data-still') ||
+  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+/** Eased at both ends, as a hand would carry it. */
+function easeInOut(time: number): number {
+  return time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
+}
   parameters: ReturnType<typeof useParameters>
 }): React.JSX.Element {
   return (
@@ -805,6 +823,8 @@ function ParameterSliders({
           <span key={param.name} className="md-graph-param">
             <button
               type="button"
+  /** The end a button sends it to, where it stops; a slider goes back and forth. */
+  to?: 0 | 1
               className="md-visual-control"
               title={isPlaying ? 'Pause' : `Play ${param.name} back and forth`}
               onClick={() => parameters.togglePlay(param)}
@@ -813,6 +833,8 @@ function ParameterSliders({
             </button>
             <ParameterValue
               param={param}
+  /** Sends a button's value to its other end. */
+  press: (param: GraphParam) => void
               value={value}
               onSet={(next) => parameters.set(param.name, next)}
             />
@@ -858,6 +880,14 @@ function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
         pen = false
         if (!usable) continue
       }
+    },
+    press: (param) => {
+      const from = values[param.name]
+      // Pressed on its way, it turns round.
+      const to = playing?.name === param.name && playing.to === 1 ? 0 : from < 0.5 ? 1 : 0
+      if (!reducedMotion()) return setPlaying({ name: param.name, from, to })
+      setPlaying(null)
+      setMoved((current) => ({ ...current, [param.name]: to }))
       d += `${pen ? 'L' : 'M'}${sx(x).toFixed(2)} ${sy(y).toFixed(2)}`
       pen = true
       last = y
@@ -932,9 +962,26 @@ function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
               <g key={index}>
                 <circle className="md-graph-point" cx={x} cy={y} r={3.5} />
                 {point.label ? (
+  const buttons = params.filter((param) => param.button !== undefined)
                   <text className="md-graph-label" x={x + 6} y={y - 6}>
                     {point.label}
+      {buttons.length > 0 ? (
+        <span className="md-visual-controls">
+          {buttons.map((param) => (
+            <button
+              key={param.name}
+              type="button"
+              className="md-visual-control md-visual-control--text"
+              aria-pressed={parameters.values[param.name] >= 0.5}
+              onClick={() => parameters.press(param)}
+            >
+              {param.button}
+            </button>
+          ))}
+        </span>
+      ) : null}
                   </text>
+        if (param.button !== undefined) return null
                 ) : null}
               </g>
             )
@@ -1956,11 +2003,6 @@ function sceneStretch(
   return best.stretch
 }
 
-/** The reader's own setting, or a page that only takes a picture (`data-still` on its root). */
-const reducedMotion = (): boolean =>
-  document.documentElement.hasAttribute('data-still') ||
-  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
-
 /**
  * How far the picture is on its way from the stage it left to the one shown: 1 once it is there.
  * Only a change of stage starts it; a slider or a play button already moves things itself.
@@ -1978,8 +2020,7 @@ function useGlide(stage: number, ms: number): { from: number; along: number } {
     const tick = (now: number): void => {
       began ??= now
       const time = Math.min(1, (now - began) / ms)
-      // Eased at both ends, as a hand would carry it.
-      const along = time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
+      const along = easeInOut(time)
       setGlide((current) => (current.to === to ? { ...current, along } : current))
       if (time < 1) frame = requestAnimationFrame(tick)
     }
