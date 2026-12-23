@@ -1,4 +1,5 @@
-import { appendFile, mkdirSync, renameSync, statSync } from 'fs'
+import { mkdirSync, renameSync, statSync } from 'fs'
+import { appendFile } from 'fs/promises'
 import { join } from 'path'
 import { app } from 'electron'
 
@@ -49,14 +50,18 @@ function rollOver(path: string): void {
   }
 }
 
+/** The last write, so each waits for the one before and the lines keep the order of the calls. */
+let lastWrite: Promise<void> = Promise.resolve()
+
 /** `{userData}/logs/requests.jsonl`, one JSON line per model call. Never throws. */
 export function logRequest(entry: RequestLogEntry): void {
   try {
     const path = logPath()
     rollOver(path)
-    appendFile(path, `${JSON.stringify(entry)}\n`, (err) => {
-      if (err) console.warn('Could not write the request log:', err)
-    })
+    const line = `${JSON.stringify(entry)}\n`
+    lastWrite = lastWrite
+      .then(() => appendFile(path, line))
+      .catch((err) => console.warn('Could not write the request log:', err))
   } catch (err) {
     console.warn('Could not write the request log:', err)
   }

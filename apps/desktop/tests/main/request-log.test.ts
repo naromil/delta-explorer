@@ -41,6 +41,18 @@ describe('request log (T91)', () => {
     })
   })
 
+  it('keeps the order of the calls', async () => {
+    const steps = Array.from({ length: 200 }, (_, step) => step)
+    for (const step of steps)
+      logRequest({ at: '', kind: 'answer', provider: 'deepseek', model: 'deepseek-chat', step })
+    await vi.waitFor(() => {
+      const lines = readFileSync(join(paths.userData, 'logs', 'requests.jsonl'), 'utf-8')
+        .trim()
+        .split('\n')
+      expect(lines.map((line) => JSON.parse(line).step)).toEqual(steps)
+    })
+  })
+
   it("reads DeepSeek's cache hits, else the OpenAI details", () => {
     expect(cachedTokensOf({ raw: { prompt_cache_hit_tokens: 900 } })).toBe(900)
     expect(cachedTokensOf({ inputTokenDetails: { cacheReadTokens: 300 }, raw: {} })).toBe(300)
