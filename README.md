@@ -109,6 +109,7 @@ npm run verify
 ```
 
 See [`AGENTS.md`](AGENTS.md) for the architecture.
+The essays that set the app's direction are in [`docs/directions/`](docs/directions).
 
 ## License
 

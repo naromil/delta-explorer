@@ -8,6 +8,8 @@ tsconfig.*.json
 .kilo
 .opencode
 .supervision
+# The user's essays, word for word.
+docs/directions
 # The extension's own sources predate the shared formatting; only its build tooling follows it.
 apps/extension/*
 !apps/extension/scripts
