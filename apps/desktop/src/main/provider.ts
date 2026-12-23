@@ -276,6 +276,9 @@ async function* streamModel(
       messages: prompt.messages,
       maxRetries: 0,
       abortSignal: controller.signal,
+      // The loop below throws what failed. Left out, the SDK prints it too, with the whole request in
+      // it: the conversation, the notes and any picture.
+      onError: () => undefined,
       ...(agent && {
         tools: agent.tools,
         stopWhen: isStepCount(agent.maxSteps),

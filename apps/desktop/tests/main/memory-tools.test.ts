@@ -25,6 +25,8 @@ vi.mock('../../src/main/config', () => ({
   RoleUnassignedError: class RoleUnassignedError extends Error {}
 }))
 vi.mock('../../src/main/services/model-catalog', () => ({ getCachedModel }))
+// Its writes go on after a test, into a folder that is gone by then.
+vi.mock('../../src/main/request-log', () => ({ logRequest: vi.fn(), cachedTokensOf: vi.fn() }))
 
 import { memoriesDir } from '../../src/main/memory/store'
 import { memoryAgentFor, withAutoLoadedMemories } from '../../src/main/memory/tools'
