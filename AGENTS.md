@@ -203,7 +203,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Image support       | `image-support.ts`            | `modelImageSupport(role)` (catalog modalities, fail-open) + `fitImagesToSupport` (refuse current, drop history images)                                                                                                                                             |
 | Conversation title  | `conversation-title.ts`       | `generateConversationTitle`: names a conversation from its first message with the assistant's model, no tools, `null` on any failure                                                                                                                               |
 | Belief notes        | `beliefs.ts`                  | `beliefsForGuidance` (reads `beliefs/`, keeps quotes found in the cited conversation, budget) + `recordBeliefFeedback` (dated line on Expand/Silence); both honour `beliefNotes`                                                                                   |
-| Guidance pass       | `guidance.ts`                 | `generateGuidance`: after an answer, the assistant's model without tools proposes passages to mark; reads the auto-loaded notes, honours `guidanceMarks`, never throws                                                                                             |
+| Guidance pass       | `guidance.ts`                 | `generateGuidance`: after an answer, the assistant's model without tools proposes passages to mark; reads the auto-loaded notes and what the answer read (`answer-reading.ts`), honours `guidanceMarks`, never throws                                              |
 | Transform           | `transform.ts`                | `generateTransform`: the assistant's model, with the auto-loaded notes and the answer's tools (notes, cards; T121), rewrites a passage by the user's instruction; `{ ok: false, error }` on any failure                                                            |
 | Conversation export | `conversation-export.ts`      | `renderConversationMarkdown` (expansions quoted inline) + `exportConversationToFile` (save dialog, atomic write)                                                                                                                                                   |
 | Memory store        | `memory/store.ts`             | Shell-like ops confined to `{userData}/memories/` (`listMemories`, `readMemory`, `readAutoLoadedMemories`, `grepMemories`, `writeMemory`, `editMemory`, `moveMemory`, `removeMemory`)                                                                              |
@@ -823,8 +823,13 @@ A[3]` exchanges the two shapes and their names, so an index always names what st
   `chat-guidance` with the request as a follow-up would send it, ending with the answer (the same
   pass decides whether notes are taken, T91; see the document base below).
   `generateGuidance` asks the assistant's model, without tools, with `buildGuidanceInstruction` and
-  the auto-loaded notes (so it leaves out what the user knows or silenced; on a canvas the newest marks they expanded
-  and silenced there are named too, `withGuidanceHistory`, so a Silence counts for the next answer and not only after the dream) for at most
+  the auto-loaded notes (so it leaves out what the user knows; the newest marks they expanded and silenced in that
+  conversation are named too, `withGuidanceHistory`, so a Silence counts for the next answer and not only after the dream).
+  What is known about the user filters by leaving out, never by picking favourites (the essay: "blacklist instead of
+  whitelisting"): what they explored is no limit on what may be marked. The pass holds no tools, so what the answer read
+  (`web_fetch`, `materials_cat`, `materials_view`; `main/answer-reading.ts`, in memory, for the newest answers, found by the
+  answer's text) goes along as an excerpt of at most `GUIDANCE_READING_CHARS` (`readingExcerpt`: a long text gives passages
+  from all along it), and is left out when a small context window would drop the conversation for it. It asks for at most
   `guidanceMarkLimit(answer)` passages (one per `GUIDANCE_WORDS_PER_MARK` = 75 words, at least one; T64), each a _gray area_ (more information on the topic: from the original
   text, or the detail the answer did not cover) or a _conflict_ (information that strays from the
   topic, to encourage free exploration; T88, _Convenient Interaction of Canvas_: "We want more

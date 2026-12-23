@@ -28,6 +28,7 @@ import {
   setGuidanceStatusInTurns,
   beliefFeedbackFor
 } from '@delta/core/guidance'
+import { withGuidanceHistory } from '@delta/core/canvas-request'
 import { guidanceMarkLimit } from '@delta/core/prompts'
 import { useBoardPreferences } from '@delta/ui/lib/board-preferences'
 import {
@@ -128,7 +129,10 @@ function answerRequest(
   }
 }
 
-/** As `answerRequest`, for an answer the guidance pass has not marked yet. */
+/**
+ * As `answerRequest`, for an answer the guidance pass has not marked yet, with how the user
+ * answered this chat's marks so far, as on the boards.
+ */
 function guidanceRequest(
   state: ConversationState,
   scope: GuidanceScope,
@@ -139,7 +143,8 @@ function guidanceRequest(
     scope.expansionId === undefined
       ? turn?.marks
       : findExpansionInTurns(state.turns, scope.expansionId)?.node.marks
-  return marked === undefined ? answerRequest(state, scope, role) : null
+  const request = marked === undefined ? answerRequest(state, scope, role) : null
+  return request && { ...request, messages: withGuidanceHistory(request.messages, state.turns) }
 }
 
 interface UseChatStreamingOptions {

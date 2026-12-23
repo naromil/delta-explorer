@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { callProviderStream, settings, beliefsForGuidance, notes } = vi.hoisted(() => ({
+type Messages = { role: string; content: string }[]
+
+const { callProviderStream, settings, beliefsForGuidance, notes, budget } = vi.hoisted(() => ({
+  budget: { apply: (messages: Messages): Messages => messages },
   callProviderStream: vi.fn(),
   settings: { guidanceMarks: true, beliefNotes: false },
   beliefsForGuidance: vi.fn(),
@@ -14,7 +17,7 @@ vi.mock('../../src/main/image-support', () => ({
   fitImagesToSupport: (messages: unknown) => messages
 }))
 vi.mock('../../src/main/context-budget', () => ({
-  applyContextBudget: (messages: unknown) => messages
+  applyContextBudget: (messages: Messages) => budget.apply(messages)
 }))
 vi.mock('../../src/main/beliefs', () => ({ beliefsForGuidance }))
 vi.mock('../../src/main/memory/notes', () => ({
@@ -27,6 +30,7 @@ vi.mock('../../src/main/memory/store', () => ({
   readAutoLoadedMemories: () => [{ path: 'index-learning.md', content: 'Knows enzymes well.' }]
 }))
 
+import { keepReading } from '../../src/main/answer-reading'
 import { generateGuidance, generateAnswerTitle } from '../../src/main/guidance'
 
 async function* streamOf(...chunks: string[]): AsyncGenerator<string> {
@@ -72,6 +76,20 @@ describe('generateGuidance', () => {
     expect(messages.slice(0, 3)).toEqual(conversation)
     expect(messages[3].role).toBe('user')
     expect(messages[3].content).toContain('Knows enzymes well.')
+  })
+
+  it('is given what the answer read, unless a small window would lose the conversation for it', async () => {
+    keepReading('They fit like a lock and its key.', ['Koshland argued for an induced fit.'])
+    callProviderStream.mockImplementation(() => streamOf('{"title": "Enzymes", "marks": []}'))
+    await generateGuidance(conversation)
+    expect(callProviderStream.mock.calls[0][0][3].content).toContain('Koshland argued')
+    budget.apply = (messages) =>
+      messages.at(-1)?.content.includes('Koshland') ? messages.slice(1) : messages
+    await generateGuidance(conversation)
+    budget.apply = (messages) => messages
+    const small = callProviderStream.mock.calls[1][0]
+    expect(small).toHaveLength(4)
+    expect(small[3].content).not.toContain('Koshland argued')
   })
 
   it('keeps the note the reply holds without another request (T91)', async () => {

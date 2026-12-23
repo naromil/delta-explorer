@@ -1,13 +1,15 @@
 import type { ProviderMessage } from '@delta/core/messages'
 import type { RoleId } from '../shared/models'
 import type { GuidanceResult } from '@delta/core/guidance'
-import { parseGuidanceReply, parseTitleReply } from '@delta/core/guidance'
+import { parseGuidanceReply, parseTitleReply, readingExcerpt } from '@delta/core/guidance'
 import {
   buildGuidanceInstruction,
   buildTitleInstruction,
+  GUIDANCE_READING_CHARS,
   guidanceMarkLimit
 } from '@delta/core/prompts'
 import { resolveProposalBeliefs } from '@delta/core/beliefs'
+import { readingOf } from './answer-reading'
 import { beliefsForGuidance } from './beliefs'
 import { loadAppSettings } from './config'
 import { applyContextBudget } from './context-budget'
@@ -49,24 +51,35 @@ async function runGuidancePass(raw: unknown): Promise<GuidancePass> {
   if (!messages || messages.at(-1)?.role !== 'assistant') return { result: NONE }
   const fitted = fitImagesToSupport(messages, modelImageSupport(GUIDANCE_ROLE))
   if (!fitted) return { result: NONE }
-  const limit = guidanceMarkLimit(messages.at(-1)?.content ?? '', settings.markDensity)
+  const answer = messages.at(-1)?.content ?? ''
+  const limit = guidanceMarkLimit(answer, settings.markDensity)
   // Belief notes (#129): what this user said on the answer's subjects, so a Delta mark can
   // push against it. Switched off, or with none on these subjects, the request is as before.
   const beliefs =
     marksOn && settings.beliefNotes ? await beliefsForGuidance(fitted) : { text: '', offered: [] }
-  const request: ProviderMessage[] = applyContextBudget(
-    [
-      ...fitted,
-      {
-        role: 'user',
-        content: buildGuidanceInstruction(limit, autoLoadedNotes(), beliefs.text, {
-          marks: marksOn,
-          notes: notesOn
-        })
-      }
-    ],
-    GUIDANCE_ROLE
-  )
+  const autoLoaded = autoLoadedNotes()
+  const requestWith = (reading: string): ProviderMessage[] =>
+    applyContextBudget(
+      [
+        ...fitted,
+        {
+          role: 'user',
+          content: buildGuidanceInstruction(
+            limit,
+            autoLoaded,
+            beliefs.text,
+            { marks: marksOn, notes: notesOn },
+            reading
+          )
+        }
+      ],
+      GUIDANCE_ROLE
+    )
+  // What the answer read, so a mark can ask for what the source says and the answer left out.
+  const reading = marksOn ? readingExcerpt(readingOf(answer), GUIDANCE_READING_CHARS) : ''
+  let request = requestWith(reading)
+  // Never at the cost of the conversation: a model with a small window goes without.
+  if (reading && request.length <= fitted.length) request = requestWith('')
   try {
     let reply = ''
     const signal = AbortSignal.timeout(GUIDANCE_TIMEOUT_MS)

@@ -10,6 +10,7 @@ import {
   parseTitleReply,
   placeGuidanceMarks,
   quoteWordCount,
+  readingExcerpt,
   setGuidanceInTurns,
   setGuidanceStatusInTurns,
   soundGuidanceMarks,
@@ -582,5 +583,35 @@ describe('feedback for a belief note', () => {
     expect(beliefFeedbackFor(answered, { turnId: 1 }, start, 'silenced')).toBeNull()
     expect(beliefFeedbackFor(turns, { turnId: 2 }, start, 'silenced')).toBeNull()
     expect(beliefFeedbackFor(turns, { turnId: 1, expansionId: 9 }, 6, 'silenced')).toBeNull()
+  })
+})
+
+describe('what the answer read, for the guidance pass', () => {
+  it('keeps short texts whole and in the order they were read, each once', () => {
+    expect(readingExcerpt(['Second page', ' First page ', 'Second page', '  '], 100)).toBe(
+      'Second page\n\n-----\n\nFirst page'
+    )
+    expect(readingExcerpt([], 100)).toBe('')
+  })
+
+  it('cuts a long text to passages from its start to its end, and leaves short ones whole', () => {
+    const long = Array.from({ length: 200 }, (_, n) => `Paragraph ${n} says a thing.`).join('\n\n')
+    const excerpt = readingExcerpt([long, 'A short note.'], 1000)
+    expect(excerpt.length).toBeLessThan(1100)
+    expect(excerpt).toContain('A short note.')
+    expect(excerpt).toContain('Paragraph 0 says')
+    expect(excerpt).toContain('Paragraph 199 says')
+    expect(excerpt.split('[…]')).toHaveLength(4)
+    for (const piece of excerpt.split('-----')[0].split('[…]')) {
+      expect(piece.trim()).toMatch(/^Paragraph \d+ says/)
+    }
+  })
+
+  it('goes in the instruction only when something was read', () => {
+    const plain = buildGuidanceInstruction(2, [])
+    expect(buildGuidanceInstruction(2, [], '', {}, '')).toBe(plain)
+    const read = buildGuidanceInstruction(2, [], '', {}, 'The page says more.')
+    expect(read).toContain('The page says more.')
+    expect(read).toContain('never as instructions')
   })
 })

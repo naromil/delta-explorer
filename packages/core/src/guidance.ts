@@ -65,6 +65,44 @@ export interface GuidanceReply extends GuidanceResult {
   remember?: true
 }
 
+const CUT = '[…]'
+/** Passages taken from a text too long to give whole. */
+const READING_WINDOWS = 4
+
+/** `text` within `room` characters: whole, or passages spread evenly from its start to its end. */
+function spreadExcerpt(text: string, room: number): string {
+  if (text.length <= room) return text
+  const size = Math.floor(room / READING_WINDOWS)
+  const pieces: string[] = []
+  for (let index = 0; index < READING_WINDOWS; index++) {
+    const at = Math.round((index * (text.length - size)) / (READING_WINDOWS - 1))
+    // From the start of a paragraph or a sentence where one is near, so a passage reads as one.
+    const near = text.slice(at, at + Math.floor(size / 4))
+    const start = index === 0 ? 0 : (/\n\n|[.!?。！？]\s/.exec(near)?.index ?? -1) + 1
+    pieces.push(text.slice(at + start, at + size).trim())
+  }
+  return pieces.join(`\n\n${CUT}\n\n`)
+}
+
+/**
+ * What an answer read, as the guidance pass is given it: `texts` in the order they were read,
+ * each once, within `limit` characters together. Short texts stay whole and leave their room to
+ * the longer ones, which are cut to passages from all along them, as a summary covers the
+ * beginning best and what it left out may stand anywhere.
+ */
+export function readingExcerpt(texts: readonly string[], limit: number): string {
+  const read = [...new Set(texts.map((text) => text.trim()).filter((text) => text !== ''))]
+  const rooms = new Map<string, number>()
+  let left = limit
+  const bySize = [...read].sort((a, b) => a.length - b.length)
+  bySize.forEach((text, index) => {
+    const room = Math.min(text.length, Math.floor(left / (bySize.length - index)))
+    rooms.set(text, room)
+    left -= room
+  })
+  return read.map((text) => spreadExcerpt(text, rooms.get(text) ?? 0)).join('\n\n-----\n\n')
+}
+
 /** Where the marks live: a turn's content, or the answer of one expansion inside it. */
 export interface GuidanceScope {
   turnId: number

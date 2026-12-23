@@ -37,6 +37,7 @@ import { exportConversationToFile, renderConversationMarkdown } from './conversa
 import { loadWindowState, trackWindowState } from './window-state'
 import { generateConversationTitle } from './conversation-title'
 import { generateGuidance, generateAnswerTitle } from './guidance'
+import { keepReading, withReading } from './answer-reading'
 import { generateTransform } from './transform'
 import { recordBeliefFeedback } from './beliefs'
 import type { ChatRecord, ConversationState, ConversationTarget } from '@delta/core/conversation'
@@ -475,7 +476,9 @@ async function streamToSender(
   activeStreams.set(requestId, { controller, senderId: sender.id })
   const batcher = createChunkBatcher(events.chunk)
   // Text before the call goes out first, so a chunk the window receives always follows it.
-  const reported = withToolActivity(agent, (label) => {
+  const read: string[] = []
+  const reading = withReading(agent, (text) => read.push(text))
+  const reported = withToolActivity(reading, (label) => {
     if (controller.signal.aborted) return
     batcher.flush()
     events.activity(label)
@@ -493,6 +496,8 @@ async function streamToSender(
       batcher.push(chunk)
     }
     batcher.stop()
+    // Before the window hears that the answer is done, and asks for its guidance.
+    keepReading(fullResponse, read)
     events.done(fullResponse)
   } catch (err) {
     batcher.stop()
