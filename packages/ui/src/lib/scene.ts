@@ -1474,8 +1474,9 @@ export function drawScene(
 
   // A name only an edge mentions is a node, placed automatically, from that edge's stage on.
   const edges = drawnEdges.flatMap(({ edge, vars }) => {
-    const [from, to] = [namesOf(edge.from, vars)[0], namesOf(edge.to, vars)[0]]
-    return from === undefined || to === undefined ? [] : [{ ...edge, from, to }]
+    const [starts, stops] = [namesOf(edge.from, vars), namesOf(edge.to, vars)]
+    if (starts.length === 0 || stops.length === 0) return []
+    return [{ ...edge, from: starts[0], to: stops[0], starts, stops }]
   })
   for (const edge of edges) {
     for (const name of [edge.from, edge.to]) {
@@ -1757,7 +1758,21 @@ export function drawScene(
   // Edges last, between the centres their ends ended up at; a pair joined twice bows apart.
   const pairs = new Map<string, number>()
   const cellAt = /^(.*)\[(\d+),(\d+)\]$/
-  for (const [at, edge] of edges.slice(0, SCENE_EDGE_LIMIT).entries()) {
+  /** Of a run of cells, the one nearest the other end: an edge does not cross its own cells. */
+  const nearest = (names: string[], others: string[]): string => {
+    const [x, y] = ends.get(others[Math.floor((others.length - 1) / 2)])?.at ?? [0, 0]
+    const far = (name: string): number => {
+      const at = ends.get(name)?.at ?? [Infinity, Infinity]
+      return Math.hypot(at[0] - x, at[1] - y)
+    }
+    return names.reduce((best, name) => (far(name) < far(best) - 1e-9 ? name : best), names[0])
+  }
+  for (const [at, written] of edges.slice(0, SCENE_EDGE_LIMIT).entries()) {
+    const edge = {
+      ...written,
+      from: nearest(written.starts, written.stops),
+      to: nearest(written.stops, written.starts)
+    }
     const from = ends.get(edge.from)
     const to = ends.get(edge.to)
     if (!from || !to || edge.from === edge.to) continue

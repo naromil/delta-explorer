@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type { VisualBlockKind } from '@delta/core/prompts'
 import type { Vars } from '../lib/math-expression'
 import { layoutNetwork } from '../lib/network-layout'
@@ -21,8 +21,14 @@ import { constant, parameterCorners } from '../lib/sliders'
 import { renderMath } from '../lib/math'
 import type { DrawnShape, SceneEnd, SceneVisual } from '../lib/scene'
 import { drawScene, firstSceneStep, sceneView, shapeBetween, shapeShift } from '../lib/scene'
-import type { LabelObstacle, LabelPlacement, LabelRequest, LabelSpot } from '../lib/scene-labels'
-import { labelsExtent, placeLabels } from '../lib/scene-labels'
+import type {
+  LabelAnchor,
+  LabelObstacle,
+  LabelPlacement,
+  LabelRequest,
+  LabelSpot
+} from '../lib/scene-labels'
+import { labelsExtent, placeLabels, settleLabels } from '../lib/scene-labels'
 
 /**
  * A diagram drawn from a fenced block. Everything is a span, because inside an expansion frame
@@ -427,6 +433,8 @@ const NET_LOOP = 7
 interface NetworkLine {
   d: string
   label: LayoutPoint
+  /** The line as points, from one node's centre to the other's; empty for a ring. */
+  along: LayoutPoint[]
   /** Arrowheads: where each sits and the way it points, in degrees. */
   heads: Array<LayoutPoint & { angle: number }>
 }
@@ -463,6 +471,7 @@ function loopLine(at: LayoutPoint, directed: boolean): NetworkLine {
   return {
     d: `M ${near.x} ${near.y} A ${NET_LOOP} ${NET_LOOP} 0 1 1 ${far.x} ${far.y} A ${NET_LOOP} ${NET_LOOP} 0 1 1 ${near.x} ${near.y}`,
     label: { x: far.x + out.x * 5, y: far.y + out.y * 5 },
+    along: [],
     heads: directed ? [{ ...far, angle: (Math.atan2(out.x, -out.y) * 180) / Math.PI }] : []
   }
 }
@@ -492,6 +501,7 @@ function networkLines(edges: NetworkEdge[], points: LayoutPoint[]): NetworkLine[
     return {
       d: `M ${a.x} ${a.y} Q ${c.x} ${c.y} ${b.x} ${b.y}`,
       label: curvePoint(a, c, b, 0.5),
+      along: Array.from({ length: 21 }, (_, at) => curvePoint(a, c, b, at / 20)),
       heads: [
         ...(edge.direction === 'none' ? [] : [headAt(a, c, b, 0.72, false)]),
         ...(edge.direction === 'both' ? [headAt(a, c, b, 0.28, true)] : [])
@@ -501,6 +511,128 @@ function networkLines(edges: NetworkEdge[], points: LayoutPoint[]): NetworkLine[
 }
 
 const LINK_MARK: Record<NetworkEdge['direction'], string> = { forward: '→', both: '↔', none: '—' }
+
+/** Kept clear round a node's box, and how much of a link's words nodes may hide before the plane
+ * is too narrow for them. */
+const NODE_ROOM = { x: 6, y: 4 }
+const HIDDEN_WORDS = 0.2
+/** Where on its line a link's words may stand, as an index into `along`, and what each costs. */
+const LINK_SPOTS: Array<[number, number]> = [10, 9, 11, 8, 12, 7, 13, 6, 14, 5, 15].map((at) => [
+  at,
+  Math.abs(at - 10) * 1.5
+])
+
+/**
+ * Where each link's words go, in the plane's units: on their own line, near its middle, clear of
+ * the nodes, of other links and of each other. The boxes are measured as they are drawn, since
+ * their words wrap; until then every label is at its line's middle. `crowded` when the plane is
+ * too narrow for them: a node would hide a good part of the words wherever they stood.
+ */
+function useLinkLabels(
+  lines: NetworkLine[],
+  points: LayoutPoint[]
+): { plane: React.RefObject<HTMLSpanElement | null>; labels: LayoutPoint[]; crowded: boolean } {
+  const plane = useRef<HTMLSpanElement>(null)
+  const [crowded, setCrowded] = useState(false)
+  const middles = useMemo(() => lines.map((line) => line.label), [lines])
+  const [placed, setPlaced] = useState(middles)
+  useLayoutEffect(() => {
+    const element = plane.current
+    if (!element) return
+    const place = (): void => {
+      const width = element.offsetWidth
+      const height = element.offsetHeight
+      if (width === 0 || height === 0) return
+      const pixel = ({ x, y }: LayoutPoint): Pixel => [
+        (x / NET.width) * width,
+        (y / NET.height) * height
+      ]
+      const areaAt = (at: Pixel, w: number, h: number): LabelObstacle & { type: 'area' } => ({
+        type: 'area',
+        x: at[0] - w / 2,
+        y: at[1] - h / 2,
+        w,
+        h
+      })
+      const nodes = [...element.querySelectorAll<HTMLElement>('.md-network-node')].map((node, at) =>
+        areaAt(pixel(points[at]), node.offsetWidth + NODE_ROOM.x, node.offsetHeight + NODE_ROOM.y)
+      )
+      const heads = lines.flatMap((line) => line.heads.map((head) => areaAt(pixel(head), 14, 12)))
+      const next = [...middles]
+      const taken: LabelObstacle[] = []
+      let hides = false
+      for (const label of element.querySelectorAll<HTMLElement>('.md-network-label')) {
+        const index = Number(label.dataset.link)
+        const own = lines[index]
+        if (!own || own.along.length === 0) continue
+        const others = lines.flatMap((line) =>
+          line === own
+            ? []
+            : line.along.slice(1).map((to, at): LabelObstacle => ({
+                type: 'segment',
+                a: pixel(line.along[at]),
+                b: pixel(to)
+              }))
+        )
+        const { spots } = placeLabels(
+          [
+            {
+              width: label.offsetWidth,
+              ascent: label.offsetHeight / 2,
+              descent: label.offsetHeight / 2,
+              margin: 0,
+              spots: LINK_SPOTS.map(([at, cost]) => ({
+                at: pixel(own.along[at]),
+                anchor: 'middle',
+                cost
+              }))
+            }
+          ],
+          [...nodes, ...heads, ...others, ...taken],
+          { width, height }
+        )
+        const spot = spots[0]
+        if (!spot) continue
+        next[index] = { x: (spot.at[0] / width) * NET.width, y: (spot.at[1] / height) * NET.height }
+        // Words over words are worse than words over a line.
+        const box = areaAt(spot.at, label.offsetWidth, label.offsetHeight)
+        taken.push(box, box, box)
+        const [w, h] = [label.offsetWidth, label.offsetHeight]
+        const hidden = nodes.reduce((sum, node) => {
+          const x = (node.w - NODE_ROOM.x + w) / 2 - Math.abs(node.x + node.w / 2 - spot.at[0])
+          const y = (node.h - NODE_ROOM.y + h) / 2 - Math.abs(node.y + node.h / 2 - spot.at[1])
+          return sum + Math.max(0, Math.min(x, w)) * Math.max(0, Math.min(y, h))
+        }, 0)
+        hides ||= hidden > w * h * HIDDEN_WORDS
+      }
+      setCrowded(hides)
+      setPlaced((current) =>
+        current.length === next.length &&
+        current.every((at, index) => at.x === next[index].x && at.y === next[index].y)
+          ? current
+          : next
+      )
+    }
+    place()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(place)
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [lines, points, middles])
+  return { plane, labels: placed.length === lines.length ? placed : middles, crowded }
+}
+
+/** A few short names fit a plane of any width; more turn into a list on a narrow card. */
+const SMALL_NETWORK = { nodes: 5, words: 6 }
+
+function isSmallNetwork(nodes: string[], edges: NetworkEdge[]): boolean {
+  return (
+    nodes.length <= SMALL_NETWORK.nodes &&
+    [...nodes, ...edges.map((edge) => edge.label ?? '')].every(
+      (words) => words.length <= SMALL_NETWORK.words
+    )
+  )
+}
 
 /** Nodes joined by labelled links; a step is one link, in the order they were written. */
 function Network({
@@ -514,6 +646,7 @@ function Network({
 }): React.JSX.Element {
   const points = useMemo(() => layoutNetwork(nodes.length, edges, NET), [nodes.length, edges])
   const lines = useMemo(() => networkLines(edges, points), [edges, points])
+  const { plane, labels, crowded } = useLinkLabels(lines, points)
   const left = (x: number): string => `${(x / NET.width) * 100}%`
   const top = (y: number): string => `${(y / NET.height) * 100}%`
   /** A node appears with the first link that names it; one no link names is always there. */
@@ -525,8 +658,10 @@ function Network({
     return first > step ? ' is-ahead' : ''
   }
   return (
-    <span className="md-visual-network">
-      <span className={`md-network-plane${nodes.length > 7 ? ' is-dense' : ''}`}>
+    <span
+      className={`md-visual-network${isSmallNetwork(nodes, edges) ? ' is-small' : crowded ? ' is-crowded' : ''}`}
+    >
+      <span ref={plane} className={`md-network-plane${nodes.length > 7 ? ' is-dense' : ''}`}>
         <svg viewBox={`0 0 ${NET.width} ${NET.height}`} aria-hidden="true">
           {lines.map((line, index) => (
             <g key={index} className={stepClass(index, step).trim() || undefined}>
@@ -551,19 +686,20 @@ function Network({
             <span className="md-visual-title">{node}</span>
           </span>
         ))}
-        {lines.map((line, index) =>
-          edges[index].label ? (
+        {edges.map((edge, index) =>
+          edge.label ? (
             <span
               key={index}
+              data-link={index}
               className={`md-network-label${stepClass(index, step)}`}
-              style={{ left: left(line.label.x), top: top(line.label.y) }}
+              style={{ left: left(labels[index].x), top: top(labels[index].y) }}
             >
-              {edges[index].label}
+              {edge.label}
             </span>
           ) : null
         )}
       </span>
-      {/* Narrow cards cannot fit the plane; this list replaces it there (see markdown.css). */}
+      {/* Where the plane cannot fit its words, this list replaces it (see markdown.css). */}
       <span className="md-network-list">
         {edges.map((edge, index) => (
           <span key={index} className={`md-network-row${stepClass(index, step)}`}>
@@ -658,6 +794,18 @@ function graphView(graph: Graph): { xs: number[]; x: [number, number]; y: [numbe
 
 /** One sweep of a playing slider from end to end. */
 const SWEEP_MS = 3500
+/** A button's change from one end to the other. */
+const PRESS_MS = 700
+
+/** The reader's own setting, or a page that only takes a picture (`data-still` on its root). */
+const reducedMotion = (): boolean =>
+  document.documentElement.hasAttribute('data-still') ||
+  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+/** Eased at both ends, as a hand would carry it. */
+function easeInOut(time: number): number {
+  return time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
+}
 
 /** 0 → 1 → 0 as `phase` goes 0 → 1 → 2, and round again. */
 function triangle(phase: number): number {
@@ -669,6 +817,8 @@ interface Playing {
   name: string
   /** Where on the way up the slider stood when play was pressed, from 0 to 1. */
   from: number
+  /** The end a button sends it to, where it stops; a slider goes back and forth. */
+  to?: 0 | 1
 }
 
 /** The sliders' values: where the reader left each, or where it starts. */
@@ -677,6 +827,8 @@ function useParameters(params: GraphParam[]): {
   playing: string | null
   set: (name: string, value: number) => void
   togglePlay: (param: GraphParam) => void
+  /** Sends a button's value to its other end. */
+  press: (param: GraphParam) => void
 } {
   const [moved, setMoved] = useState<Vars>({})
   const [playing, setPlaying] = useState<Playing | null>(null)
@@ -728,6 +880,14 @@ function useParameters(params: GraphParam[]): {
         name: param.name,
         from: (values[param.name] - param.min) / (param.max - param.min)
       })
+    },
+    press: (param) => {
+      const from = values[param.name]
+      // Pressed on its way, it turns round.
+      const to = playing?.name === param.name && playing.to === 1 ? 0 : from < 0.5 ? 1 : 0
+      if (!reducedMotion()) return setPlaying({ name: param.name, from, to })
+      setPlaying(null)
+      setMoved((current) => ({ ...current, [param.name]: to }))
     }
   }
 }
@@ -800,31 +960,34 @@ function ParameterSliders({
   parameters
 }: {
   params: GraphParam[]
-/** A button's change from one end to the other. */
-const PRESS_MS = 700
-
-/** The reader's own setting, or a page that only takes a picture (`data-still` on its root). */
-const reducedMotion = (): boolean =>
-  document.documentElement.hasAttribute('data-still') ||
-  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
-
-/** Eased at both ends, as a hand would carry it. */
-function easeInOut(time: number): number {
-  return time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
-}
   parameters: ReturnType<typeof useParameters>
 }): React.JSX.Element {
+  const buttons = params.filter((param) => param.button !== undefined)
   return (
     <>
+      {buttons.length > 0 ? (
+        <span className="md-visual-controls">
+          {buttons.map((param) => (
+            <button
+              key={param.name}
+              type="button"
+              className="md-visual-control md-visual-control--text"
+              aria-pressed={parameters.values[param.name] >= 0.5}
+              onClick={() => parameters.press(param)}
+            >
+              {param.button}
+            </button>
+          ))}
+        </span>
+      ) : null}
       {params.map((param) => {
+        if (param.button !== undefined) return null
         const value = parameters.values[param.name]
         const isPlaying = parameters.playing === param.name
         return (
           <span key={param.name} className="md-graph-param">
             <button
               type="button"
-  /** The end a button sends it to, where it stops; a slider goes back and forth. */
-  to?: 0 | 1
               className="md-visual-control"
               title={isPlaying ? 'Pause' : `Play ${param.name} back and forth`}
               onClick={() => parameters.togglePlay(param)}
@@ -833,8 +996,6 @@ function easeInOut(time: number): number {
             </button>
             <ParameterValue
               param={param}
-  /** Sends a button's value to its other end. */
-  press: (param: GraphParam) => void
               value={value}
               onSet={(next) => parameters.set(param.name, next)}
             />
@@ -855,9 +1016,87 @@ function easeInOut(time: number): number {
   )
 }
 
+/** The sides of its point a label may take, the usual one first; `dy` is to its baseline. */
+const POINT_SIDES: Array<{ dx: number; dy: number; anchor: LabelAnchor; cost: number }> = [
+  { dx: 6, dy: -6, anchor: 'start', cost: 0 },
+  { dx: 6, dy: 13, anchor: 'start', cost: 3 },
+  { dx: -6, dy: -6, anchor: 'end', cost: 3 },
+  { dx: -6, dy: 13, anchor: 'end', cost: 4 },
+  { dx: 0, dy: -20, anchor: 'middle', cost: 7 },
+  { dx: 0, dy: 26, anchor: 'middle', cost: 7 }
+]
+/** Values tried of each slider when choosing the sides, and points taken along each curve. */
+const SIDE_STOPS = 5
+const SIDE_SAMPLES = 40
+
+/**
+ * The side of its point each label stands on, clear of the curves and of the other labels as well
+ * as one side can be wherever the sliders are: a label that changed sides on the way would jump.
+ */
+function pointSides(graph: Graph, view: { x: [number, number]; y: [number, number] }): number[] {
+  const [w, h] = [PLOT.w - PLOT.left - PLOT.right, PLOT.h - PLOT.top - PLOT.bottom]
+  const [[x0, x1], [y0, y1]] = [view.x, view.y]
+  const pixel = (x: number, y: number): Pixel => [
+    ((x - x0) / (x1 - x0)) * w,
+    ((y1 - y) / (y1 - y0)) * h
+  ]
+  const inView = ([x, y]: Pixel): boolean => x >= 0 && x <= w && y >= 0 && y <= h
+  const start = startValues(graph.params)
+  const moments = [
+    start,
+    ...graph.params.flatMap(({ name, min, max }) =>
+      Array.from({ length: SIDE_STOPS }, (_, at) => ({
+        ...start,
+        [name]: min + ((max - min) * at) / (SIDE_STOPS - 1)
+      }))
+    )
+  ]
+  return settleLabels(
+    moments.map((vars) => {
+      const points = graph.points.map((point) => pixel(point.x(NaN, vars), point.y(NaN, vars)))
+      const curves = graph.curves.flatMap((curve) => {
+        const along = Array.from({ length: SIDE_SAMPLES + 1 }, (_, at) => {
+          const x = x0 + ((x1 - x0) * at) / SIDE_SAMPLES
+          return pixel(x, curve.fn(x, vars))
+        })
+        return along
+          .slice(1)
+          .flatMap((b, at): LabelObstacle[] =>
+            inView(along[at]) && inView(b) ? [{ type: 'segment', a: along[at], b }] : []
+          )
+      })
+      return {
+        requests: points.map((at, index) => {
+          const { label } = graph.points[index]
+          if (!label || !inView(at)) return null
+          return {
+            width: label.length * 5.4,
+            ascent: 8,
+            descent: 2,
+            margin: 0,
+            spots: POINT_SIDES.map(({ dx, dy, anchor, cost }) => ({
+              at: [at[0] + dx, at[1] + dy] as Pixel,
+              anchor,
+              cost
+            }))
+          }
+        }),
+        obstacles: [
+          ...curves,
+          ...points
+            .filter(inView)
+            .map(([x, y]): LabelObstacle => ({ type: 'area', x: x - 4, y: y - 4, w: 8, h: 8 }))
+        ]
+      }
+    }),
+    { width: w, height: h }
+  )
+}
+
 function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
   const clipId = `md-graph-clip-${useId().replace(/:/g, '')}`
   const view = useMemo(() => graphView(graph), [graph])
+  const sides = useMemo(() => pointSides(graph, view), [graph, view])
   const parameters = useParameters(graph.params)
   const vars = parameters.values
   const { xs } = view
@@ -880,14 +1119,6 @@ function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
         pen = false
         if (!usable) continue
       }
-    },
-    press: (param) => {
-      const from = values[param.name]
-      // Pressed on its way, it turns round.
-      const to = playing?.name === param.name && playing.to === 1 ? 0 : from < 0.5 ? 1 : 0
-      if (!reducedMotion()) return setPlaying({ name: param.name, from, to })
-      setPlaying(null)
-      setMoved((current) => ({ ...current, [param.name]: to }))
       d += `${pen ? 'L' : 'M'}${sx(x).toFixed(2)} ${sy(y).toFixed(2)}`
       pen = true
       last = y
@@ -958,30 +1189,19 @@ function GraphView({ graph }: { graph: Graph }): React.JSX.Element {
             const x = sx(point.x(NaN, vars))
             const y = sy(point.y(NaN, vars))
             if (!Number.isFinite(x) || !Number.isFinite(y)) return null
+            const side = POINT_SIDES[sides[index]] ?? POINT_SIDES[0]
             return (
               <g key={index}>
                 <circle className="md-graph-point" cx={x} cy={y} r={3.5} />
                 {point.label ? (
-  const buttons = params.filter((param) => param.button !== undefined)
-                  <text className="md-graph-label" x={x + 6} y={y - 6}>
+                  <text
+                    className="md-graph-label"
+                    x={x + side.dx}
+                    y={y + side.dy}
+                    textAnchor={side.anchor}
+                  >
                     {point.label}
-      {buttons.length > 0 ? (
-        <span className="md-visual-controls">
-          {buttons.map((param) => (
-            <button
-              key={param.name}
-              type="button"
-              className="md-visual-control md-visual-control--text"
-              aria-pressed={parameters.values[param.name] >= 0.5}
-              onClick={() => parameters.press(param)}
-            >
-              {param.button}
-            </button>
-          ))}
-        </span>
-      ) : null}
                   </text>
-        if (param.button !== undefined) return null
                 ) : null}
               </g>
             )

@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import type { LabelObstacle, LabelRequest } from '../src/lib/scene-labels'
-import { labelBox, labelsExtent, placeLabels, segmentInBox } from '../src/lib/scene-labels'
+import {
+  labelBox,
+  labelsExtent,
+  placeLabels,
+  segmentInBox,
+  settleLabels
+} from '../src/lib/scene-labels'
 
 const bounds = { width: 400, height: 200 }
 
@@ -80,5 +86,32 @@ describe('placeLabels', () => {
     expect(labelBox(r, { at: [100, 50], anchor: 'middle', cost: 0 }).x).toBe(80)
     expect(labelBox(r, { at: [100, 50], anchor: 'end', cost: 0 }).x).toBe(60)
     expect(labelBox(r, { at: [100, 50], anchor: 'end', cost: 0 }).y).toBe(41)
+  })
+})
+
+describe('settleLabels', () => {
+  const beside = (x: number, y: number): LabelRequest =>
+    request([
+      { at: [x + 6, y - 6], anchor: 'start', cost: 0 },
+      { at: [x + 6, y + 13], anchor: 'start', cost: 3 },
+      { at: [x - 6, y - 6], anchor: 'end', cost: 3 }
+    ])
+
+  it('keeps labels on one spot from being printed over each other', () => {
+    const frame = { requests: [beside(100, 100), beside(100, 100)], obstacles: [] }
+    expect(settleLabels([frame], bounds)).toEqual([0, 1])
+  })
+
+  it('gives one side for the whole motion, though only one moment needs it', () => {
+    const apart = { requests: [beside(100, 100), beside(300, 100)], obstacles: [] }
+    const together = { requests: [beside(100, 100), beside(100, 100)], obstacles: [] }
+    expect(settleLabels([apart], bounds)).toEqual([0, 0])
+    expect(settleLabels([apart, together, apart], bounds)).toEqual([0, 1])
+  })
+
+  it('passes over a label that is out of sight, and an empty picture', () => {
+    const frame = { requests: [null, beside(100, 100)], obstacles: [] }
+    expect(settleLabels([frame], bounds)).toEqual([0, 0])
+    expect(settleLabels([], bounds)).toEqual([])
   })
 })

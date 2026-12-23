@@ -297,6 +297,44 @@ export function placeLabels(
   return { spots, score: total }
 }
 
+/** What a picture that moves looks like at one moment: its labels, some out of sight, and lines. */
+export type LabelFrame = {
+  requests: Array<LabelRequest | null>
+  obstacles: LabelObstacle[]
+}
+
+/**
+ * One spot per label for a picture that moves, as its index: the spot that is clearest over all
+ * the moments given, so that a label keeps its side of its shape instead of jumping about it.
+ */
+export function settleLabels(
+  frames: LabelFrame[],
+  bounds: { width: number; height: number }
+): number[] {
+  const placed: Box[][] = frames.map(() => [])
+  return (frames[0]?.requests ?? []).map((_, label) => {
+    const options = Math.max(...frames.map((frame) => frame.requests[label]?.spots.length ?? 0))
+    let best = { spot: 0, score: Infinity }
+    for (let spot = 0; spot < options; spot += 1) {
+      let score = 0
+      frames.forEach(({ requests, obstacles }, at) => {
+        const request = requests[label]
+        const place = request?.spots[spot]
+        if (!request || !place) return
+        const box = labelBox(request, place)
+        score += place.cost + spotPenalty(box, obstacles, placed[at], bounds)
+      })
+      if (score < best.score - 1e-9) best = { spot, score }
+    }
+    frames.forEach(({ requests }, at) => {
+      const request = requests[label]
+      const place = request?.spots[best.spot]
+      if (request && place) placed[at].push(labelBox(request, place))
+    })
+    return best.spot
+  })
+}
+
 /** The plane and every placed label's box together: what the drawing must show. */
 export function labelsExtent(
   requests: LabelRequest[],

@@ -202,7 +202,7 @@ describe('diagram blocks', () => {
     const [first, second] = visual.frames[0].rows
     expect(first.map((cell) => cell.text)).toEqual(['1', '2', '×', '5', '6', '=', '19', '22'])
     expect(first.flatMap((cell) => (cell.marked ? [cell.text] : []))).toEqual(['1', '2', '6', '22'])
-    expect(second.map((cell) => cell.text)).toEqual(['3', '4', '', '7', '8', '', '_', '_'])
+    expect(second.map((cell) => cell.text)).toEqual(['3', '4', '', '7', '8', '', '', ''])
   })
 
   it('leave the rows under a shorter matrix empty, also when that begins or ends the row', () => {

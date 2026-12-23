@@ -495,6 +495,17 @@ describe('arrays in a scene', () => {
     expect(edges.map((edge) => Math.abs(edge.bend) >= 0.5)).toEqual([false, false, false, true])
   })
 
+  it('join a run of cells from the one nearest the other end', () => {
+    const shapes = stageOf(
+      'M = array (0, 0): 1 2 3 / 4 5 6\nv = array (5, 0): 7 / 8\nM[0,*] -> v[0]'
+    )
+    const [edge] = shapes.filter((shape) => shape.type === 'edge')
+    expect([edge.from, edge.to]).toEqual([
+      [2, 0],
+      [5, 0]
+    ])
+  })
+
   it('change in a stage: a value, a pointer moved along, a move of the whole', () => {
     const source =
       'A = array (0, 0): 5 2 8\ni = node below A[0]\n[On]\nmove i below A[2]\nlabel A[1]: 7\n' +

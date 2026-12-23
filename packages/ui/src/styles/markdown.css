@@ -1308,8 +1308,10 @@
   fill: var(--accent);
 }
 
+/* Over the links' words: a node's name is never the one that is covered. */
 .md-network-node {
   position: absolute;
+  z-index: 1;
   max-width: 26%;
   padding: 4px 8px;
   transform: translate(-50%, -50%);
@@ -1347,17 +1349,34 @@
   gap: 6px;
 }
 
+/* Too narrow for its words: the list instead, the plane still laid out to be measured again. */
+.md-visual-network.is-crowded {
+  position: relative;
+  overflow: hidden;
+}
+
+.md-visual-network.is-crowded > .md-network-plane {
+  position: absolute;
+  inset: 0 0 auto;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.md-visual-network.is-crowded > .md-network-list {
+  display: flex;
+}
+
 .md-network-row {
   display: block;
   transition: opacity var(--dur-2) var(--ease-out);
 }
 
 @container (max-width: 340px) {
-  .md-network-plane {
+  .md-visual-network:not(.is-small) > .md-network-plane {
     display: none;
   }
 
-  .md-network-list {
+  .md-visual-network:not(.is-small) > .md-network-list {
     display: flex;
   }
 }
@@ -1510,6 +1529,18 @@
   margin-left: auto;
 }
 
+/* A drawing's own buttons read from the left, and one that is on stays lit. */
+.md-visual-control--text[aria-pressed] {
+  margin-left: 0;
+  padding: 0 9px;
+}
+
+.md-visual-control[aria-pressed='true'] {
+  border-color: var(--border-strong);
+  background: var(--surface-2);
+  color: var(--text-1);
+}
+
 .md-visual-icon {
   width: 12px;
   height: 12px;
@@ -1529,18 +1560,6 @@
   margin-left: 6px;
   overflow: hidden;
   color: var(--text-3);
-/* A drawing's own buttons read from the left, and one that is on stays lit. */
-.md-visual-control--text[aria-pressed] {
-  margin-left: 0;
-  padding: 0 9px;
-}
-
-.md-visual-control[aria-pressed='true'] {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
-  color: var(--text-1);
-}
-
   font-size: 0.82em;
   font-variant-numeric: tabular-nums;
   text-overflow: ellipsis;

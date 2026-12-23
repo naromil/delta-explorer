@@ -394,10 +394,11 @@ function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: Tra
       if (part.sign) return [{ text, marked: false }]
       // A shorter matrix has no cells in the rows below it.
       if (text === '') return Array.from({ length: part.span }, () => ({ text: '', marked: false }))
-      return text.split(/\s+/).map((value) => ({
-        text: value.replace(/\*+$/, ''),
-        marked: /\*$/.test(value)
-      }))
+      return text.split(/\s+/).map((value) => {
+        const shown = value.replace(/\*+$/, '')
+        // `_` is an entry not worked out yet.
+        return { text: shown === '_' ? '' : shown, marked: /\*$/.test(value) }
+      })
     })
   return {
     parts,
