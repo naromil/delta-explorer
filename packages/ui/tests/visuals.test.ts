@@ -176,6 +176,47 @@ describe('diagram blocks', () => {
     expect(table.frames[0].rows[0][1].marked).toBe(true)
   })
 
+  it('read matrices side by side, a sign between them, each value its own cell', () => {
+    const visual = parseVisual(
+      'trace',
+      '[Row 1, column 2]\n1* 2* | × | 5 6* | = | 19 22*\n3 4 |   | 7 8* |   | _ _\n'
+    )
+    if (visual?.kind !== 'trace') throw new Error('not a trace')
+    expect(visual.parts).toEqual([
+      { span: 2 },
+      { span: 1, sign: true },
+      { span: 2 },
+      { span: 1, sign: true },
+      { span: 2 }
+    ])
+    const [first, second] = visual.frames[0].rows
+    expect(first.map((cell) => cell.text)).toEqual(['1', '2', '×', '5', '6', '=', '19', '22'])
+    expect(first.flatMap((cell) => (cell.marked ? [cell.text] : []))).toEqual(['1', '2', '6', '22'])
+    expect(second.map((cell) => cell.text)).toEqual(['3', '4', '', '7', '8', '', '_', '_'])
+  })
+
+  it('leave the rows under a shorter matrix empty, also when that begins or ends the row', () => {
+    const visual = parseVisual(
+      'trace',
+      'head: A | | v | | Av\n1 2 3 | × | 1 | = | 14\n4 5 6 | | 2 | | 32\n | | 3 | | \n'
+    )
+    if (visual?.kind !== 'trace') throw new Error('not a trace')
+    expect(visual.parts?.map((part) => part.span)).toEqual([3, 1, 1, 1, 1])
+    expect(visual.frames[0].rows[2].map((cell) => cell.text)).toEqual(['', '', '', '', '3', '', ''])
+  })
+
+  it('leave a table of signs or of words as the table it is', () => {
+    for (const source of [
+      'head: x | f | sign\n1 | 2 | +\n2 | -3 | -\n',
+      'red bull | = | blue sky\none two | = | six ten\n'
+    ]) {
+      const visual = parseVisual('trace', source)
+      if (visual?.kind !== 'trace') throw new Error('not a trace')
+      expect(visual.parts).toBeUndefined()
+      expect(visual.frames[0].rows[0]).toHaveLength(3)
+    }
+  })
+
   it('keeps a trace row of dashes standing for empty cells', () => {
     const filling = parseVisual('trace', '[Start: nothing filled]\n- - -\n[Fill the first]\n1* - -')
     if (filling?.kind !== 'trace') throw new Error('not a trace')

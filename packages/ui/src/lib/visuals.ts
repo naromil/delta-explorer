@@ -75,6 +75,12 @@ export interface TraceCell {
   marked: boolean
 }
 
+/** A matrix of a trace that holds several, `span` cells wide, or the sign between two of them. */
+export interface TracePart {
+  span: number
+  sign?: boolean
+}
+
 /** One state of a trace: its rows of cells and what happened to reach it. */
 export interface TraceFrame {
   caption: string
@@ -93,7 +99,7 @@ export type Visual =
   | Graph
   | { kind: 'network'; nodes: string[]; edges: NetworkEdge[] }
   | { kind: 'chart'; title?: string; frames: ChartFrame[] }
-  | { kind: 'trace'; head?: string[]; frames: TraceFrame[] }
+  | { kind: 'trace'; head?: string[]; frames: TraceFrame[]; parts?: TracePart[] }
   | { kind: 'flow' | 'cycle' | 'timeline'; items: VisualItem[] }
   | { kind: 'tree'; roots: VisualTreeNode[] }
   | { kind: 'venn'; sections: VisualSection[] }
@@ -326,16 +332,20 @@ function parseChart(source: string): Visual | null {
   return drawn.length > 0 ? { kind: 'chart', frames: drawn, ...(title ? { title } : {}) } : null
 }
 
+function isFencedRow(text: string): boolean {
+  return text.length > 1 && text.startsWith('|') && text.endsWith('|')
+}
+
 /**
  * Cells split at `|`, or at spaces when the row has none (`5 2 8 1`); a trailing `*` marks
  * the cell. A markdown table's outer pipes and its `---` rule are tolerated.
  */
-function parseTraceRow(line: string): TraceCell[] {
+function parseTraceRow(line: string, markdown = true): TraceCell[] {
   const text = line.replace(/`/g, '').trim()
   // A table rule has pipes and `---`; `- - -` or `| - | - |` is a row of empty cells.
   if (/^[\s|:-]+$/.test(text) && text.includes('|') && text.includes('--')) return []
   // Only a row fenced on both sides is a markdown row; `| R | r` starts with an empty cell.
-  const fenced = text.length > 1 && text.startsWith('|') && text.endsWith('|')
+  const fenced = markdown && isFencedRow(text)
   const parts = text.includes('|')
     ? (fenced ? text.slice(1, -1) : text).split('|').map((part) => part.trim())
     : text.split(/\s+/)
@@ -346,10 +356,62 @@ function parseTraceRow(line: string): TraceCell[] {
   })
 }
 
+/** What may stand between two matrices, alone in its cell. */
+const TRACE_SIGN = /^(?:[×x·*+\-−=≠≈→⇒⊗∘]|mod\s*\d+)$/
+/** One value of a matrix written row by row: a number, a short name or a mark for an empty place. */
+const TRACE_VALUE = /^[-−]?(?:\d[\d.,/]*|[A-Za-z]{1,2}\d*|[_?–—…-])\**$/
+
+/**
+ * `1* 2 | × | 5* 6 | = | 19 _`: matrices side by side, each packed in one column with a sign in a
+ * column of its own between them. Such rows are split into the matrices' own cells, so each value
+ * can be marked and each matrix is drawn apart. Null for any other table: every column but the
+ * signs' must hold values, the same number in each row, and one of them more than one.
+ */
+function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: TracePart[] } | null {
+  const rows = frames.flatMap((frame) => frame.rows)
+  const width = Math.max(...rows.map((row) => row.length))
+  const parts: TracePart[] = []
+  const raw = (cell: TraceCell | undefined): string =>
+    cell ? `${cell.text}${cell.marked ? '*' : ''}` : ''
+  for (let column = 0; column < width; column += 1) {
+    const texts = rows.map((row) => raw(row[column])).filter((text) => text !== '')
+    if (texts.length === 0) return null
+    if (texts.every((text) => TRACE_SIGN.test(text))) {
+      parts.push({ span: 1, sign: true })
+      continue
+    }
+    const values = texts.map((text) => text.split(/\s+/))
+    const span = values[0].length
+    if (!values.every((row) => row.length === span && row.every((v) => TRACE_VALUE.test(v)))) {
+      return null
+    }
+    parts.push({ span })
+  }
+  if (!parts.some((part) => part.sign) || !parts.some((part) => part.span > 1)) return null
+  const split = (row: TraceCell[]): TraceCell[] =>
+    parts.flatMap((part, column): TraceCell[] => {
+      const text = raw(row[column])
+      if (part.sign) return [{ text, marked: false }]
+      // A shorter matrix has no cells in the rows below it.
+      if (text === '') return Array.from({ length: part.span }, () => ({ text: '', marked: false }))
+      return text.split(/\s+/).map((value) => ({
+        text: value.replace(/\*+$/, ''),
+        marked: /\*$/.test(value)
+      }))
+    })
+  return {
+    parts,
+    frames: frames.map((frame) => ({ ...frame, rows: frame.rows.map(split) }))
+  }
+}
+
 /** Each `[What happened]` line starts a frame holding the whole state after it. */
 function parseTrace(source: string): Visual | null {
   let head: string[] | undefined
   const frames: TraceFrame[] = []
+  // A markdown table is fenced from its first row on. In any other, a row that starts and ends
+  // with `|` begins and ends with an empty cell, as one below a shorter matrix does.
+  let markdown: boolean | undefined
   for (const line of lines(source)) {
     const heading = FRAME_HEADING.exec(line)
     const headLine = /^\s*head\s*:\s*(.+)$/i.exec(line)
@@ -358,14 +420,20 @@ function parseTrace(source: string): Visual | null {
     } else if (headLine && frames.length === 0) {
       head = parseTraceRow(headLine[1]).map((cell) => cell.text)
     } else {
-      const row = parseTraceRow(line)
+      if (line.includes('|')) markdown ??= isFencedRow(line.trim())
+      const row = parseTraceRow(line, markdown)
       if (row.length === 0) continue
       if (frames.length === 0) frames.push({ caption: '', rows: [] })
       frames[frames.length - 1].rows.push(row)
     }
   }
   const drawn = frames.filter((frame) => frame.rows.length > 0)
-  return drawn.length > 0 ? { kind: 'trace', frames: drawn, ...(head ? { head } : {}) } : null
+  if (drawn.length === 0) return null
+  return {
+    kind: 'trace',
+    ...(splitMatrices(drawn) ?? { frames: drawn }),
+    ...(head ? { head } : {})
+  }
 }
 
 const NETWORK_NODE_LIMIT = 14

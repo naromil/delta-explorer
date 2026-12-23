@@ -10,6 +10,7 @@ import type {
   LayoutNode,
   NetworkEdge,
   TraceFrame,
+  TracePart,
   Visual,
   VisualItem,
   VisualSection,
@@ -1001,51 +1002,97 @@ function Chart({ title, frames }: { title?: string; frames: ChartFrame[] }): Rea
 
 /* ---- Trace ---- */
 
-function Trace({ head, frames }: { head?: string[]; frames: TraceFrame[] }): React.JSX.Element {
+function Trace({
+  head,
+  frames,
+  parts
+}: {
+  head?: string[]
+  frames: TraceFrame[]
+  parts?: TracePart[]
+}): React.JSX.Element {
   const columns = Math.max(
-    head?.length ?? 0,
+    head && !parts ? head.length : 0,
     ...frames.flatMap((frame) => frame.rows.map((row) => row.length))
   )
+  // One table is one part as wide as all of it; matrices side by side are a part each, with the
+  // signs between them.
+  const layout: TracePart[] = parts ?? [{ span: columns }]
+  const starts = layout.map((_, at) => layout.slice(0, at).reduce((sum, p) => sum + p.span, 0))
   return (
     <Stepped count={frames.length} rest={false}>
       {(step) => {
         const frame = frames[step ?? 0] ?? frames[0]
+        const top = head ? 2 : 1
+        const heads = parts
+          ? layout.map((part, at) => ({ text: head?.[at] ?? '', at: starts[at], span: part.span }))
+          : Array.from({ length: columns }, (_, at) => ({ text: head?.[at] ?? '', at, span: 1 }))
         return (
           <span className="md-visual-trace">
             <span
               className="md-trace-grid"
-              style={{ gridTemplateColumns: `repeat(${columns}, minmax(2.4em, auto))` }}
+              style={{
+                gridTemplateColumns: layout
+                  .map((part) => (part.sign ? 'auto' : `repeat(${part.span}, minmax(2.4em, auto))`))
+                  .join(' ')
+              }}
             >
               {head
-                ? Array.from({ length: columns }, (_, column) => (
-                    <span key={`h${column}`} className="md-trace-head">
-                      {head[column] ?? ''}
+                ? heads.map(({ text, at, span }) => (
+                    <span
+                      key={`h${at}`}
+                      className="md-trace-head"
+                      style={{ gridRow: 1, gridColumn: `${at + 1} / span ${span}` }}
+                    >
+                      {text}
                     </span>
                   ))
                 : null}
-              {frame.rows.flatMap((row, r) =>
-                Array.from({ length: columns }, (_, c) => {
-                  const cell = row[c]
-                  // The table's own corners are the only rounded ones.
-                  const edges = [
-                    r === 0 ? ' is-top' : '',
-                    r === frame.rows.length - 1 ? ' is-bottom' : '',
-                    c === 0 ? ' is-left' : '',
-                    c === columns - 1 ? ' is-right' : ''
-                  ].join('')
-                  return (
-                    <span
-                      key={`${r}-${c}`}
-                      className={`md-trace-cell${edges}${cell?.marked ? ' is-marked' : ''}`}
-                    >
-                      {/* Keyed by its text, so a value that changes arrives with a flash. */}
-                      <span key={cell?.text ?? ''} className="md-trace-value">
-                        {cell?.text ?? ''}
-                      </span>
+              {layout.flatMap((part, at) => {
+                const from = starts[at]
+                if (part.sign) {
+                  const sign = frame.rows.map((row) => row[from]?.text).find(Boolean) ?? ''
+                  const place = {
+                    gridColumn: from + 1,
+                    gridRow: `${top} / span ${frame.rows.length}`
+                  }
+                  return [
+                    <span key={`s${from}`} className="md-trace-sign" style={place}>
+                      {sign}
                     </span>
-                  )
-                })
-              )}
+                  ]
+                }
+                // Beside other matrices, one with fewer rows ends where its values do.
+                const rows = parts
+                  ? frame.rows.filter((row) =>
+                      row.slice(from, from + part.span).some((cell) => cell.text !== '')
+                    ).length
+                  : frame.rows.length
+                return frame.rows.slice(0, rows).flatMap((row, r) =>
+                  Array.from({ length: part.span }, (_, c) => {
+                    const cell = row[from + c]
+                    // The table's own corners are the only rounded ones.
+                    const edges = [
+                      r === 0 ? ' is-top' : '',
+                      r === rows - 1 ? ' is-bottom' : '',
+                      c === 0 ? ' is-left' : '',
+                      c === part.span - 1 ? ' is-right' : ''
+                    ].join('')
+                    return (
+                      <span
+                        key={`${r}-${from + c}`}
+                        className={`md-trace-cell${edges}${cell?.marked ? ' is-marked' : ''}`}
+                        style={{ gridColumn: from + c + 1, gridRow: top + r }}
+                      >
+                        {/* Keyed by its text, so a value that changes arrives with a flash. */}
+                        <span key={cell?.text ?? ''} className="md-trace-value">
+                          {cell?.text ?? ''}
+                        </span>
+                      </span>
+                    )
+                  })
+                )
+              })}
             </span>
             {frame.caption ? <span className="md-trace-caption">{frame.caption}</span> : null}
           </span>
@@ -1966,7 +2013,7 @@ function VisualBody({ visual }: { visual: Visual }): React.JSX.Element {
     case 'chart':
       return <Chart title={visual.title} frames={visual.frames} />
     case 'trace':
-      return <Trace head={visual.head} frames={visual.frames} />
+      return <Trace head={visual.head} frames={visual.frames} parts={visual.parts} />
   }
 }
 

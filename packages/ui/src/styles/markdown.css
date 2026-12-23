@@ -1397,6 +1397,15 @@
   background: color-mix(in srgb, var(--accent) 22%, var(--surface-3));
 }
 
+/* The sign between two matrices, level with their middle. */
+.md-trace-sign {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 10px;
+  color: var(--text-2);
+}
+
 .md-trace-value {
   display: block;
   animation: md-trace-arrive 320ms var(--ease-out);

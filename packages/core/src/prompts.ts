@@ -775,7 +775,7 @@ export const VISUAL_BLOCK_SYNTAX = {
     '```mermaid\nflowchart TD\n  P[Photosynthesis] -->|makes| G[Glucose]\n  P -->|releases| O[Oxygen]\n  G -->|fuels| R[Respiration]\n  O -->|used by| R\n  R -->|returns| C[CO2]\n  C -->|taken in by| P\n```'
   ].join('\n'),
   trace: [
-    'A trace (a row or table of values changing step by step: an algorithm on an array, a worked calculation, a table being filled in) is a fenced code block with the language `trace`: each step is a `[What happens]` line followed by the whole state after it, one row per line, cells separated by spaces, or by ` | ` when a cell holds a space. End a cell with `*` to mark it as the one the step is about. An optional first line `head: A | B | C` names the columns. The reader steps through it. A single step with no `[...]` line is a plain table, such as a Punnett square. Example:',
+    'A trace (a row or table of values changing step by step: an algorithm on an array, a worked calculation, a table being filled in) is a fenced code block with the language `trace`: each step is a `[What happens]` line followed by the whole state after it, one row per line, cells separated by spaces, or by ` | ` when a cell holds a space. End a cell with `*` to mark it as the one the step is about. An optional first line `head: A | B | C` names the columns. The reader steps through it. A single step with no `[...]` line is a plain table, such as a Punnett square. For matrices side by side, put ` | ` between them and each sign in a column of its own: `1* 2* | × | 5* 6 | = | 19* _`. Example:',
     '```trace\n[Start with the unsorted list]\n5 2 8 1\n[Compare 5 and 2: out of order]\n5* 2* 8 1\n[Swap them]\n2* 5* 8 1\n[Compare 5 and 8: in order]\n2 5* 8* 1\n```'
   ].join('\n'),
   scene: [
