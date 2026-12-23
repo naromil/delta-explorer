@@ -695,7 +695,10 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   would cover each other. Links are curves between node centres under the node boxes, so an arrowhead
   sits along the line (a box of unknown size would hide one at the end); a pair of nodes joined twice
   bows its links apart, and a link to itself is a ring on the node's outer side. A step is one link,
-  and a node appears with the first link that names it. A narrow card shows the links as a list.
+  and a node appears with the first link that names it. `useLinkLabels` measures the boxes as drawn
+  and slides each link's words along their own line to where they are clear; nodes are drawn over the
+  words. When a node would still hide a good part of them (`is-crowded`), and on any narrow card, the
+  links are shown as a list instead; a few short names (`is-small`) stay drawn at any width.
 - **Concept maps are mermaid flowcharts (#116).** Models know mermaid, so a ```mermaid block whose
   first line is `flowchart`/`graph` is read by `parseMermaid` (ids, bracketed labels of every
   node shape, `-->`, `---`, `-.->`, `==>`, `<-->`, `|words|` and `-- words -->`, chains, `&`)
@@ -729,8 +732,8 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   the same halo.
 - **The scene is the root frame (#114, #115: the name stays `scene`).** Following the essay
   "Visual Card and Symbolization", a scene holds named elements (`A = …` before any shape),
-  `node` (a small circle drawn at a fixed screen size, a graph's vertex) and `box` (words in a
-  box), and edges between any two named elements (`A -> B: label`, `--`, `<->`, chains). A name
+  `node` (a small circle drawn at a fixed screen size, a graph's vertex), `box` (words in a
+  box) and `array` (cells a unit high that meet as a trace's do), and edges between any two named elements (`A -> B: label`, `--`, `<->`, chains). A name
   only an edge mentions becomes a node. Nodes and boxes without coordinates are placed by
   `drawScene`: in layers (longest path, each node under the mean of its parents) when every edge
   among them points one way, else `layoutNetwork`'s force layout; `right of A` / `left of` /
@@ -742,7 +745,21 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   marks later shapes `ahead` and leaves out shapes of stages it does not carry on from; without a
   stage it draws the lines as written. The stage's heading narrates under the plane. Edges are
   trimmed to their ends' outlines in pixel space (`edgeGeometry`), since nodes and boxes keep their
-  screen size. `$…$` in a label is set by KaTeX in a `foreignObject` (`SceneLabel`).
+  screen size. `$…$` in a label is set by KaTeX in a `foreignObject` (`SceneLabel`). `wrapBoxes`
+  breaks the words of boxes that would lie over each other, and an element at the plane's edge is
+  drawn whole, outside the clip, the viewBox growing for it.
+- **An array's cells are elements of their own.** `A = array indexed: 5 2 8 1` (rows apart by `/` or on
+  indented lines) stands with its first cell's centre at its point. A `SceneRef` names cells wherever a
+  name may stand: `A[2]`, `M[1,2]`, `A[1..3]`, `M[1,*]`, also `[1][2]`, `[:,1]` and Python's `[1:3]`, with
+  expressions inside a `repeat`. Inside, every cell is a drawn shape named `A[row,column]`. `swap A[0],
+A[3]` exchanges the two shapes and their names, so an index always names what stands there now, and
+  pointers and edges stay with the place. An edge between two cells of a row or column bows over the
+  cells between them. Every drawn shape has an `id` that outlives stages and moves.
+- **What moves is seen moving.** `SceneStage` draws a change of stage by gliding each shape from its
+  place in the last stage to the new one (`useGlide`, `shapeBetween` matched by `id`, `GLIDE_MS`, less
+  when the stage is shorter), its label carried along rather than placed again on the way. A slider
+  does not glide. `prefers-reduced-motion` and `data-still` on the root (the page that captures
+  visuals) put everything in place at once.
 - **Animated visuals are declarative scenes the reader paces.** The block says what the states are and
   the renderer moves between them; nothing plays on its own. `Stepped` (`VisualBlock.tsx`) holds the
   step and the controls (back, play, forward; play stops at the last state). A flow, cycle, timeline,
@@ -754,7 +771,9 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
   or e; at most 3), read before the curves so it may be declared after its use. Curves, vertical lines
   and point coordinates are `Fn(x, vars)`, a slider sets the value (or the reader types it into the value field, T70) and its play button sweeps it by
   `requestAnimationFrame`, and the view is fitted once to every parameter's ends and start
-  (`parameterCorners`) so the axes stand still while the curve moves. Motion between states is CSS
+  (`parameterCorners`) so the axes stand still while the curve moves. For the same reason a point's
+  label keeps one side for the whole motion (`settleLabels`). `button t: words` is a parameter from
+  0 to 1 shown as a button, which plays it to its other end at each press. Motion between states is CSS
   transitions, switched off under `prefers-reduced-motion`. Give a new kind of motion a declarative
   form like these rather than model-written code.
 - **Text fields get the native edit menu.** `installEditMenu` (every window, next to
