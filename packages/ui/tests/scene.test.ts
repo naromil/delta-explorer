@@ -6,7 +6,9 @@ import {
   drawScene,
   firstSceneStep,
   sceneValues,
-  sceneView
+  sceneView,
+  shapeBetween,
+  shapeShift
 } from '../src/lib/scene'
 import { startValues } from '../src/lib/sliders'
 import { parseVisual } from '../src/lib/visuals'
@@ -411,11 +413,129 @@ describe('scene blocks', () => {
     const examples = [...VISUAL_BLOCK_SYNTAX.scene.matchAll(/```scene\n([\s\S]*?)```/g)].map(
       (match) => sceneOf(match[1])
     )
-    expect(examples).toHaveLength(2)
+    expect(examples).toHaveLength(3)
     const bfs = examples[1]
     expect(bfs.steps).toHaveLength(3)
     expect(bfs.stages[1]).toEqual({ from: 1, seconds: 2 })
     const last = drawScene(bfs, {}, undefined, 3)
     expect(last.filter((shape) => shape.type === 'node' && shape.style.filled)).toHaveLength(5)
+  })
+})
+
+describe('arrays in a scene', () => {
+  const stageOf = (source: string, stage?: number): DrawnShape[] =>
+    drawScene(sceneOf(source), {}, undefined, stage)
+  const cell = (shapes: DrawnShape[], name: string): DrawnShape => {
+    const found = shapes.find((shape) => shape.name === name)
+    if (!found) throw new Error(`no ${name}`)
+    return found
+  }
+  const place = (shapes: DrawnShape[], name: string): number[] => {
+    const shape = cell(shapes, name)
+    return shape.type === 'path' || shape.type === 'edge' ? [] : shape.at
+  }
+
+  it('stand on their first cell, a unit a cell, rows downwards', () => {
+    const shapes = stageOf('M = array (2, 5): 1 2 3 / 4 _ 6')
+    const cells = shapes.filter((shape) => shape.type === 'cell')
+    expect(cells.map((shape) => shape.label)).toEqual(['1', '2', '3', '4', undefined, '6'])
+    close(place(shapes, 'M[0,0]'), [2, 5])
+    close(place(shapes, 'M[1,2]'), [4, 4])
+  })
+
+  it('take cells that hold spaces, and rows on lines of their own', () => {
+    expect(
+      stageOf('array: next item | 1/2').flatMap((s) => (s.type === 'cell' ? s.label : []))
+    ).toEqual(['next item', '1/2'])
+    const rows = stageOf('M = array (0, 0) indexed:\n  1 2\n  3 4\npoint (5, 5)')
+    expect(rows.filter((shape) => shape.type === 'cell')).toHaveLength(4)
+    expect(rows.some((shape) => shape.type === 'dot')).toBe(true)
+  })
+
+  it('are stacked when no line places them, and placed beside others by their outlines', () => {
+    const shapes = stageOf('A = array: 1 2\nB = array: 3 4\nC = array right of A by 1: 5 6')
+    const [a, b] = [place(shapes, 'A'), place(shapes, 'B')]
+    close([a[0] - b[0], a[1] - b[1]], [0, 2])
+    close([place(shapes, 'C')[0] - a[0]], [3])
+    // Below one cell, an array starts under it.
+    const under = stageOf('A = array (0, 0): 1 2 3\nB = array below A[1]: 7 8')
+    expect(place(under, 'B[0,0]')[0]).toBeCloseTo(1, 6)
+  })
+
+  it('are named cell by cell, in any of the ways code names them', () => {
+    const source =
+      'A = array (0, 0): 1 2 3 4\nM = array (0, 5): 1 2 3 / 4 5 6\n' +
+      'A[1..2]: filled blue\nA[3]: red\nM[1, *]: filled green\nM[:, 0]: orange\nM[0][2]: gray'
+    const shapes = stageOf(source)
+    const tones = (name: string): string | undefined => cell(shapes, name).style.tone
+    expect([0, 1, 2, 3].map((k) => tones(`A[0,${k}]`))).toEqual([undefined, 'blue', 'blue', 'red'])
+    expect(['M[1,0]', 'M[1,1]', 'M[0,0]', 'M[0,2]'].map(tones)).toEqual([
+      'orange',
+      'green',
+      'orange',
+      'gray'
+    ])
+    // A slice ends before its last number, as in Python; a cell that is not there is no cell.
+    const sliced = stageOf('A = array (0, 0): 1 2 3 4\nA[1:3]: red\nA[9] -> A[0]')
+    expect(sliced.filter((shape) => shape.style.tone === 'red')).toHaveLength(2)
+    expect(sliced.filter((shape) => shape.type === 'node' || shape.type === 'edge')).toEqual([])
+  })
+
+  it('are joined cell to cell, also by a repeat, an arrow in one row leaping over it', () => {
+    const shapes = stageOf(
+      'A = array (0, 3): 1 2 3\nB = array (0, 0): 1 2 3\nrepeat k (0, 2)\n  A[k] -> B[2-k]\nA[0] -> A[2]'
+    )
+    const edges = shapes.filter((shape) => shape.type === 'edge')
+    expect(edges.map((edge) => [...edge.from, ...edge.to])).toEqual([
+      [0, 3, 2, 0],
+      [1, 3, 1, 0],
+      [2, 3, 0, 0],
+      [0, 3, 2, 3]
+    ])
+    expect(edges.map((edge) => Math.abs(edge.bend) >= 0.5)).toEqual([false, false, false, true])
+  })
+
+  it('change in a stage: a value, a pointer moved along, a move of the whole', () => {
+    const source =
+      'A = array (0, 0): 5 2 8\ni = node below A[0]\n[On]\nmove i below A[2]\nlabel A[1]: 7\n' +
+      '[Up]\nmove A (0, 4)\n[Off]\nmove i below A[9]'
+    const [start, on, up, off] = [0, 1, 2, 3].map((stage) => stageOf(source, stage))
+    expect(place(start, 'i')[0]).toBe(0)
+    expect(place(on, 'i')[0]).toBe(2)
+    expect(cell(start, 'A[0,1]').label).toBe('2')
+    expect(cell(on, 'A[0,1]').label).toBe('7')
+    // The pointer goes where its cell goes; sent beside no cell, it stays where it was.
+    close(place(up, 'A[0,2]'), [2, 4])
+    close([place(up, 'i')[1] - place(on, 'i')[1]], [4])
+    close(place(off, 'i'), place(up, 'i'))
+  })
+
+  it('swap two values, whose index then names what stands there', () => {
+    const source = 'A = array (0, 0): 5 2 8 1\n[Swap]\nswap A[0], A[3]\n[Done]\nA[0]: filled green'
+    const [before, after, done] = [0, 1, 2].map((stage) => stageOf(source, stage))
+    expect(cell(after, 'A[0,0]').label).toBe('1')
+    expect(cell(after, 'A[0,3]').label).toBe('5')
+    close(place(after, 'A[0,0]'), [0, 0])
+    expect(cell(done, 'A[0,0]')).toMatchObject({ label: '1', style: { tone: 'green' } })
+    // The same shape is followed from one place to the other.
+    const five = after.find((shape) => shape.label === '5')
+    const was = before.find((shape) => shape.id === five?.id)
+    if (!five || !was) throw new Error('no 5')
+    expect(was.label).toBe('5')
+    expect(shapeShift(five, was)).toEqual([3, 0])
+    expect(shapeBetween(five, was, 0.5)).toMatchObject({ at: [1.5, 0] })
+    expect(shapeShift(cell(after, 'A[0,1]'), cell(before, 'A[0,1]'))).toBeNull()
+  })
+
+  it('change without any stage too: lines before a heading are how the scene starts', () => {
+    const shapes = stageOf('A = node (0, 0)\nA: filled blue')
+    expect(cell(shapes, 'A').style).toEqual({ filled: true, tone: 'blue' })
+  })
+
+  it('are in view whole, with the numbers under them', () => {
+    const view = sceneView(sceneOf('A = array (0, 0) indexed: 1 2 3 4'))
+    expect(view.x[0]).toBeLessThan(-0.5)
+    expect(view.x[1]).toBeGreaterThan(3.5)
+    expect(view.y[0]).toBeLessThan(-1)
   })
 })

@@ -38,6 +38,8 @@ function mount(): { root: Root; host: HTMLElement } {
   const style = document.createElement('style')
   style.textContent = `${NO_MOTION} .visual-preview { position: absolute; left: 0; top: 0; box-sizing: border-box; width: ${CARD_WIDTH}px; padding: 14px 16px; background: var(--surface-1); color: var(--text-1); }`
   document.head.append(style)
+  // What moves by script stands at its place at once too, so a stage is captured as it ends.
+  document.documentElement.toggleAttribute('data-still', true)
   host = document.createElement('div')
   host.className = 'visual-preview'
   document.body.style.margin = '0'

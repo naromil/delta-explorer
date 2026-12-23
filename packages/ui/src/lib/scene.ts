@@ -12,6 +12,9 @@
  *   node (x, y) · box (x, y): words        a small circle (a graph's vertex) and a labelled box
  *   A = node (x, y): label                 a named element; any shape may have a name
  *   A = node · B = node right of A by 2    placed automatically, or beside another element
+ *   A = array (x, y): 5 2 8 1              a row of cells, or rows with ` / ` between them; its
+ *                                          first cell stands at the point. `A[2]`, `M[1,2]`,
+ *                                          `A[1..3]`, `M[1,*]` name cells wherever a name may stand
  *   A -> B: label · A -- B · A <-> B       an edge between any two named elements; a name no
  *                                          line declares is a node placed automatically
  *   T = trace (x, y, w, h)                 another diagram as an element, its lines indented
@@ -19,7 +22,8 @@
  *   repeat k (1, 5)                        what is indented under it, once for each whole k
  *   [Heading] 2s from Other                a stage: what follows appears from it on; it plays
  *                                          for 2 s and carries on from the stage named
- *   A, B: filled blue · hide A · show A · move A (x, y) · label A: words    changes in a stage
+ *   A, B: filled blue · hide A · show A · label A: words · move A (x, y) · move A below B ·
+ *   swap A[0], A[3]                        changes in a stage
  *
  * A shape may end with style words (`dashed`, `filled`, a tone such as `blue`) and `: label`.
  * Numbers are expressions read by `math-expression.ts`; nothing the model writes runs as code.
@@ -48,13 +52,23 @@ export interface ScenePair {
   y: Fn
 }
 
+/** One place in an array's index: a number, a run of them (ends included) or all. */
+export type SceneIndex =
+  { type: 'one'; at: Fn } | { type: 'span'; from: Fn; to: Fn } | { type: 'all' }
+
+/** What a line calls an element by: its name, or cells of an array (`A[2]`, `M[1,*]`). */
+export interface SceneRef {
+  name: string
+  index?: SceneIndex[]
+}
+
 export type SceneSide = 'right' | 'left' | 'above' | 'below'
 
 /** Where a node or box goes: at a point, beside another element, or wherever the layout puts it. */
 export type ScenePlace =
   | { type: 'at'; at: ScenePair }
   | { type: 'auto' }
-  | { type: 'beside'; side: SceneSide; of: string; by?: Fn }
+  | { type: 'beside'; side: SceneSide; of: SceneRef; by?: Fn }
 
 interface Placed {
   /** The step it appears at: 0 before any `[Heading]`, 1 after the first, and so on. */
@@ -76,7 +90,14 @@ export type SceneShape = Placed &
     | { type: 'plot'; fn: Fn; from?: Fn; to?: Fn }
     | { type: 'node'; place: ScenePlace; label?: string }
     | { type: 'box'; place: ScenePlace; label?: string }
-    | { type: 'edge'; from: string; to: string; direction: SceneEdgeDirection; label?: string }
+    | { type: 'array'; place: ScenePlace; rows: string[][]; indexed?: boolean }
+    | {
+        type: 'edge'
+        from: SceneRef
+        to: SceneRef
+        direction: SceneEdgeDirection
+        label?: string
+      }
     | {
         type: 'component'
         /** A diagram kind other than a scene or a layout; `visuals.ts` reads its lines. */
@@ -109,11 +130,13 @@ export interface SceneRepeat extends Placed {
 export interface SceneChange {
   type: 'change'
   step: number
-  targets: string[]
-  action: 'style' | 'hide' | 'show' | 'move' | 'label'
+  /** For `swap`, the two that change places. */
+  targets: SceneRef[]
+  action: 'style' | 'hide' | 'show' | 'move' | 'label' | 'swap'
   /** For `style`: what it sets; `plain` clears every style first. */
   style?: SceneStyle & { plain?: boolean }
-  at?: ScenePair
+  /** For `move`: where to. */
+  place?: Exclude<ScenePlace, { type: 'auto' }>
   label?: string
 }
 
@@ -156,6 +179,10 @@ const PLOT_SAMPLES = 240
 export const SCENE_EDGE_LIMIT = 60
 /** Units between an element and the one placed beside it, unless `by` says otherwise. */
 const BESIDE_GAP = 1
+/** The same beside something with an extent (an array, a circle, a diagram), from its outline. */
+const BESIDE_OUTLINE_GAP = 0.7
+/** Room under an indexed array for its numbers. */
+const INDEX_ROOM = 0.5
 
 /* ---- Reading ---- */
 
@@ -255,7 +282,8 @@ const SHAPE_WORDS = [
   'rect',
   'text',
   'node',
-  'box'
+  'box',
+  'array'
 ] as const
 
 /** Words a line starts with that are never an element's name. */
@@ -269,6 +297,8 @@ const KEYWORDS = new Set<string>([
   'show',
   'move',
   'label',
+  'swap',
+  'button',
   'caption',
   'auto',
   'from',
@@ -283,17 +313,60 @@ function isElementName(word: string): boolean {
   return NAME_ONLY.test(word) && !KEYWORDS.has(word.toLowerCase())
 }
 
+/** `A[1][2]`, `A[ 1, 2 ]` and `A[:, 1:3]` as the one form the readers below know. */
+function tidyReferences(line: string): string {
+  const colon = line.search(/:(\s|$)/)
+  const head = colon < 0 ? line : line.slice(0, colon)
+  const tidied = head.replace(/([A-Za-z0-9_])((?:\[[^\][]*\])+)/g, (_, before, index: string) => {
+    const parts = index
+      .slice(1, -1)
+      .split(/\]\[|,/)
+      .map((part) => part.replace(/\s+/g, ''))
+      .map((part) => (part === ':' ? '*' : part.replace(/^(.+):(.+)$/, '$1..($2)-1')))
+    return `${before}[${parts.join(',')}]`
+  })
+  return colon < 0 ? tidied : tidied + line.slice(colon)
+}
+
+const REFERENCE = `${NAME}(?:\\[[^\\]]+\\])?`
+
+/** `A`, `A[2]`, `A[1..3]`, `M[1,2]`, `M[*,2]`; null when it is not one. */
+function readReference(text: string, scope: Scope): SceneRef | null {
+  const match = new RegExp(`^(${NAME})(?:\\[([^\\]]+)\\])?$`).exec(text.trim())
+  if (!match || !isElementName(match[1])) return null
+  if (match[2] === undefined) return { name: match[1] }
+  const parts = match[2].split(',')
+  if (parts.length > 2) return null
+  const index: SceneIndex[] = []
+  for (const part of parts) {
+    const span = /^(.+)\.\.(.+)$/.exec(part)
+    if (part === '*') index.push({ type: 'all' })
+    else if (span) {
+      const from = expression(span[1], scope)
+      const to = expression(span[2], scope)
+      if (!from || !to) return null
+      index.push({ type: 'span', from, to })
+    } else {
+      const at = expression(part, scope)
+      if (!at) return null
+      index.push({ type: 'one', at })
+    }
+  }
+  return { name: match[1], index }
+}
+
 /** `right of A`, `left of A by 2`, `above A`, `below A by k`; null when it is not one. */
-function readBeside(text: string, scope: Scope): ScenePlace | null {
+function readBeside(text: string, scope: Scope): Extract<ScenePlace, { type: 'beside' }> | null {
   const match = new RegExp(
-    `^(right of|left of|above|below)\\s+(${NAME})(?:\\s+by\\s+(.+))?$`,
+    `^(right of|left of|above|below)\\s+(${REFERENCE})(?:\\s+by\\s+(.+))?$`,
     'i'
   ).exec(text.trim())
-  if (!match || !isElementName(match[2])) return null
+  const of = match ? readReference(match[2], scope) : null
+  if (!match || !of) return null
   const side = match[1].toLowerCase().replace(' of', '') as SceneSide
-  if (match[3] === undefined) return { type: 'beside', side, of: match[2] }
+  if (match[3] === undefined) return { type: 'beside', side, of }
   const by = expression(match[3], scope)
-  return by ? { type: 'beside', side, of: match[2], by } : null
+  return by ? { type: 'beside', side, of, by } : null
 }
 
 /**
@@ -331,9 +404,49 @@ function readElement(
   return place ? { type: word, place, step, ...style, ...labelled } : null
 }
 
+/** The cells of one row: split at `|`, or at spaces when it has none; `_` is an empty one. */
+export function readArrayRow(text: string): string[] {
+  const parts = text.includes('|') ? text.split('|') : text.trim().split(/\s+/)
+  return parts.map((part) => plainLabel(part)).map((part) => (part === '_' ? '' : part))
+}
+
+/**
+ * `array (x, y): 5 2 8 1`, `array below A indexed: 1 2 / 3 4`, or `array: …` placed under the
+ * array before it. Its rows may instead follow on lines of their own, indented.
+ */
+function readArray(
+  rest: string,
+  scope: Scope,
+  step: number
+): Extract<SceneShape, { type: 'array' }> | null {
+  const colon = rest.search(/:(\s|$)/)
+  if (colon < 0) return null
+  const words = rest.slice(0, colon).trim().split(/\s+/)
+  const indexed = words.some((word) => word.toLowerCase() === 'indexed')
+  const element = readElement(
+    'box',
+    words.filter((word) => word.toLowerCase() !== 'indexed').join(' '),
+    scope,
+    step
+  )
+  if (element?.type !== 'box') return null
+  const cells = rest.slice(colon + 1).trim()
+  return {
+    step,
+    place: element.place,
+    ...(element.tone ? { tone: element.tone } : {}),
+    ...(element.dashed ? { dashed: true } : {}),
+    ...(element.filled ? { filled: true } : {}),
+    type: 'array',
+    rows: cells === '' ? [] : cells.split(/\s+\/\s+/).map(readArrayRow),
+    ...(indexed ? { indexed } : {})
+  }
+}
+
 /** One shape line, or null when it does not read (yet). */
 function readShape(word: string, rest: string, scope: Scope, step: number): SceneShape | null {
   if (word === 'node' || word === 'box') return readElement(word, rest, scope, step)
+  if (word === 'array') return readArray(rest, scope, step)
   if (word === 'plot') {
     // `plot: expr` or `plot (from, to): expr`; the colon carries the function, not a label.
     const colon = rest.indexOf(':')
@@ -408,7 +521,11 @@ const EDGE_LINK = /\s*(<-+>|↔|-+>|→|<-+|←|--+|—)\s*/
  * `A -> B: label`, a chain (`A -> B -> C`, whose label belongs to its last edge), style words
  * after the last name. `B <- A` is the forward edge it means. Null when the line is not one.
  */
-function readEdges(text: string, step: number): SceneShape[] | null {
+function readEdges(
+  text: string,
+  scope: Scope,
+  step: number
+): Array<Extract<SceneShape, { type: 'edge' }>> | null {
   const colon = text.search(/:(\s|$)/)
   const label = colon < 0 ? undefined : plainLabel(text.slice(colon + 1)) || undefined
   const parts = (colon < 0 ? text : text.slice(0, colon)).split(EDGE_LINK)
@@ -417,8 +534,9 @@ function readEdges(text: string, step: number): SceneShape[] | null {
   const lastWords = names[names.length - 1].split(/\s+/)
   names[names.length - 1] = lastWords[0]
   const style = readStyle(lastWords.slice(1))
-  if (!style || !names.every(isElementName)) return null
-  const edges: SceneShape[] = []
+  const refs = names.map((name) => readReference(name, scope))
+  if (!style || !refs.every((ref): ref is SceneRef => ref !== null)) return null
+  const edges: Array<Extract<SceneShape, { type: 'edge' }>> = []
   for (let index = 1; index < names.length; index += 1) {
     const link = parts[index * 2 - 1]
     const both = link === '↔' || (link.startsWith('<') && link.endsWith('>'))
@@ -428,9 +546,7 @@ function readEdges(text: string, step: number): SceneShape[] | null {
       : backward || link.endsWith('>') || link === '→'
         ? 'forward'
         : 'none'
-    const [from, to] = backward
-      ? [names[index], names[index - 1]]
-      : [names[index - 1], names[index]]
+    const [from, to] = backward ? [refs[index], refs[index - 1]] : [refs[index - 1], refs[index]]
     edges.push({
       type: 'edge',
       from,
@@ -444,13 +560,15 @@ function readEdges(text: string, step: number): SceneShape[] | null {
   return edges
 }
 
-/** `A, B` → the names, or null when any is not one. */
-function readTargets(text: string): string[] | null {
-  const names = text
-    .split(',')
+/** `A, B[1,2]` → what they name, or null when any is not a name. */
+function readTargets(text: string, scope: Scope): SceneRef[] | null {
+  const refs = text
+    // A comma inside brackets belongs to an index.
+    .split(/,(?![^[]*\])/)
     .map((part) => part.trim())
     .filter(Boolean)
-  return names.length > 0 && names.every(isElementName) ? names : null
+    .map((part) => readReference(part, scope))
+  return refs.length > 0 && refs.every((ref): ref is SceneRef => ref !== null) ? refs : null
 }
 
 /** A change line in a stage, or null when the line is not one. */
@@ -462,27 +580,37 @@ function readChange(
   step: number
 ): SceneChange | null {
   if (word === 'hide' || word === 'show') {
-    const targets = readTargets(rest)
+    const targets = readTargets(rest, scope)
     return targets ? { type: 'change', step, targets, action: word } : null
   }
+  if (word === 'swap') {
+    const targets = readTargets(rest.replace(/\s+(and|with)\s+/i, ', '), scope)
+    return targets?.length === 2 ? { type: 'change', step, targets, action: 'swap' } : null
+  }
   if (word === 'move') {
-    const head = new RegExp(`^\\s*(${NAME})\\s*(.*)$`).exec(rest)
-    if (!head || !isElementName(head[1])) return null
+    const head = new RegExp(`^\\s*(${REFERENCE})\\s*(?:to\\s+)?(.*)$`).exec(rest)
+    const target = head ? readReference(head[1], scope) : null
+    if (!head || !target) return null
+    const beside = readBeside(head[2], scope)
+    if (beside) return { type: 'change', step, targets: [target], action: 'move', place: beside }
     const args = splitArguments(head[2])
     const at =
       args && args.groups.length === 1 && args.words.length === 0
         ? pair(args.groups[0], scope)
         : null
-    return at ? { type: 'change', step, targets: [head[1]], action: 'move', at } : null
+    return at
+      ? { type: 'change', step, targets: [target], action: 'move', place: { type: 'at', at } }
+      : null
   }
   if (word === 'label') {
-    const head = new RegExp(`^\\s*(${NAME})\\s*:\\s*(.*)$`).exec(rest)
-    if (!head || !isElementName(head[1])) return null
-    return { type: 'change', step, targets: [head[1]], action: 'label', label: plainLabel(head[2]) }
+    const head = new RegExp(`^\\s*(${REFERENCE})\\s*:\\s*(.*)$`).exec(rest)
+    const target = head ? readReference(head[1], scope) : null
+    if (!head || !target) return null
+    return { type: 'change', step, targets: [target], action: 'label', label: plainLabel(head[2]) }
   }
   // `A, B: filled blue` or `A: plain`.
   const restyle = /^([^:]+):\s*(.+)$/.exec(text)
-  const targets = restyle ? readTargets(restyle[1]) : null
+  const targets = restyle ? readTargets(restyle[1], scope) : null
   if (!restyle || !targets) return null
   const words = restyle[2].trim().split(/\s+/)
   const plain = words.some((w) => w.toLowerCase() === 'plain')
@@ -643,11 +771,12 @@ export function parseScene(
   let components = 0
   let open: {
     indent: number
-    shape: Extract<SceneShape, { type: 'component' }>
+    shape: Extract<SceneShape, { type: 'component' | 'array' }>
     body: string[]
   } | null = null
   const close = (): void => {
-    if (open) open.shape.source = dedent(open.body)
+    if (open?.shape.type === 'component') open.shape.source = dedent(open.body)
+    else if (open?.shape.type === 'array') open.shape.rows = open.body.map(readArrayRow)
     open = null
   }
   for (const line of all) {
@@ -661,15 +790,16 @@ export function parseScene(
     skipUnder = null
     while (stack.length > 1 && stack[stack.length - 1].indent >= indent) stack.pop()
     const frame = stack[stack.length - 1]
-    const text = line.trim()
-    const heading = readHeading(text, scene.steps)
+    const written = line.trim()
+    const text = tidyReferences(written)
+    const heading = readHeading(written, scene.steps)
     if (heading) {
       scene.steps.push(heading.heading)
       scene.stages.push(heading.stage)
       step = scene.steps.length
       continue
     }
-    if (parseParam(text)) continue
+    if (parseParam(written)) continue
     if (/^auto$/i.test(text)) continue
     const caption = /^caption\s*:\s*(.+)$/i.exec(text)
     if (caption && frame.depth === 0) {
@@ -741,16 +871,17 @@ export function parseScene(
       if (shape) {
         if (name) shape.name = name
         frame.children.push(shape)
+        if (shape.type === 'array' && shape.rows.length === 0) open = { indent, shape, body: [] }
       } else skipUnder = indent
       continue
     }
-    if (!name && word && ['hide', 'show', 'move', 'label'].includes(word)) {
+    if (!name && word && ['hide', 'show', 'move', 'label', 'swap'].includes(word)) {
       const change = readChange(word, rest, text, frame.scope, step)
       if (change) frame.children.push(change)
       else skipUnder = indent
       continue
     }
-    const edges = readEdges(body, step)
+    const edges = readEdges(body, frame.scope, step)
     if (edges) {
       if (name && edges.length === 1) edges[0].name = name
       frame.children.push(...edges)
@@ -816,11 +947,16 @@ export type SceneEnd =
   | { type: 'node' }
   | { type: 'box'; label: string }
   | { type: 'circle'; r: number }
-  | { type: 'rect'; w: number; h: number }
+  /** `under` is the room its numbers take below it, for an arrow to keep clear of. */
+  | { type: 'rect'; w: number; h: number; under?: number }
+  /** A cell, for an arrow to its own array's next cell: it runs from inside one into the other. */
+  | { type: 'inside'; r: number }
   | { type: 'point' }
 
 /** A shape in the scene's own coordinates, every expression worked out. */
 export type DrawnShape = {
+  /** The same for one shape at every stage and slider value, so its motion can be followed. */
+  id: string
   step: number
   style: SceneStyle
   label?: string
@@ -836,6 +972,18 @@ export type DrawnShape = {
   | { type: 'text'; at: [number, number] }
   | { type: 'node'; at: [number, number] }
   | { type: 'box'; at: [number, number] }
+  /** One cell of an array, round its centre; its label is its value, drawn inside. */
+  | { type: 'cell'; at: [number, number]; w: number; h: number }
+  /** A whole array, round its centre: its name beside it and, when `indexed`, its numbers. */
+  | {
+      type: 'array'
+      at: [number, number]
+      w: number
+      h: number
+      columns: number
+      rows: number
+      indexed: boolean
+    }
   | {
       type: 'edge'
       from: [number, number]
@@ -897,7 +1045,24 @@ interface Pending {
   index: number
   place: Exclude<ScenePlace, { type: 'at' }>
   vars: Vars
-  m: Matrix
+}
+
+/** An array's cells by row, as indices into the drawn shapes, and how wide each one is. */
+interface DrawnArray {
+  index: number
+  columns: number
+  rows: number
+  cellWidth: number
+  cells: number[][]
+}
+
+const cellName = (array: string, row: number, column: number): string =>
+  `${array}[${row},${column}]`
+
+/** One unit, or more when an array's values are long: about a quarter of a unit a letter. */
+function cellWidthOf(rows: string[][]): number {
+  const longest = Math.max(1, ...rows.flat().map((text) => text.length))
+  return Math.min(4, Math.max(1, longest * 0.24 + 0.35))
 }
 
 /**
@@ -1023,8 +1188,11 @@ export function drawScene(
 ): DrawnShape[] {
   const drawn: DrawnShape[] = []
   const pending: Pending[] = []
-  const edges: Array<Extract<SceneShape, { type: 'edge' }> & { index: number }> = []
-  const changes: SceneChange[] = []
+  const drawnEdges: Array<{ edge: Extract<SceneShape, { type: 'edge' }>; vars: Vars }> = []
+  const changes: Array<{ change: SceneChange; vars: Vars }> = []
+  const arrays = new Map<string, DrawnArray>()
+  /** The same by the array shape's own place in `drawn`, for those without a name too. */
+  const arrayAt = new Map<number, DrawnArray>()
   /** Each named element's centre and outline, by name; the last of a name wins. */
   const ends = new Map<string, { index: number; at: [number, number]; end: SceneEnd }>()
   const values = sceneValues(scene, sliders)
@@ -1032,7 +1200,7 @@ export function drawScene(
     for (const node of nodes) {
       if (drawn.length >= SCENE_SHAPE_LIMIT) return
       if (node.type === 'change') {
-        changes.push(node)
+        changes.push({ change: node, vars })
         continue
       }
       if (node.type === 'group') {
@@ -1055,7 +1223,12 @@ export function drawScene(
         ...(node.dashed ? { dashed: true } : {}),
         ...(node.filled ? { filled: true } : {})
       }
-      const base = { step: node.step, style, ...(node.name ? { name: node.name } : {}) }
+      const base = {
+        id: `s${drawn.length}`,
+        step: node.step,
+        style,
+        ...(node.name ? { name: node.name } : {})
+      }
       const at = (p: ScenePair): [number, number] | null => {
         const x = p.x(NaN, vars)
         const y = p.y(NaN, vars)
@@ -1091,13 +1264,79 @@ export function drawScene(
           const end: SceneEnd =
             node.type === 'node' ? { type: 'node' } : { type: 'box', label: label ?? '' }
           if (node.place.type !== 'at') {
-            pending.push({ index: drawn.length - 1, place: node.place, vars, m })
+            pending.push({ index: drawn.length - 1, place: node.place, vars })
           }
           remember(shape.at, end)
           break
         }
+        case 'array': {
+          const columns = Math.max(0, ...node.rows.map((row) => row.length))
+          const rows = node.rows.length
+          if (columns === 0 || drawn.length + columns * rows + 1 > SCENE_SHAPE_LIMIT) break
+          const cellWidth = cellWidthOf(node.rows)
+          const [w, h] = [columns * cellWidth, rows]
+          // Its point is its first cell's centre, so the cell of index i stands i cells along.
+          const first = node.place.type === 'at' ? at(node.place.at) : null
+          if (node.place.type === 'at' && !first) break
+          const centre: [number, number] = first
+            ? [first[0] + (w - cellWidth) / 2, first[1] - (h - 1) / 2]
+            : [NaN, NaN]
+          const index = drawn.length
+          drawn.push({
+            ...base,
+            style: {},
+            type: 'array',
+            at: centre,
+            w,
+            h,
+            columns,
+            rows,
+            indexed: node.indexed === true,
+            ...(node.name ? { label: node.name } : {})
+          })
+          remember(centre, { type: 'rect', w, h })
+          const cells = Array.from({ length: rows }, (_, row) =>
+            Array.from({ length: columns }, (_, column) => {
+              const label = node.rows[row][column] ?? ''
+              const name = node.name && cellName(node.name, row, column)
+              const place: [number, number] = [
+                centre[0] + (column - (columns - 1) / 2) * cellWidth,
+                centre[1] + (rows - 1) / 2 - row
+              ]
+              drawn.push({
+                id: `s${drawn.length}`,
+                step: node.step,
+                style,
+                type: 'cell',
+                at: place,
+                w: cellWidth,
+                h: 1,
+                ...(name ? { name } : {}),
+                ...(label ? { label } : {})
+              })
+              if (name) {
+                ends.set(name, {
+                  index: drawn.length - 1,
+                  at: place,
+                  end: {
+                    type: 'rect',
+                    w: cellWidth,
+                    h: 1,
+                    ...(node.indexed && row === rows - 1 ? { under: INDEX_ROOM } : {})
+                  }
+                })
+              }
+              return drawn.length - 1
+            })
+          )
+          const array = { index, columns, rows, cellWidth, cells }
+          arrayAt.set(index, array)
+          if (node.name) arrays.set(node.name, array)
+          if (node.place.type !== 'at') pending.push({ index, place: node.place, vars })
+          break
+        }
         case 'edge':
-          edges.push({ ...node, index: -1 })
+          drawnEdges.push({ edge: node, vars })
           break
         case 'component': {
           const corner = at(node.at)
@@ -1201,59 +1440,158 @@ export function drawScene(
 
   const chain = stage === undefined ? null : stageChain(scene, stage)
   const inChain = (step: number): boolean => chain === null || chain.has(step)
-  const applied = changes.filter((change) => chain !== null && chain.has(change.step))
-  applied.sort((a, b) => a.step - b.step)
+  // Without a stage only the lines before any `[Heading]` have changed anything.
+  const applied = changes.filter(({ change }) =>
+    chain === null ? change.step === 0 : chain.has(change.step)
+  )
+  applied.sort((a, b) => a.change.step - b.change.step)
+
+  /** The names a reference stands for: the element's own, or those of an array's cells. */
+  const namesOf = (ref: SceneRef, vars: Vars): string[] => {
+    const array = arrays.get(ref.name)
+    if (!ref.index) return [ref.name]
+    if (!array) return []
+    const numbersIn = (part: SceneIndex, count: number): number[] => {
+      const all = Array.from({ length: count }, (_, at) => at)
+      if (part.type === 'all') return all
+      const from = Math.round(part.type === 'one' ? part.at(NaN, vars) : part.from(NaN, vars))
+      const to = part.type === 'one' ? from : Math.round(part.to(NaN, vars))
+      return all.filter((at) => at >= from && at <= to)
+    }
+    const every: SceneIndex = { type: 'all' }
+    // One number counts along a single row; in a matrix it is a whole row, as in code.
+    const [row, column] =
+      ref.index.length === 2
+        ? ref.index
+        : array.rows === 1
+          ? [every, ref.index[0]]
+          : [ref.index[0], every]
+    return numbersIn(row, array.rows).flatMap((r) =>
+      numbersIn(column, array.columns).map((c) => cellName(ref.name, r, c))
+    )
+  }
 
   // A name only an edge mentions is a node, placed automatically, from that edge's stage on.
+  const edges = drawnEdges.flatMap(({ edge, vars }) => {
+    const [from, to] = [namesOf(edge.from, vars)[0], namesOf(edge.to, vars)[0]]
+    return from === undefined || to === undefined ? [] : [{ ...edge, from, to }]
+  })
   for (const edge of edges) {
     for (const name of [edge.from, edge.to]) {
       if (ends.has(name) || drawn.length >= SCENE_SHAPE_LIMIT) continue
-      drawn.push({ step: edge.step, style: {}, name, label: name, type: 'node', at: [NaN, NaN] })
+      drawn.push({
+        id: `s${drawn.length}`,
+        step: edge.step,
+        style: {},
+        name,
+        label: name,
+        type: 'node',
+        at: [NaN, NaN]
+      })
       ends.set(name, { index: drawn.length - 1, at: [NaN, NaN], end: { type: 'node' } })
-      pending.push({ index: drawn.length - 1, place: { type: 'auto' }, vars: values, m: IDENTITY })
+      pending.push({ index: drawn.length - 1, place: { type: 'auto' }, vars: values })
     }
   }
+  /** Puts a shape's centre at a point, whole: a shape with an extent is carried there. */
   const setCentre = (index: number, point: [number, number]): void => {
     const shape = drawn[index]
-    if (
-      shape.type === 'node' ||
-      shape.type === 'box' ||
-      shape.type === 'dot' ||
-      shape.type === 'text'
-    ) {
+    const known = shape.name ? ends.get(shape.name) : undefined
+    if (shape.type === 'path') {
+      const from = known?.index === index ? known.at : point
+      const [dx, dy] = [point[0] - from[0], point[1] - from[1]]
+      if (finite(dx, dy)) shape.points = shape.points.map(([px, py]) => [px + dx, py + dy])
+    } else if (shape.type === 'component') {
+      shape.at = [point[0] - shape.w / 2, point[1] - shape.h / 2]
+    } else if (shape.type !== 'edge') {
       shape.at = point
     }
-    if (shape.name && ends.get(shape.name)?.index === index) {
-      const known = ends.get(shape.name)
-      if (known) ends.set(shape.name, { ...known, at: point })
+    if (shape.name && known?.index === index) ends.set(shape.name, { ...known, at: point })
+    const array = arrayAt.get(index)
+    array?.cells.forEach((row, r) =>
+      row.forEach((cell, c) =>
+        setCentre(cell, [
+          point[0] + (c - (array.columns - 1) / 2) * array.cellWidth,
+          point[1] + (array.rows - 1) / 2 - r
+        ])
+      )
+    )
+  }
+  /** Half an element's width and height, 0 for what is drawn at a fixed size on screen. */
+  const halfOf = (end: SceneEnd | undefined): [number, number] =>
+    end?.type === 'rect' ? [end.w / 2, end.h / 2] : end?.type === 'circle' ? [end.r, end.r] : [0, 0]
+  const endOf = (index: number): SceneEnd | undefined => {
+    const shape = drawn[index]
+    return shape.type === 'array' ? { type: 'rect', w: shape.w, h: shape.h } : undefined
+  }
+  /** Where an element beside another goes, or null while the other has no place yet. */
+  const placeBeside = (
+    index: number,
+    place: Extract<ScenePlace, { type: 'beside' }>,
+    vars: Vars
+  ): [number, number] | null => {
+    const name = namesOf(place.of, vars)[0]
+    const other = name === undefined ? undefined : ends.get(name)
+    if (!other || !finite(...other.at)) return null
+    const [otherX, otherY] = halfOf(other.end)
+    const own = arrayAt.get(index)
+    const [ownX, ownY] = halfOf(endOf(index))
+    const outlined = otherX > 0 && !own
+    const by = place.by ? place.by(NaN, vars) : outlined ? BESIDE_OUTLINE_GAP : BESIDE_GAP
+    if (!finite(by)) return null
+    const [x, y] = other.at
+    // Over or under one cell, an array starts there; beside anything else it is centred on it.
+    const across = own && place.of.index ? x + (own.columns * own.cellWidth - own.cellWidth) / 2 : x
+    const numbered = drawn[arrays.get(place.of.name)?.index ?? -1]
+    const under = numbered?.type === 'array' && numbered.indexed ? INDEX_ROOM : 0
+    const mine = drawn[index]
+    const above = mine.type === 'array' && mine.indexed ? INDEX_ROOM : 0
+    switch (place.side) {
+      case 'right':
+        return [x + otherX + by + ownX, y]
+      case 'left':
+        return [x - otherX - by - ownX, y]
+      case 'above':
+        return [across, y + otherY + above + by + ownY]
+      case 'below':
+        return [across, y - otherY - under - by - ownY]
     }
   }
-  // A move puts an element at a point of the plane, whatever placed it before. A shape with
-  // an extent (a circle, a path or rectangle, a diagram) is carried there whole, its centre on
-  // the point, so the shape and the edges joined to it stay together.
-  const moved = new Set<number>()
-  for (const change of applied) {
-    if (change.action !== 'move' || !change.at) continue
-    const x = change.at.x(NaN, values)
-    const y = change.at.y(NaN, values)
+  // A move puts an element at a point of the plane or beside another, whatever placed it
+  // before; its last one counts.
+  const moves = new Map<number, { place: NonNullable<SceneChange['place']>; vars: Vars }>()
+  for (const { change, vars } of applied) {
+    if (change.action !== 'move' || !change.place) continue
+    // Sent beside what is not there, it stays where it stood.
+    if (change.place.type === 'beside') {
+      const beside = namesOf(change.place.of, vars)[0]
+      if (beside === undefined || !ends.has(beside)) continue
+    }
     for (const target of change.targets) {
-      const known = ends.get(target)
-      if (!known || !finite(x, y)) continue
-      const shape = drawn[known.index]
-      const [dx, dy] = [x - known.at[0], y - known.at[1]]
-      if (shape.type === 'circle' || shape.type === 'component') {
-        if (finite(dx, dy)) shape.at = [shape.at[0] + dx, shape.at[1] + dy]
-      } else if (shape.type === 'path') {
-        if (finite(dx, dy)) shape.points = shape.points.map(([px, py]) => [px + dx, py + dy])
+      for (const name of namesOf(target, vars)) {
+        const known = ends.get(name)
+        if (known) moves.set(known.index, { place: change.place, vars })
       }
-      setCentre(known.index, [x, y])
-      moved.add(known.index)
     }
   }
-  const waiting = pending.filter((item) => !moved.has(item.index))
+  const moved = new Set<number>()
+  for (const [index, { place, vars }] of moves) {
+    if (place.type !== 'at') continue
+    const x = place.at.x(NaN, vars)
+    const y = place.at.y(NaN, vars)
+    if (!finite(x, y)) continue
+    const array = arrayAt.get(index)
+    setCentre(
+      index,
+      array ? [x + ((array.columns - 1) * array.cellWidth) / 2, y - (array.rows - 1) / 2] : [x, y]
+    )
+    moved.add(index)
+  }
   // Auto-placed elements first, laid out with the edges among them. One moved in a stage still
   // takes its slot, so the others stand where they stood before the move.
-  const autos = pending.filter((item) => item.place.type === 'auto').slice(0, SCENE_AUTO_LIMIT)
+  const autos = pending
+    .filter((item) => item.place.type === 'auto' && !arrayAt.has(item.index))
+    .slice(0, SCENE_AUTO_LIMIT)
+  const box = autoBox(scene, autos.length)
   if (autos.length > 0) {
     const slot = new Map(autos.map((item, at) => [drawn[item.index].name ?? `#${item.index}`, at]))
     const autoEdges = edges.flatMap((edge) => {
@@ -1263,48 +1601,98 @@ export function drawScene(
         ? []
         : [{ from, to, directed: edge.direction === 'forward' }]
     })
-    const places = layoutAuto(autos.length, autoEdges, autoBox(scene, autos.length))
+    const places = layoutAuto(autos.length, autoEdges, box)
     autos.forEach((item, at) => {
       if (!moved.has(item.index)) setCentre(item.index, places[at])
     })
   }
-  // Then elements beside others, as often as a chain of them needs.
-  let left = waiting.filter((item) => item.place.type === 'beside')
+  // Arrays without a place are stacked, each under the one before it, below any such nodes.
+  let floor = autos.length > 0 ? box.y[0] - BESIDE_GAP : box.y[1]
+  for (const item of pending) {
+    const shape = drawn[item.index]
+    if (item.place.type !== 'auto' || shape.type !== 'array') continue
+    if (!moved.has(item.index)) {
+      setCentre(item.index, [(box.x[0] + box.x[1]) / 2, floor - shape.h / 2])
+    }
+    floor -= shape.h + BESIDE_GAP + (shape.indexed ? INDEX_ROOM : 0)
+  }
+  // Then elements beside others, as often as a chain of them needs: those written so, unless a
+  // move took them elsewhere, and those a move put there.
+  let left = [
+    ...pending.flatMap(({ index, place, vars }) =>
+      place.type === 'beside' && !moves.has(index) ? [{ index, place, vars }] : []
+    ),
+    ...[...moves].flatMap(([index, { place, vars }]) =>
+      place.type === 'beside' ? [{ index, place, vars }] : []
+    )
+  ]
+  // Until its own place is known, nothing may stand beside where an element was before a move.
+  const before = new Map<string, NonNullable<ReturnType<typeof ends.get>>>()
+  for (const { index } of left) {
+    const shape = drawn[index]
+    const known = shape.name ? ends.get(shape.name) : undefined
+    if (!known || !shape.name || shape.type === 'path') continue
+    before.set(shape.name, known)
+    ends.set(shape.name, { ...known, at: [NaN, NaN] })
+  }
   for (let round = 0; round < 8 && left.length > 0; round += 1) {
-    left = left.filter((item) => {
-      if (item.place.type !== 'beside') return false
-      const other = ends.get(item.place.of)
-      if (!other || !finite(...other.at)) return true
-      const by = item.place.by ? item.place.by(NaN, item.vars) : BESIDE_GAP
-      if (!finite(by)) return true
-      const offset: Record<SceneSide, [number, number]> = {
-        right: [by, 0],
-        left: [-by, 0],
-        above: [0, by],
-        below: [0, -by]
-      }
-      const [dx, dy] = offset[item.place.side]
-      setCentre(item.index, [other.at[0] + dx, other.at[1] + dy])
-      return false
+    left = left.filter(({ index, place, vars }) => {
+      const point = placeBeside(index, place, vars)
+      if (point) setCentre(index, point)
+      return point === null
     })
+  }
+  // Two sent beside each other have no place to start from: they stay where they stood.
+  for (const { index } of left) {
+    const name = drawn[index].name
+    const known = name === undefined ? undefined : before.get(name)
+    if (name !== undefined && known) ends.set(name, known)
   }
 
   // Changes other than moves, stage by stage, and what each stage shows.
   const hidden = new Set<number>()
   const touched = new Set<number>()
-  for (const change of applied) {
+  /** What a change is made to: an array's own name stands for its cells too. */
+  const changedBy = (ref: SceneRef, vars: Vars): number[] => {
+    const own = namesOf(ref, vars).flatMap((name) => ends.get(name)?.index ?? [])
+    const array = ref.index ? undefined : arrays.get(ref.name)
+    return array ? [...own, ...array.cells.flat()] : own
+  }
+  /** Two elements change places; a cell's index then names what now stands there. */
+  const swap = (one: string, two: string): void => {
+    const [a, b] = [ends.get(one), ends.get(two)]
+    if (!a || !b || a.index === b.index) return
+    const cells = drawn[a.index].type === 'cell' && drawn[b.index].type === 'cell'
+    setCentre(a.index, b.at)
+    setCentre(b.index, a.at)
+    if (!cells) return
+    ends.set(one, { ...a, index: b.index })
+    ends.set(two, { ...b, index: a.index })
+    drawn[a.index].name = two
+    drawn[b.index].name = one
+  }
+  for (const { change, vars } of applied) {
+    if (change.action === 'swap') {
+      const [one, two] = change.targets.map((target) => namesOf(target, vars)[0])
+      if (one === undefined || two === undefined) continue
+      swap(one, two)
+      if (change.step === stage) {
+        for (const name of [one, two]) touched.add(ends.get(name)?.index ?? -1)
+      }
+      continue
+    }
     for (const target of change.targets) {
-      const known = ends.get(target)
-      const indices = known ? [known.index] : []
-      for (const index of indices) {
+      for (const index of changedBy(target, vars)) {
         const shape = drawn[index]
         if (change.step === stage) touched.add(index)
         if (change.action === 'hide') hidden.add(index)
         else if (change.action === 'show') hidden.delete(index)
         else if (change.action === 'label') {
+          // An array's label is its name, not what its cells hold.
+          if (shape.type === 'cell' && !target.index) continue
           if (change.label) shape.label = change.label
           else delete shape.label
-        } else if (change.action === 'style' && change.style) {
+        } else if (change.action === 'style' && change.style && shape.type !== 'array') {
           const { plain, ...style } = change.style
           shape.style = { ...(plain ? {} : shape.style), ...style }
         }
@@ -1319,8 +1707,8 @@ export function drawScene(
     string,
     { style: SceneStyle; hidden: boolean; touched: boolean; label?: string }
   >()
-  for (const change of applied) {
-    for (const target of change.targets) {
+  for (const { change } of applied) {
+    for (const { name: target } of change.targets) {
       const edge = edgeNamed.get(target)
       if (!edge || ends.has(target)) continue
       const state = edgeStyle.get(target) ?? {
@@ -1348,14 +1736,7 @@ export function drawScene(
   const shown = (index: number): 'shown' | 'ahead' | 'gone' => {
     const shape = drawn[index]
     if (hidden.has(index)) return 'gone'
-    if (
-      shape.type === 'node' ||
-      shape.type === 'box' ||
-      shape.type === 'dot' ||
-      shape.type === 'text'
-    ) {
-      if (!finite(...shape.at)) return 'gone'
-    }
+    if (shape.type !== 'path' && shape.type !== 'edge' && !finite(...shape.at)) return 'gone'
     if (stage === undefined || inChain(shape.step)) return 'shown'
     return shape.step > stage ? 'ahead' : 'gone'
   }
@@ -1374,7 +1755,8 @@ export function drawScene(
 
   // Edges last, between the centres their ends ended up at; a pair joined twice bows apart.
   const pairs = new Map<string, number>()
-  for (const edge of edges.slice(0, SCENE_EDGE_LIMIT)) {
+  const cellAt = /^(.*)\[(\d+),(\d+)\]$/
+  for (const [at, edge] of edges.slice(0, SCENE_EDGE_LIMIT).entries()) {
     const from = ends.get(edge.from)
     const to = ends.get(edge.to)
     if (!from || !to || edge.from === edge.to) continue
@@ -1388,7 +1770,24 @@ export function drawScene(
     const key = [edge.from, edge.to].sort().join('\u0000')
     const count = pairs.get(key) ?? 0
     pairs.set(key, count + 1)
-    const bend = count === 0 ? 0 : (count % 2 === 1 ? 1 : -1) * 0.18 * Math.ceil(count / 2)
+    let bend = count === 0 ? 0 : (count % 2 === 1 ? 1 : -1) * 0.18 * Math.ceil(count / 2)
+    let [fromEnd, toEnd] = [from.end, to.end]
+    // Between two cells of one array a straight arrow would run over the cells between them. In
+    // a row or a column it leaps over them; to a cell that touches, it runs from one into the other.
+    const [a, b] = [cellAt.exec(edge.from), cellAt.exec(edge.to)]
+    if (a && b && a[1] === b[1]) {
+      const [down, across] = [Number(b[2]) - Number(a[2]), Number(b[3]) - Number(a[3])]
+      const single = arrays.get(a[1])?.rows === 1
+      if (!single && Math.max(Math.abs(down), Math.abs(across)) === 1) {
+        fromEnd = { type: 'inside', r: 0.26 }
+        toEnd = fromEnd
+      } else if (down === 0 || across === 0) {
+        // Over a row, to the right of a column, whichever way it points; a second one the other way.
+        const side = (down === 0 ? across > 0 : down > 0) ? -1 : 1
+        const far = Math.max(Math.abs(down), Math.abs(across))
+        bend = side * (count % 2 === 0 ? 1 : -1) * Math.max(0.5, 1.5 / far)
+      }
+    }
     const style: SceneStyle = named?.style ?? {
       ...(edge.tone ? { tone: edge.tone } : {}),
       ...(edge.dashed ? { dashed: true } : {})
@@ -1398,13 +1797,14 @@ export function drawScene(
     const current =
       stage !== undefined && ((edge.step === stage && stage > first) || named?.touched === true)
     result.push({
+      id: `e${at}`,
       type: 'edge',
       step: edge.step,
       style,
       from: from.at,
       to: to.at,
-      fromEnd: from.end,
-      toEnd: to.end,
+      fromEnd,
+      toEnd,
       direction: edge.direction,
       bend,
       ...(edge.name ? { name: edge.name } : {}),
@@ -1441,10 +1841,28 @@ function reach(shape: DrawnShape): Array<[number, number]> {
         [cx + shape.r, cy + shape.r]
       ]
     }
-    case 'edge':
-      return [shape.from, shape.to]
+    case 'edge': {
+      const [[x1, y1], [x2, y2]] = [shape.from, shape.to]
+      // One leaping over an array's cells reaches past both its ends.
+      if (Math.abs(shape.bend) < 0.5) return [shape.from, shape.to]
+      const bow = shape.bend / 2
+      return [
+        shape.from,
+        shape.to,
+        [(x1 + x2) / 2 + (y2 - y1) * bow, (y1 + y2) / 2 - (x2 - x1) * bow]
+      ]
+    }
     case 'component':
       return [shape.at, [shape.at[0] + shape.w, shape.at[1] + shape.h]]
+    case 'cell':
+      return []
+    case 'array': {
+      const [x, y] = shape.at
+      return [
+        [x - shape.w / 2, y - shape.h / 2 - (shape.indexed ? INDEX_ROOM : 0)],
+        [x + shape.w / 2, y + shape.h / 2]
+      ]
+    }
     case 'node':
     case 'box': {
       // Drawn at a fixed size on screen: some room round the centre, so it is not cut off.
@@ -1512,4 +1930,52 @@ function onlyPlotNodes(nodes: SceneNode[]): SceneNode[] {
     }
     return []
   })
+}
+
+/* ---- Between two stages ---- */
+
+type Point = [number, number]
+
+const between = (a: Point, b: Point, t: number): Point => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t
+]
+
+/** What places a shape: its points, whichever way its kind keeps them. */
+function anchors(shape: DrawnShape): Point[] {
+  if (shape.type === 'path') return shape.points
+  if (shape.type === 'edge') return [shape.from, shape.to]
+  return [shape.at]
+}
+
+/** How far a shape's middle is from where it stands in `other`, or null when it did not move. */
+export function shapeShift(shape: DrawnShape, other: DrawnShape | undefined): Point | null {
+  if (!other || other.type !== shape.type) return null
+  const [to, from] = [anchors(shape), anchors(other)]
+  if (to.length !== from.length) return null
+  const sum = to.reduce<Point>(
+    (acc, [x, y], at) => [acc[0] + x - from[at][0], acc[1] + y - from[at][1]],
+    [0, 0]
+  )
+  const still = to.every(
+    ([x, y], at) => Math.abs(x - from[at][0]) < 1e-9 && Math.abs(y - from[at][1]) < 1e-9
+  )
+  return still || !finite(...sum) ? null : [sum[0] / to.length, sum[1] / to.length]
+}
+
+/** The shape on its way from where it stood in `other`: `t` 0 is there, 1 its own place. */
+export function shapeBetween(
+  shape: DrawnShape,
+  other: DrawnShape | undefined,
+  t: number
+): DrawnShape {
+  if (!other || !shapeShift(shape, other)) return shape
+  const from = anchors(other)
+  if (shape.type === 'path') {
+    return { ...shape, points: shape.points.map((point, at) => between(from[at], point, t)) }
+  }
+  if (shape.type === 'edge') {
+    return { ...shape, from: between(from[0], shape.from, t), to: between(from[1], shape.to, t) }
+  }
+  return { ...shape, at: between(from[0], shape.at, t) }
 }

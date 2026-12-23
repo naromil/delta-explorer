@@ -1127,6 +1127,44 @@
   fill: color-mix(in srgb, var(--tone) 30%, var(--surface-2));
 }
 
+/* An array's cells meet as a trace's do: one table, shared hairlines, square corners. */
+.md-scene-cell {
+  stroke: var(--tone, var(--border-strong));
+  stroke-width: 1.2;
+  fill: var(--surface-3);
+}
+
+.md-scene-cell:not([class*='md-scene-tone--']) {
+  --tone: var(--text-3);
+}
+
+.md-scene-cell.is-filled {
+  fill: color-mix(in srgb, var(--tone) 34%, var(--surface-3));
+}
+
+.md-scene-cell-value {
+  fill: var(--text-1);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  animation: md-scene-arrive 320ms var(--ease-out);
+}
+
+/* A gray cell is out of play: its value steps back with it. */
+.md-scene-cell.md-scene-tone--gray + .md-scene-cell-value {
+  fill: var(--text-3);
+}
+
+@keyframes md-scene-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
+.md-scene-index {
+  fill: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
 .md-scene-node-label,
 .md-scene-box-label {
   fill: var(--text-1);
@@ -1588,7 +1626,8 @@
     transition: none;
   }
 
-  .md-trace-value {
+  .md-trace-value,
+  .md-scene-cell-value {
     animation: none;
   }
 }

@@ -20,7 +20,7 @@ import { parseVisual, startValues } from '../lib/visuals'
 import { constant, parameterCorners } from '../lib/sliders'
 import { renderMath } from '../lib/math'
 import type { DrawnShape, SceneEnd, SceneVisual } from '../lib/scene'
-import { drawScene, firstSceneStep, sceneView } from '../lib/scene'
+import { drawScene, firstSceneStep, sceneView, shapeBetween, shapeShift } from '../lib/scene'
 import type { LabelObstacle, LabelPlacement, LabelRequest, LabelSpot } from '../lib/scene-labels'
 import { labelsExtent, placeLabels } from '../lib/scene-labels'
 
@@ -1109,6 +1109,12 @@ const SCENE_BOX = { w: 400, h: 300, pad: 14 }
 const SCENE_HEAD = 7
 /** A node's radius on screen, in pixels: a graph's vertex, whatever the scene's units. */
 const SCENE_NODE_R = 11
+/** The widest an array's cell of one unit is drawn: a short array is not blown up to fill the box. */
+const SCENE_CELL = 30
+/** An array's values and its numbers, in pixels on screen, and the smallest a long value gets. */
+const CELL_FONT = { value: 12.5, least: 7.5, index: 9 }
+/** How long an element takes to glide to its place in the next stage. */
+const GLIDE_MS = 420
 /** A node label longer than this sits beside the circle instead of inside it. */
 const SCENE_NODE_INSIDE = 3
 
@@ -1140,9 +1146,69 @@ function labelWidth(label: string): number {
   return Math.max(1, text.length) * 6.2
 }
 
-/** A box's half width and half height on screen, around its label. */
+/** A box's half width and half height on screen, around its label's lines. */
 function boxHalf(label: string, k: number): Pixel {
-  return [((labelWidth(label) + 16) / 2) * k, (hasMath(label) ? 13 : 11) * k]
+  const lines = label.split('\n')
+  const width = Math.max(...lines.map(labelWidth)) + 16
+  return [(width / 2) * k, (hasMath(label) ? 13 : 11 + (lines.length - 1) * (BOX_LINE / 2)) * k]
+}
+/** From one line of a box's words to the next, in pixels on screen. */
+const BOX_LINE = 13
+const BOX_LEAST = 56
+
+/** Words broken into lines no wider than `width` pixels, where a word fits at all. */
+function wrapWords(text: string, width: number): string {
+  const lines: string[] = []
+  for (const word of text.split(' ')) {
+    const last = lines[lines.length - 1]
+    if (last !== undefined && labelWidth(`${last} ${word}`) <= width) {
+      lines[lines.length - 1] = `${last} ${word}`
+    } else lines.push(word)
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Boxes keep their size on screen whatever the scene's units, so long words in two boxes near
+ * each other would lie over one another: those are broken into lines that fit between them. An
+ * edge stops at the box as it is drawn, so its ends learn the lines too.
+ */
+function wrapBoxes(
+  shapes: DrawnShape[],
+  toPixel: (point: [number, number]) => Pixel,
+  k: number
+): DrawnShape[] {
+  const boxes = shapes.flatMap((shape) =>
+    shape.type === 'box'
+      ? [{ shape, at: toPixel(shape.at), half: boxHalf(shape.label ?? '', k) }]
+      : []
+  )
+  const lines = new Map<string, string>()
+  for (const { shape, at, half } of boxes) {
+    if (!shape.label || hasMath(shape.label)) continue
+    let room = Infinity
+    for (const other of boxes) {
+      const dx = Math.abs(other.at[0] - at[0])
+      const dy = Math.abs(other.at[1] - at[1])
+      if (other.shape === shape || dx < 1 || dy >= half[1] + other.half[1]) continue
+      if (dx < half[0] + other.half[0] + 6 * k) room = Math.min(room, dx / k - 6)
+    }
+    if (room < Infinity) {
+      lines.set(shape.at.join(), wrapWords(shape.label, Math.max(BOX_LEAST, room) - 16))
+    }
+  }
+  if (lines.size === 0) return shapes
+  const wrapped = (end: SceneEnd, at: [number, number]): SceneEnd =>
+    end.type === 'box' ? { type: 'box', label: lines.get(at.join()) ?? end.label } : end
+  return shapes.map((shape) => {
+    if (shape.type === 'box') return { ...shape, label: lines.get(shape.at.join()) ?? shape.label }
+    if (shape.type !== 'edge') return shape
+    return {
+      ...shape,
+      fromEnd: wrapped(shape.fromEnd, shape.from),
+      toEnd: wrapped(shape.toEnd, shape.to)
+    }
+  })
 }
 
 /** How far from its centre an element's outline is, along the unit direction (ux, uy). */
@@ -1164,7 +1230,9 @@ function outlineReach(end: SceneEnd, ux: number, uy: number, scale: number, k: n
       return inBox(hw, hh)
     }
     case 'rect':
-      return inBox((end.w * scale) / 2, (end.h * scale) / 2)
+      return inBox((end.w * scale) / 2, (end.h / 2 + (uy > 0.3 ? (end.under ?? 0) : 0)) * scale)
+    case 'inside':
+      return end.r * scale
   }
 }
 
@@ -1362,6 +1430,17 @@ function sceneLabelSpots(
       const [x, y] = toPixel([shape.at[0], shape.at[1] + shape.h])
       return [{ at: [x, y - 5 * k], anchor: 'start', cost: 0 }]
     }
+    case 'cell':
+      return []
+    case 'array': {
+      const [x, y] = toPixel(shape.at)
+      const [hw, hh] = [(shape.w * scale) / 2, (shape.h * scale) / 2]
+      const left = beside([x - hw, y], -1, 0, 7 * k, metrics, 0)
+      const above: LabelSpot = { at: [x - hw, y - hh - 6 * k], anchor: 'start', cost: 1 }
+      const right = beside([x + hw, y], 1, 0, 7 * k, metrics, 2)
+      // A matrix has its row numbers on its left.
+      return shape.rows > 1 && shape.indexed ? [above, right] : [left, above, right]
+    }
     case 'path': {
       const points = shape.points.map(toPixel)
       if (shape.closed) {
@@ -1421,6 +1500,11 @@ function sceneObstacles(
         obstacles.push({ type: 'area', x, y, w: shape.w * scale, h: shape.h * scale, owner })
         break
       }
+      case 'cell':
+        break
+      case 'array':
+        area(toPixel(shape.at), (shape.w * scale) / 2, (shape.h * scale) / 2)
+        break
       case 'circle': {
         const [x, y] = toPixel(shape.at)
         const r = shape.r * scale
@@ -1666,6 +1750,7 @@ function SceneShapeView({
       const [x, y] = toPixel(shape.at)
       const label = shape.label ?? ''
       const [hw, hh] = boxHalf(label, k)
+      const lines = label.split('\n')
       return (
         <>
           <rect
@@ -1676,16 +1761,90 @@ function SceneShapeView({
             height={hh * 2}
             rx={4 * k}
           />
-          {label ? (
+          {label
+            ? lines.map((line, at) => (
+                <SceneLabel
+                  key={at}
+                  className="md-scene-box-label"
+                  text={line}
+                  at={[x, y + (3.8 + (at - (lines.length - 1) / 2) * BOX_LINE) * k]}
+                  anchor="middle"
+                  k={k}
+                />
+              ))
+            : null}
+        </>
+      )
+    }
+    case 'cell': {
+      const [x, y] = toPixel(shape.at)
+      const [w, h] = [shape.w * scale, shape.h * scale]
+      const label = shape.label ?? ''
+      // A long value is set smaller rather than run into its neighbour's cell.
+      const fits = (w / k - 5) / Math.max(1, label.length * 0.58)
+      const size = Math.max(CELL_FONT.least, Math.min(CELL_FONT.value, fits))
+      return (
+        <>
+          <rect
+            className={sceneClass(shape, 'md-scene-cell')}
+            x={x - w / 2}
+            y={y - h / 2}
+            width={w}
+            height={h}
+          />
+          {hasMath(label) ? (
             <SceneLabel
-              className="md-scene-box-label"
+              className="md-scene-cell-value"
               text={label}
-              at={[x, y + 3.8 * k]}
+              at={[x, y + 4.5 * k]}
               anchor="middle"
               k={k}
             />
+          ) : label ? (
+            <text
+              // Keyed by its text, so a value that changes arrives with a flash, as in a trace.
+              key={label}
+              className="md-scene-cell-value"
+              style={{ fontSize: size * k }}
+              x={x}
+              y={y + size * 0.36 * k}
+              textAnchor="middle"
+            >
+              {label}
+            </text>
           ) : null}
         </>
+      )
+    }
+    case 'array': {
+      if (!shape.indexed) return null
+      const [x, y] = toPixel(shape.at)
+      const [w, h] = [shape.w * scale, shape.h * scale]
+      return (
+        <g className="md-scene-index" style={{ fontSize: CELL_FONT.index * k }}>
+          {Array.from({ length: shape.columns }, (_, column) => (
+            <text
+              key={`c${column}`}
+              x={x - w / 2 + ((column + 0.5) * w) / shape.columns}
+              y={y + h / 2 + 11 * k}
+              textAnchor="middle"
+            >
+              {column}
+            </text>
+          ))}
+          {shape.rows > 1
+            ? Array.from({ length: shape.rows }, (_, row) => (
+                <text
+                  key={`r${row}`}
+                  x={x - w / 2 - 6 * k}
+                  y={y - h / 2 + ((row + 0.5) * h) / shape.rows + 3.2 * k}
+                  textAnchor="end"
+                >
+                  {row}
+                </text>
+              ))
+            : null}
+        </g>
       )
     }
     case 'edge': {
@@ -1797,6 +1956,175 @@ function sceneStretch(
   return best.stretch
 }
 
+/** The reader's own setting, or a page that only takes a picture (`data-still` on its root). */
+const reducedMotion = (): boolean =>
+  document.documentElement.hasAttribute('data-still') ||
+  (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
+
+/**
+ * How far the picture is on its way from the stage it left to the one shown: 1 once it is there.
+ * Only a change of stage starts it; a slider or a play button already moves things itself.
+ */
+function useGlide(stage: number, ms: number): { from: number; along: number } {
+  const [glide, setGlide] = useState({ from: stage, to: stage, along: 1 })
+  if (glide.to !== stage) {
+    setGlide({ from: glide.to, to: stage, along: reducedMotion() ? 1 : 0 })
+  }
+  const { from, to } = glide
+  useEffect(() => {
+    if (from === to || reducedMotion()) return
+    let frame = 0
+    let began: number | null = null
+    const tick = (now: number): void => {
+      began ??= now
+      const time = Math.min(1, (now - began) / ms)
+      // Eased at both ends, as a hand would carry it.
+      const along = time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
+      setGlide((current) => (current.to === to ? { ...current, along } : current))
+      if (time < 1) frame = requestAnimationFrame(tick)
+    }
+    frame = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(frame)
+  }, [from, to, ms])
+  return glide.to === stage ? glide : { from: stage, along: 1 }
+}
+
+/** The plane as one stage shows it, what moved since the last one gliding to its place. */
+function SceneStage({
+  scene,
+  values,
+  view,
+  stage,
+  seconds,
+  toPixel,
+  scale,
+  k,
+  width,
+  height,
+  planeRef
+}: {
+  scene: SceneVisual
+  values: Vars
+  view: { x: [number, number]; y: [number, number] }
+  /** Undefined for a scene without stages. */
+  stage: number | undefined
+  seconds: number | undefined
+  toPixel: (point: [number, number]) => Pixel
+  scale: number
+  k: number
+  width: number
+  height: number
+  planeRef: React.RefObject<SVGSVGElement | null>
+}): React.JSX.Element {
+  const clipId = `md-scene-clip-${useId().replace(/:/g, '')}`
+  const glide = useGlide(stage ?? 0, Math.min(GLIDE_MS, (seconds ?? Infinity) * 700))
+  const shapes = wrapBoxes(drawScene(scene, values, view.x, stage), toPixel, k)
+  const { spots, extent } = placeSceneLabels(shapes, toPixel, scale, k, { width, height })
+  const gliding = stage !== undefined && glide.along < 1
+  const before = new Map(
+    gliding
+      ? drawScene(scene, values, view.x, glide.from).map((shape) => [shape.id, shape] as const)
+      : []
+  )
+  const partClass = (shape: DrawnShape): string =>
+    `md-scene-part${shape.ahead ? ' is-ahead' : ''}${shape.current ? ' is-current' : ''}`
+  /** How far a shape on its way still is from its place, in pixels: its words go with it. */
+  const offset = (shape: DrawnShape): Pixel => {
+    const shift = gliding ? shapeShift(shape, before.get(shape.id)) : null
+    if (!shift) return [0, 0]
+    const [origin, there] = [toPixel([0, 0]), toPixel(shift)]
+    const left = 1 - glide.along
+    return [(origin[0] - there[0]) * left, (origin[1] - there[1]) * left]
+  }
+  // Elements keep their size on screen or their cells, so one at the plane's edge is not cut
+  // there; the picture grows to hold it. Bare shapes keep to the part of the plane shown.
+  const whole = (shape: DrawnShape): boolean => {
+    if (shape.type === 'cell' || shape.type === 'array' || shape.type === 'edge') return true
+    if (shape.type !== 'node' && shape.type !== 'box') return false
+    const [x, y] = toPixel(shape.at)
+    return x >= 0 && x <= width && y >= 0 && y <= height
+  }
+  let [x0, y0, x1, y1] = [extent.x, extent.y, extent.x + extent.width, extent.y + extent.height]
+  for (const shape of shapes) {
+    if (!whole(shape) || shape.type === 'edge' || shape.type === 'path') continue
+    const [x, y] = toPixel(shape.at)
+    const [hw, hh] =
+      shape.type === 'box'
+        ? boxHalf(shape.label ?? '', k)
+        : shape.type === 'cell' || shape.type === 'array'
+          ? [(shape.w * scale) / 2, (shape.h * scale) / 2]
+          : [SCENE_NODE_R * k, SCENE_NODE_R * k]
+    x0 = Math.min(x0, x - hw - 3)
+    x1 = Math.max(x1, x + hw + 3)
+    y0 = Math.min(y0, y - hh - 3)
+    y1 = Math.max(y1, y + hh + 3)
+  }
+  const draw = (shape: DrawnShape): React.JSX.Element => (
+    <g key={shape.id} className={partClass(shape)}>
+      <SceneShapeView
+        shape={gliding ? shapeBetween(shape, before.get(shape.id), glide.along) : shape}
+        toPixel={toPixel}
+        scale={scale}
+        k={k}
+      />
+    </g>
+  )
+  return (
+    <svg
+      ref={planeRef}
+      className="md-scene-plane"
+      viewBox={[x0, y0, x1 - x0, y1 - y0].map((value) => value.toFixed(1)).join(' ')}
+      style={
+        {
+          maxWidth: `${Math.ceil((x1 - x0) * 1.4)}px`,
+          '--scene-k': k
+        } as React.CSSProperties
+      }
+      role="img"
+      aria-label={scene.caption ?? 'Scene'}
+    >
+      <defs>
+        <clipPath id={clipId}>
+          <rect x={0} y={0} width={width} height={height} />
+        </clipPath>
+      </defs>
+      <g clipPath={`url(#${clipId})`}>{shapes.filter((shape) => !whole(shape)).map(draw)}</g>
+      {shapes.filter(whole).map(draw)}
+      {shapes.map((shape, index) => {
+        const spot = spots[index]
+        if (!spot?.leader || !shape.label) return null
+        const [[ax, ay], [bx, by]] = spot.leader
+        const [dx, dy] = offset(shape)
+        return (
+          <line
+            key={`leader-${shape.id}`}
+            className={`md-scene-leader ${partClass(shape)}`}
+            x1={ax + dx}
+            y1={ay + dy}
+            x2={bx + dx}
+            y2={by + dy}
+          />
+        )
+      })}
+      {shapes.map((shape, index) => {
+        const spot = spots[index]
+        if (!spot || !shape.label) return null
+        const [dx, dy] = offset(shape)
+        return (
+          <SceneLabel
+            key={shape.id}
+            className={`${shape.type === 'text' ? sceneClass(shape, 'md-scene-text') : 'md-scene-label'} ${partClass(shape)}`}
+            text={shape.label}
+            at={[spot.at[0] + dx, spot.at[1] + dy]}
+            anchor={spot.anchor}
+            k={k}
+          />
+        )
+      })}
+    </svg>
+  )
+}
+
 /**
  * A drawing on its own plane, with square units fitted into the box (a flat scene of bare lines
  * may be drawn taller, `sceneStretch`, so its words fit). Its sliders move it, and
@@ -1804,21 +2132,19 @@ function sceneStretch(
  * diagram, and the stage's heading narrates below.
  */
 function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
-  const clipId = `md-scene-clip-${useId().replace(/:/g, '')}`
   const view = useMemo(() => sceneView(scene), [scene])
   const parameters = useParameters(scene.params)
   const [x0, x1] = view.x
   const [y0, y1] = view.y
-  const scale = Math.min(SCENE_BOX.w / (x1 - x0), SCENE_BOX.h / (y1 - y0))
+  const shapes = drawScene(scene, parameters.values, view.x)
+  const fitted = Math.min(SCENE_BOX.w / (x1 - x0), SCENE_BOX.h / (y1 - y0))
+  const scale = shapes.some((shape) => shape.type === 'array')
+    ? Math.min(SCENE_CELL, fitted)
+    : fitted
   const width = (x1 - x0) * scale + SCENE_BOX.pad * 2
   const [planeRef, unitsPerPixel] = useUnitsPerPixel(width)
   // Every stage's lines at once, so the stretch holds still while the reader steps.
-  const stretch = sceneStretch(
-    drawScene(scene, parameters.values, view.x),
-    view,
-    scale,
-    unitsPerPixel
-  )
+  const stretch = sceneStretch(shapes, view, scale, unitsPerPixel)
   const height = (y1 - y0) * scale * stretch + SCENE_BOX.pad * 2
   const toPixel = ([x, y]: [number, number]): Pixel => [
     SCENE_BOX.pad + (x - x0) * scale,
@@ -1827,6 +2153,7 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
   const first = useMemo(() => firstSceneStep(scene), [scene])
   const count = scene.steps.length - first + 1
   const stepping = count > 1
+  const secondsOf = (stage: number): number | undefined => scene.stages[stage - 1]?.seconds
   const duration = useMemo(
     () =>
       (step: number): number | undefined => {
@@ -1841,83 +2168,24 @@ function SceneView({ scene }: { scene: SceneVisual }): React.JSX.Element {
       <Stepped count={count} rest={false} duration={duration}>
         {(step) => {
           const at = first + (step ?? 0)
-          const shapes = drawScene(scene, parameters.values, view.x, stepping ? at : undefined)
-          const partClass = (shape: DrawnShape): string =>
-            `md-scene-part${shape.ahead ? ' is-ahead' : ''}${shape.current ? ' is-current' : ''}`
-          const narration = stepping && at > 0 ? scene.steps[at - 1] : undefined
-          const { spots: labelSpots, extent } = placeSceneLabels(
-            shapes,
-            toPixel,
-            scale,
-            unitsPerPixel,
-            { width, height }
-          )
           return (
             <>
-              <svg
-                ref={planeRef}
-                className="md-scene-plane"
-                viewBox={[extent.x, extent.y, extent.width, extent.height]
-                  .map((value) => value.toFixed(1))
-                  .join(' ')}
-                style={
-                  {
-                    maxWidth: `${Math.ceil(extent.width * 1.4)}px`,
-                    '--scene-k': unitsPerPixel
-                  } as React.CSSProperties
-                }
-                role="img"
-                aria-label={scene.caption ?? 'Scene'}
-              >
-                <defs>
-                  <clipPath id={clipId}>
-                    <rect x={0} y={0} width={width} height={height} />
-                  </clipPath>
-                </defs>
-                <g clipPath={`url(#${clipId})`}>
-                  {shapes.map((shape, index) => (
-                    <g key={index} className={partClass(shape)}>
-                      <SceneShapeView
-                        shape={shape}
-                        toPixel={toPixel}
-                        scale={scale}
-                        k={unitsPerPixel}
-                      />
-                    </g>
-                  ))}
-                </g>
-                {shapes.map((shape, index) => {
-                  const spot = labelSpots[index]
-                  if (!spot?.leader || !shape.label) return null
-                  const [[ax, ay], [bx, by]] = spot.leader
-                  return (
-                    <line
-                      key={`leader-${index}`}
-                      className={`md-scene-leader ${partClass(shape)}`}
-                      x1={ax}
-                      y1={ay}
-                      x2={bx}
-                      y2={by}
-                    />
-                  )
-                })}
-                {shapes.map((shape, index) => {
-                  const spot = labelSpots[index]
-                  return spot && shape.label ? (
-                    <SceneLabel
-                      key={index}
-                      className={`${shape.type === 'text' ? sceneClass(shape, 'md-scene-text') : 'md-scene-label'} ${partClass(shape)}`}
-                      text={shape.label}
-                      at={spot.at}
-                      anchor={spot.anchor}
-                      k={unitsPerPixel}
-                    />
-                  ) : null
-                })}
-              </svg>
+              <SceneStage
+                scene={scene}
+                values={parameters.values}
+                view={view}
+                stage={scene.steps.length > 0 ? at : undefined}
+                seconds={secondsOf(at)}
+                toPixel={toPixel}
+                scale={scale}
+                k={unitsPerPixel}
+                width={width}
+                height={height}
+                planeRef={planeRef}
+              />
               {stepping ? (
                 <span className="md-scene-narration" aria-live="polite">
-                  {narration ?? ''}
+                  {at > 0 ? scene.steps[at - 1] : ''}
                 </span>
               ) : null}
             </>
