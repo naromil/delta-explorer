@@ -755,6 +755,10 @@ stage)` applies the changes of the stage and the stages it carries on from (`sta
 A[3]` exchanges the two shapes and their names, so an index always names what stands there now, and
   pointers and edges stay with the place. An edge between two cells of a row or column bows over the
   cells between them. Every drawn shape has an `id` that outlives stages and moves.
+- **An edge is one edge through the stages.** In a change it is meant by its name or by its ends
+  (`hide A -> B`, the direction as written before the other one, never an edge of a later stage). The
+  same pair written again in a later stage is not a second edge but the first with its new style or
+  label (`A -> B red`, `A -> B: 4/9`), back if it was hidden; two in one stage are two edges.
 - **What moves is seen moving.** `SceneStage` draws a change of stage by gliding each shape from its
   place in the last stage to the new one (`useGlide`, `shapeBetween` matched by `id`, `GLIDE_MS`, less
   when the stage is shorter), its label carried along rather than placed again on the way. A slider

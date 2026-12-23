@@ -24,7 +24,8 @@
  *   [Heading] 2s from Other                a stage: what follows appears from it on; it plays
  *                                          for 2 s and carries on from the stage named
  *   A, B: filled blue · hide A · show A · label A: words · move A (x, y) · move A below B ·
- *   swap A[0], A[3]                        changes in a stage
+ *   swap A[0], A[3] · hide A -> B          changes in a stage; an edge written again in a later
+ *                                          stage is the same edge with its new look
  *
  * A shape may end with style words (`dashed`, `filled`, a tone such as `blue`) and `: label`.
  * Numbers are expressions read by `math-expression.ts`; nothing the model writes runs as code.
@@ -61,6 +62,8 @@ export type SceneIndex =
 export interface SceneRef {
   name: string
   index?: SceneIndex[]
+  /** In a change, the other end of an edge meant by its ends (`hide A -> B`). */
+  link?: SceneRef
 }
 
 export type SceneSide = 'right' | 'left' | 'above' | 'below'
@@ -302,9 +305,7 @@ const KEYWORDS = new Set<string>([
   'button',
   'caption',
   'auto',
-  'from',
-  'x',
-  'y'
+  'from'
 ])
 
 const NAME = '[A-Za-z][A-Za-z0-9_]*'
@@ -561,15 +562,30 @@ function readEdges(
   return edges
 }
 
-/** `A, B[1,2]` → what they name, or null when any is not a name. */
+/** `A, B[1,2], A -> B` → what they name, or null when any is not a name. */
 function readTargets(text: string, scope: Scope): SceneRef[] | null {
   const refs = text
     // A comma inside brackets belongs to an index.
     .split(/,(?![^[]*\])/)
     .map((part) => part.trim())
     .filter(Boolean)
-    .map((part) => readReference(part, scope))
+    .map((part): SceneRef | null => {
+      const [from, link, to, ...more] = part.split(EDGE_LINK)
+      if (!link) return readReference(part, scope)
+      const ends = [readReference(from, scope), readReference(to, scope)]
+      const backward = link === '←' || (link.startsWith('<') && !link.endsWith('>'))
+      const [one, other] = backward ? ends.reverse() : ends
+      return one && other && more.length === 0 ? { ...one, link: other } : null
+    })
   return refs.length > 0 && refs.every((ref): ref is SceneRef => ref !== null) ? refs : null
+}
+
+/** `filled blue`, `plain` or `plain red`, as a change writes a look; null for any other words. */
+function readRestyle(text: string): (SceneStyle & { plain?: boolean }) | null {
+  const words = text.trim().split(/\s+/)
+  const plain = words.some((w) => w.toLowerCase() === 'plain')
+  const style = readStyle(words.filter((w) => w.toLowerCase() !== 'plain'))
+  return style ? { ...style, ...(plain ? { plain: true } : {}) } : null
 }
 
 /** A change line in a stage, or null when the line is not one. */
@@ -604,26 +620,17 @@ function readChange(
       : null
   }
   if (word === 'label') {
-    const head = new RegExp(`^\\s*(${REFERENCE})\\s*:\\s*(.*)$`).exec(rest)
-    const target = head ? readReference(head[1], scope) : null
-    if (!head || !target) return null
-    return { type: 'change', step, targets: [target], action: 'label', label: plainLabel(head[2]) }
+    const head = /^([^:]+):\s*(.*)$/.exec(rest)
+    const targets = head ? readTargets(head[1], scope) : null
+    if (!head || targets?.length !== 1) return null
+    return { type: 'change', step, targets, action: 'label', label: plainLabel(head[2]) }
   }
   // `A, B: filled blue` or `A: plain`.
   const restyle = /^([^:]+):\s*(.+)$/.exec(text)
   const targets = restyle ? readTargets(restyle[1], scope) : null
   if (!restyle || !targets) return null
-  const words = restyle[2].trim().split(/\s+/)
-  const plain = words.some((w) => w.toLowerCase() === 'plain')
-  const style = readStyle(words.filter((w) => w.toLowerCase() !== 'plain'))
-  if (!style) return null
-  return {
-    type: 'change',
-    step,
-    targets,
-    action: 'style',
-    style: { ...style, ...(plain ? { plain: true } : {}) }
-  }
+  const style = readRestyle(restyle[2])
+  return style ? { type: 'change', step, targets, action: 'style', style } : null
 }
 
 /** `group`, `group (dx, dy)` or `group (dx, dy, turn)`. */
@@ -1478,6 +1485,19 @@ export function drawScene(
     if (starts.length === 0 || stops.length === 0) return []
     return [{ ...edge, from: starts[0], to: stops[0], starts, stops }]
   })
+  type Edge = (typeof edges)[number]
+  const joins = (edge: Edge, one: string, other: string, either: boolean): boolean =>
+    (edge.from === one && edge.to === other) || (either && edge.from === other && edge.to === one)
+  /** The edge of an earlier stage that this one writes again: the same edge, with its new look. */
+  const again = edges.map((edge, at) => {
+    const first = edges.findIndex(
+      (other) =>
+        other.step < edge.step &&
+        other.direction === edge.direction &&
+        joins(other, edge.from, edge.to, edge.direction !== 'forward')
+    )
+    return !edge.name && first >= 0 && first < at ? first : null
+  })
   for (const edge of edges) {
     for (const name of [edge.from, edge.to]) {
       if (ends.has(name) || drawn.length >= SCENE_SHAPE_LIMIT) continue
@@ -1656,6 +1676,7 @@ export function drawScene(
   const touched = new Set<number>()
   /** What a change is made to: an array's own name stands for its cells too. */
   const changedBy = (ref: SceneRef, vars: Vars): number[] => {
+    if (ref.link) return []
     const own = namesOf(ref, vars).flatMap((name) => ends.get(name)?.index ?? [])
     const array = ref.index ? undefined : arrays.get(ref.name)
     return array ? [...own, ...array.cells.flat()] : own
@@ -1701,46 +1722,71 @@ export function drawScene(
       }
     }
   }
-  // Named edges take their changes too.
-  const edgeNamed = new Map(
-    edges.filter((edge) => edge.name).map((edge) => [edge.name as string, edge])
-  )
-  const edgeStyle = new Map<
-    string,
-    { style: SceneStyle; hidden: boolean; touched: boolean; label?: string }
-  >()
-  for (const { change } of applied) {
-    for (const { name: target } of change.targets) {
-      const edge = edgeNamed.get(target)
-      if (!edge || ends.has(target)) continue
-      const state = edgeStyle.get(target) ?? {
-        style: {
-          ...(edge.tone ? { tone: edge.tone } : {}),
-          ...(edge.dashed ? { dashed: true } : {})
-        },
-        hidden: false,
-        touched: false,
-        ...(edge.label ? { label: edge.label } : {})
-      }
-      if (change.step === stage) state.touched = true
-      if (change.action === 'hide') state.hidden = true
-      else if (change.action === 'show') state.hidden = false
-      else if (change.action === 'label') state.label = change.label || undefined
-      else if (change.action === 'style' && change.style) {
-        const { plain, ...style } = change.style
-        state.style = { ...(plain ? {} : state.style), ...style }
-      }
-      edgeStyle.set(target, state)
+  // Edges take their changes too: by name, by their ends, or by being written again.
+  const edgeStates = edges.map((edge) => ({
+    style: {
+      ...(edge.tone ? { tone: edge.tone } : {}),
+      ...(edge.dashed ? { dashed: true } : {})
+    } as SceneStyle,
+    label: edge.label,
+    hidden: false,
+    touched: false
+  }))
+  const restyle = (at: number, { plain, ...style }: SceneStyle & { plain?: boolean }): void => {
+    edgeStates[at].style = { ...(plain ? {} : edgeStates[at].style), ...style }
+  }
+  /** The edges a change is made to. One of a later stage is not there yet to be changed. */
+  const edgesMeant = (ref: SceneRef, vars: Vars, step: number): number[] => {
+    if (ref.link) {
+      const [one, other] = [namesOf(ref, vars)[0], namesOf(ref.link, vars)[0]]
+      const joining = (from: string, to: string): number[] =>
+        edges.flatMap((edge, at) => (edge.step <= step && joins(edge, from, to, false) ? [at] : []))
+      const written = joining(one, other)
+      return written.length > 0 ? written : joining(other, one)
     }
+    if (ref.index || ends.has(ref.name)) return []
+    const at = edges.map((edge) => edge.name).lastIndexOf(ref.name)
+    return at < 0 ? [] : [at]
+  }
+  const writtenAgain = (step: number): void => {
+    edges.forEach((edge, at) => {
+      const first = again[at]
+      if (edge.step !== step || first === null || !inChain(edges[first].step)) return
+      const state = edgeStates[first]
+      // `A -> B: red` restyles, as `A: red` does.
+      const words = edge.label ? readRestyle(edge.label) : null
+      restyle(first, { ...edgeStates[at].style, ...(words ?? {}) })
+      if (edge.label && !words) state.label = edge.label
+      state.hidden = false
+      if (step === stage) state.touched = true
+    })
+  }
+  for (const step of [
+    ...new Set([...applied.map(({ change }) => change.step), ...(chain ?? [])])
+  ].sort((a, b) => a - b)) {
+    for (const { change, vars } of applied) {
+      if (change.step !== step) continue
+      for (const at of change.targets.flatMap((target) => edgesMeant(target, vars, step))) {
+        const state = edgeStates[at]
+        if (step === stage) state.touched = true
+        if (change.action === 'hide') state.hidden = true
+        else if (change.action === 'show') state.hidden = false
+        else if (change.action === 'label') state.label = change.label || undefined
+        else if (change.action === 'style' && change.style) restyle(at, change.style)
+      }
+    }
+    writtenAgain(step)
   }
 
   const first = firstSceneStep(scene)
+  /** Whether what a stage adds is there in the one shown, still to come, or not on the way to it. */
+  const ownOf = (step: number): 'shown' | 'ahead' | 'gone' =>
+    stage === undefined || inChain(step) ? 'shown' : step > stage ? 'ahead' : 'gone'
   const shown = (index: number): 'shown' | 'ahead' | 'gone' => {
     const shape = drawn[index]
     if (hidden.has(index)) return 'gone'
     if (shape.type !== 'path' && shape.type !== 'edge' && !finite(...shape.at)) return 'gone'
-    if (stage === undefined || inChain(shape.step)) return 'shown'
-    return shape.step > stage ? 'ahead' : 'gone'
+    return ownOf(shape.step)
   }
   const result: DrawnShape[] = []
   drawn.forEach((shape, index) => {
@@ -1778,10 +1824,12 @@ export function drawScene(
     if (!from || !to || edge.from === edge.to) continue
     const fromState = shown(from.index)
     const toState = shown(to.index)
-    const named = edge.name ? edgeStyle.get(edge.name) : undefined
-    if (fromState === 'gone' || toState === 'gone' || named?.hidden) continue
-    const own =
-      stage === undefined || inChain(edge.step) ? 'shown' : edge.step > stage ? 'ahead' : 'gone'
+    const state = edgeStates[at]
+    if (fromState === 'gone' || toState === 'gone' || state.hidden) continue
+    const earlier = again[at]
+    // Drawn already, by the line that wrote it first.
+    if (earlier !== null && ownOf(edges[earlier].step) !== 'gone') continue
+    const own = ownOf(edge.step)
     if (own === 'gone') continue
     const key = [edge.from, edge.to].sort().join('\u0000')
     const count = pairs.get(key) ?? 0
@@ -1804,19 +1852,13 @@ export function drawScene(
         bend = side * (count % 2 === 0 ? 1 : -1) * Math.max(0.5, 1.5 / far)
       }
     }
-    const style: SceneStyle = named?.style ?? {
-      ...(edge.tone ? { tone: edge.tone } : {}),
-      ...(edge.dashed ? { dashed: true } : {})
-    }
-    const label = named ? named.label : edge.label
     const ahead = own === 'ahead' || fromState === 'ahead' || toState === 'ahead'
-    const current =
-      stage !== undefined && ((edge.step === stage && stage > first) || named?.touched === true)
+    const current = stage !== undefined && ((edge.step === stage && stage > first) || state.touched)
     result.push({
       id: `e${at}`,
       type: 'edge',
       step: edge.step,
-      style,
+      style: state.style,
       from: from.at,
       to: to.at,
       fromEnd,
@@ -1824,7 +1866,7 @@ export function drawScene(
       direction: edge.direction,
       bend,
       ...(edge.name ? { name: edge.name } : {}),
-      ...(label ? { label } : {}),
+      ...(state.label ? { label: state.label } : {}),
       ...(ahead ? { ahead: true } : {}),
       ...(current ? { current: true } : {})
     })

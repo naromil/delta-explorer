@@ -422,6 +422,64 @@ describe('scene blocks', () => {
   })
 })
 
+describe('edges that change in a scene', () => {
+  const edgesAt = (source: string, stage?: number): Array<Extract<DrawnShape, { type: 'edge' }>> =>
+    drawScene(sceneOf(source), {}, undefined, stage).flatMap((shape) =>
+      shape.type === 'edge' ? [shape] : []
+    )
+
+  it('are meant by their two ends, whichever way round', () => {
+    const source = 'A -> B\nB -- C\n[Off]\nhide A -> B, C -- B\n[On]\nshow B -- A\nlabel A -> B: 7'
+    expect([0, 1, 2].map((stage) => edgesAt(source, stage).length)).toEqual([2, 0, 1])
+    expect(edgesAt(source, 2)[0]).toMatchObject({ label: '7', current: true })
+  })
+
+  it('stay one edge when written again in a later stage, with the new look', () => {
+    const source =
+      'A -> B: 0/9\nB -> A\n[Take it]\nA -> B red\n[Send 4]\nA -> B: 4/9\n[Done]\nA -> B: plain blue'
+    const [start, taken, sent, done] = [0, 1, 2, 3].map((stage) => edgesAt(source, stage))
+    expect([start, taken, sent, done].map((edges) => edges.length)).toEqual([2, 2, 2, 2])
+    expect(start[0]).toMatchObject({ label: '0/9', style: {} })
+    expect(taken[0]).toMatchObject({ label: '0/9', style: { tone: 'red' } })
+    expect(sent[0]).toMatchObject({ label: '4/9', style: { tone: 'red' } })
+    expect(done[0]).toMatchObject({ label: '4/9', style: { tone: 'blue' } })
+    // Two in one stage are two edges, as between bridges.
+    expect(edgesAt('A -- B\nA -- B')).toHaveLength(2)
+  })
+
+  it('come back when written again after being hidden, and are new where the first is not', () => {
+    const source =
+      'A -- B\n[Cut]\nhide A -- B\n[Join]\nB -- A\n[Other way] from start\nB -> A\n[On] from start\nB -> A'
+    expect([0, 1, 2, 3, 4].map((stage) => edgesAt(source, stage).length)).toEqual([2, 1, 2, 2, 2])
+  })
+
+  it('may be hidden and joined the other way in one stage, as a rotation does', () => {
+    const source = 'X -> Y\nY -> B\n[Turn]\nhide X -> Y, B <- Y\nY -> X\n[Then]\nX -> B'
+    const pairsAt = (stage: number): string[] => {
+      const shapes = drawScene(sceneOf(source), {}, undefined, stage)
+      const nameAt = (at: number[]): string | undefined =>
+        shapes.find((shape) => shape.type === 'node' && shape.at.join() === at.join())?.name
+      return shapes.flatMap((shape) =>
+        shape.type === 'edge' && !shape.ahead ? [`${nameAt(shape.from)}${nameAt(shape.to)}`] : []
+      )
+    }
+    expect([0, 1, 2].map(pairsAt)).toEqual([['XY', 'YB'], ['YX'], ['YX', 'XB']])
+  })
+
+  it('join elements called x and y, which a range line does not get in the way of', () => {
+    const scene = sceneOf(
+      'x: -2 | 2\ny: -1 | 3\nx = node (0, 2)\nY = node (1, 0)\nx -- Y\nx, Y: red'
+    )
+    expect([scene.xRange, scene.yRange]).toEqual([
+      [-2, 2],
+      [-1, 3]
+    ])
+    const shapes = drawScene(scene, {})
+    expect(shapes.map((shape) => shape.type)).toEqual(['node', 'node', 'edge'])
+    expect(shapes[0].style.tone).toBe('red')
+  })
+})
+
 describe('arrays in a scene', () => {
   const stageOf = (source: string, stage?: number): DrawnShape[] =>
     drawScene(sceneOf(source), {}, undefined, stage)
