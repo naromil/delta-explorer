@@ -35,8 +35,8 @@ wheel. In core: `canvas-tidy.ts`, `canvas-straighten.ts`, the arranging half of 
 - An expansion is asked in the expand field and then given its rectangle by drawing or a click.
 - Regenerate (Shift+R) and collapsing to the title stay on the card.
 
-What came to answers since v0.10.1 is here too: titles, Transform, answer lengths, dropped materials
-and the note-taking line.
+What came to answers since v0.10.1 is here too: titles, Transform, answer lengths, dropped materials,
+pictures in questions (T147) and the note-taking line.
 
 ## Conventions
 

@@ -5,9 +5,9 @@ import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
 import type { AnswerLength } from '@delta/core/answer-length'
 import { cardWidthForAnswerLength } from '@delta/core/canvas'
 import { AnswerLengthChip } from './AnswerLengthChip'
+import { AttachedImages } from './AttachedImages'
 import { LengthPicker } from './LengthPicker'
 import { useImageAttachments } from './useImageAttachments'
-import { attachmentSrc } from '../lib/image-attachments'
 import {
   ANSWER_LENGTH_KEYS_HINT,
   CARD_LENGTH_KEYS_HINT,
@@ -62,6 +62,7 @@ export interface ExpandPromptState {
   initialAnswerLength?: AnswerLength
   /** Offers the same image input as the composer. */
   allowImages?: boolean
+  imagesRefused?: () => string | null
   /** The field asks how to rewrite the selection (T90) rather than what to expand. */
   mode?: 'expand' | 'transform'
   /** What was in it before its board left the screen; it goes on from there. */
@@ -104,8 +105,14 @@ function ExpandPromptPanel({
   const allowImages = state.allowImages === true
   const { notice, busy, addFiles } = useImageAttachments(
     attachments,
-    allowImages ? setAttachments : undefined
+    allowImages ? setAttachments : undefined,
+    state.imagesRefused
   )
+
+  const attachedRef = useRef(attachments.length)
+  useEffect(() => {
+    attachedRef.current = attachments.length
+  }, [attachments.length])
 
   // The canvas moves its plane without a scroll event, so the passage is watched frame by frame.
   const { passage } = state
@@ -151,7 +158,7 @@ function ExpandPromptPanel({
     const handleMouseDown = (e: MouseEvent): void => {
       if (!panelRef.current || panelRef.current.contains(e.target as Node)) return
       // A question begun on the plane stays, as the composer's does, while the reader looks around.
-      if (onPlane && inputRef.current?.value.trim()) return
+      if (onPlane && (inputRef.current?.value.trim() || attachedRef.current > 0)) return
       onClose()
     }
 
@@ -225,24 +232,12 @@ function ExpandPromptPanel({
       }
     }
   }
-  const imageRow =
-    attachments.length > 0 ? (
-      <div className="composer-attachments">
-        {attachments.map((attachment, index) => (
-          <div key={index} className="composer-attachment">
-            <img src={attachmentSrc(attachment)} alt={attachment.name} title={attachment.name} />
-            <button
-              type="button"
-              className="composer-attachment-remove"
-              aria-label={`Remove ${attachment.name}`}
-              onClick={() => setAttachments((prev) => prev.filter((_, i) => i !== index))}
-            >
-              ×
-            </button>
-          </div>
-        ))}
-      </div>
-    ) : null
+  const imageRow = (
+    <AttachedImages
+      images={attachments}
+      onRemove={(index) => setAttachments((prev) => prev.filter((_, i) => i !== index))}
+    />
+  )
   const lengthChip = !offersLength ? null : (
     <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
   )

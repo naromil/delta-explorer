@@ -32,7 +32,11 @@ function MaterialChips({
           key={item.id}
           role="listitem"
           className="material-chip"
-          title={`${item.kind === 'folder' ? 'Folder' : 'File'} dropped here: answers here may read it`}
+          title={
+            item.text !== undefined
+              ? 'A copy goes with every question here. Drop the file again to update it.'
+              : `${item.kind === 'folder' ? 'Folder' : 'File'} dropped here: answers here may read it`
+          }
         >
           <span className="material-chip-label">
             {item.kind === 'folder' ? `${item.name}/` : item.name}

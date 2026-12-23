@@ -21,6 +21,13 @@ describe('composerToKeep', () => {
     expect(composerToKeep(draft, { key: 3, question: '  \n', answerLength: undefined })).toBeNull()
   })
 
+  it('keeps a composer that holds only a picture (T147)', () => {
+    const pictures = [{ name: 'a.png', mediaType: 'image/jpeg', data: 'AAAA' }]
+    const typed = { key: 3, question: '', answerLength: undefined, pictures }
+    expect(composerToKeep(draft, typed)).toEqual({ draft, typed })
+    expect(composerToKeep(draft, { ...typed, pictures: [] })).toBeNull()
+  })
+
   it('never puts the text of an earlier composer into a new one', () => {
     expect(
       composerToKeep(draft, { key: 2, question: 'the earlier one', answerLength: undefined })

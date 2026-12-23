@@ -1,5 +1,6 @@
 import { readdirSync, realpathSync } from 'fs'
 import { open, readFile } from 'fs/promises'
+import { MAX_COPIED_CHARS } from '@delta/core/materials'
 import type { Stats } from 'fs'
 import { basename, join } from 'path'
 import { confinePath, lstatOrNull, type ConfinedPath } from '../services/confined-path'
@@ -248,6 +249,29 @@ function viewableKind(
   if (extension === 'pdf') return { kind: 'pdf' }
   const mediaType = IMAGE_MEDIA_TYPES[extension]
   return mediaType ? { kind: 'image', mediaType } : null
+}
+
+/** No encoding takes more than four bytes a character. */
+const MAX_COPIED_BYTES = MAX_COPIED_CHARS * 4
+
+/**
+ * The text of a dropped file that goes with the conversation as a copy (T147): plain text, short
+ * enough to send with every question. Null for anything else, which is read where it is.
+ */
+export async function copyableText(path: string): Promise<string | null> {
+  if (viewableKind(basename(path))) return null
+  try {
+    const absolute = realpathSync(path)
+    const stats = lstatOrNull(absolute)
+    if (!stats?.isFile() || stats.size > MAX_COPIED_BYTES) return null
+    const data = await readFile(absolute)
+    if (data.length > MAX_COPIED_BYTES || looksBinary(data)) return null
+    // Not UTF-8: sent as it is, it would be full of replacement marks.
+    const text = new TextDecoder('utf-8', { fatal: true }).decode(data)
+    return text.trim() === '' || text.length > MAX_COPIED_CHARS ? null : text
+  } catch {
+    return null
+  }
 }
 
 async function readTextLines(

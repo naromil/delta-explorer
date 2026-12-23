@@ -6,10 +6,14 @@ import { fileToImageAttachment } from '../lib/image-attachments'
 
 const NOTICE_TIMEOUT_MS = 5000
 
-/** Adds files to the composer draft: capability check, slot limit, scaling, errors. */
+/**
+ * Adds files to the composer draft: capability check, slot limit, scaling, errors. `refusal` says why
+ * this conversation takes no pictures at all, if it does not.
+ */
 export function useImageAttachments(
   attachments: ImageAttachment[],
-  onChange: React.Dispatch<React.SetStateAction<ImageAttachment[]>> | undefined
+  onChange: React.Dispatch<React.SetStateAction<ImageAttachment[]>> | undefined,
+  refusal?: () => string | null
 ): {
   notice: string | null
   busy: boolean
@@ -42,7 +46,9 @@ export function useImageAttachments(
   const addFiles = useCallback(
     async (files: File[]): Promise<void> => {
       if (!onChange || files.length === 0) return
-      showNotice(null)
+      const refused = refusal?.() ?? null
+      showNotice(refused)
+      if (refused) return
       setBusy(true)
       try {
         // Asked per attempt: the model can change in Settings while a draft waits.
@@ -73,7 +79,7 @@ export function useImageAttachments(
         setBusy(false)
       }
     },
-    [host, onChange, showNotice]
+    [host, onChange, refusal, showNotice]
   )
 
   return { notice, busy, addFiles, showNotice }

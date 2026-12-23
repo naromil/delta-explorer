@@ -1,3 +1,4 @@
+import type { ImageAttachment } from '@delta/core/attachments'
 import type { CanvasCard } from '@delta/core/canvas'
 import type { Turn } from '@delta/core/conversation'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
@@ -17,6 +18,8 @@ type CanvasContentSource = Pick<ReturnType<typeof useCanvas>, 'turns' | 'streami
 export interface CanvasCardContent {
   caption: string
   question?: string
+  /** The pictures sent with the question (T147). */
+  pictures?: ImageAttachment[]
   answer: string
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
@@ -67,6 +70,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
     const failed = !streaming && (turn?.error === true || blank)
     return {
       caption: user?.content ?? '',
+      ...(user?.attachments?.length ? { pictures: user.attachments } : {}),
       answer: content,
       expansions: turn?.expansions ?? NO_EXPANSIONS,
       highlights: turn?.highlights,
@@ -83,6 +87,7 @@ export function cardContent(card: CanvasCard, canvas: CanvasContentSource): Canv
   return {
     caption: flattenMarkdown(node?.originalText ?? ''),
     ...(node?.prompt?.trim() ? { question: node.prompt.trim() } : {}),
+    ...(node?.attachments?.length ? { pictures: node.attachments } : {}),
     answer: node?.answer ?? '',
     expansions: node?.children ?? NO_EXPANSIONS,
     highlights: node?.highlights,

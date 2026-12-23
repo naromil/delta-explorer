@@ -30,6 +30,7 @@ vi.mock('../../src/main/materials/grants', () => ({
 vi.mock('../../src/main/materials/render', () => ({ renderMaterial: vi.fn() }))
 
 import {
+  copyableText,
   countMaterial,
   findMaterials,
   grepMaterials,
@@ -43,6 +44,7 @@ import { createMaterialsTools, withMaterials } from '../../src/main/materials/to
 import type { MaterialRenderer } from '../../src/main/materials/tools'
 import { callProvider, withToolImages } from '../../src/main/provider'
 import type { AgentTools } from '../../src/main/provider'
+import { MAX_COPIED_CHARS } from '@delta/core/materials'
 import { TOOL_IMAGES_NOTE } from '@delta/core/prompts'
 import type { ImageInput } from '@delta/core/messages'
 
@@ -487,5 +489,31 @@ describe('materials_view', () => {
     const once = withToolImages([toolMessage], toolImages)
     expect(once).toHaveLength(2)
     expect(withToolImages(once, toolImages)).toEqual(once)
+  })
+})
+
+describe('a dropped file that is copied (T147)', () => {
+  const file = (name: string, data: string | Buffer): string => {
+    const path = join(root, name)
+    writeFileSync(path, data)
+    return path
+  }
+
+  it('is one of plain text, short enough to go with every question', async () => {
+    expect(await copyableText(file('plan.md', 'Étape 1: 熵\n'))).toBe('Étape 1: 熵\n')
+    const full = '熵'.repeat(MAX_COPIED_CHARS)
+    expect(await copyableText(file('full.txt', full))).toBe(full)
+    expect(await copyableText(file('long.txt', `${full}x`))).toBeNull()
+    expect(await copyableText(file('huge.txt', 'x'.repeat(MAX_COPIED_CHARS * 5)))).toBeNull()
+  })
+
+  it('is never a folder, a PDF, a picture, a binary, a blank or another encoding', async () => {
+    expect(await copyableText(root)).toBeNull()
+    expect(await copyableText(join(root, 'gone.txt'))).toBeNull()
+    expect(await copyableText(file('a.pdf', 'text all the same'))).toBeNull()
+    expect(await copyableText(file('a.png', 'text all the same'))).toBeNull()
+    expect(await copyableText(file('a.bin', Buffer.from([65, 0, 66])))).toBeNull()
+    expect(await copyableText(file('blank.txt', ' \n'))).toBeNull()
+    expect(await copyableText(file('latin1.txt', Buffer.from([0x63, 0xe9, 0x0a])))).toBeNull()
   })
 })

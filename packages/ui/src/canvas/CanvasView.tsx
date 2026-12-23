@@ -1,4 +1,5 @@
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
 import { Activity, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   CanvasCard,
@@ -110,6 +111,8 @@ import { useUiHost } from '../host'
 import { useBoardPreferences } from '../lib/board-preferences'
 import { startingAnswerLength } from '@delta/core/board-preferences'
 import { useMaterialsDrop } from '../lib/materials-drop'
+import type { DropPoint } from '../lib/materials-drop'
+import { useDraftPictures } from './draft-pictures'
 import MaterialChips from '../conversation/MaterialChips'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
@@ -238,12 +241,22 @@ function CanvasBoard({
    * Files and folders dragged in from the desktop belong to this canvas, and a card starts
    * reading them at once, with no step after the drop (T77, #144-#146).
    */
-  const materialsDroppedRef = useRef<(items: MaterialRef[]) => void>(() => {})
+  const materialsDroppedRef = useRef<(items: MaterialRef[], withPictures: boolean) => void>(
+    () => {}
+  )
   const onMaterialsDropped = useCallback(
-    (items: MaterialRef[]): void => materialsDroppedRef.current(items),
+    (items: MaterialRef[], _point: DropPoint, withPictures: boolean): void =>
+      materialsDroppedRef.current(items, withPictures),
     []
   )
-  const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice)
+  /* Pictures go with the question being written, or start one (T147). */
+  const draftPictures = useDraftPictures()
+  const picturesDroppedRef = useRef<(files: File[]) => void>(() => {})
+  const onPicturesDropped = useCallback(
+    (files: File[]): void => picturesDroppedRef.current(files),
+    []
+  )
+  const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice, onPicturesDropped)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null)
@@ -931,7 +944,7 @@ function CanvasBoard({
 
   /** The expand field's answer: the card is made at once, beside its term, and read. */
   const expandSelection = useCallback<ExpandRequest>(
-    (turnId, target, prompt, _images, answerLength, under) => {
+    (turnId, target, prompt, pictures, answerLength, under) => {
       const hostCard = cardsRef.current.find((card) =>
         target.parentExpansionId !== undefined
           ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
@@ -955,7 +968,8 @@ function CanvasBoard({
           unfixed: BOTH_AXES,
           side: sideNow(hostCard.id, under?.term)
         },
-        answerLength
+        answerLength,
+        pictures
       )
       if (result.ok && result.cardId) focusCard(result.cardId, false, 'open')
       return result
@@ -1142,6 +1156,8 @@ function CanvasBoard({
     ...(host.transform ? { onTransform: canvas.transform } : {}),
     onLinkSelection: linkPassage,
     keepFor: canvas.canvasId,
+    allowImages: true,
+    imagesRefused: canvas.picturesRefused,
     // A selection may hold terms already expanded, drawn inside the new term (T120).
     nestExpansions: true
   })
@@ -1334,11 +1350,11 @@ function CanvasBoard({
    * a branch under the same parent (T131).
    */
   const handleEdit = useCallback(
-    (id: string, question: string): boolean => {
+    (id: string, question: string, pictures: ImageAttachment[]): boolean => {
       const card = cardsRef.current.find((item) => item.id === id)
       const marked = card ? cardContent(card, canvasRef.current).highlights : undefined
       if (cascadeCardIds(cardsRef.current, id).size > 1 || (marked?.length ?? 0) > 0) {
-        const branch = branchCard(id, question)
+        const branch = branchCard(id, question, pictures)
         if (branch === null) {
           showNotice('That passage is no longer available.')
           return false
@@ -1346,7 +1362,7 @@ function CanvasBoard({
         focusCard(branch, false, 'open')
         return true
       }
-      editCard(id, question)
+      editCard(id, question, pictures)
       if (id === mainRef.current) aimAt(id, 'open')
       return true
     },
@@ -1519,10 +1535,10 @@ function CanvasBoard({
   }, [clearOpening, continueCard, newSession, opening, showNotice])
 
   useEffect(() => {
-    materialsDroppedRef.current = (items) => {
+    materialsDroppedRef.current = (items, withPictures) => {
       canvas.addMaterials(items)
       // Every request names them, so a question being written takes them along by itself.
-      if (hasDraftText() || selection.expansionBegun()) return
+      if (withPictures || hasDraftText() || selection.expansionBegun()) return
       const id = canvas.ask(
         { x: 0, y: 0, ...DEFAULT_MESSAGE_SIZE },
         dropQuestion(items),
@@ -1536,6 +1552,24 @@ function CanvasBoard({
       select([id])
     }
   }, [canvas, hasDraftText, select, selection])
+
+  useEffect(() => {
+    picturesDroppedRef.current = (files) => {
+      const refused = canvas.picturesRefused()
+      if (refused) {
+        showNotice(refused)
+        return
+      }
+      if (draftPictures.give(files)) return
+      // They wait for the composer this opens: after the card being read, unless it cannot be
+      // continued, or for a new session.
+      const main = cardsRef.current.find((card) => card.id === mainRef.current)
+      const failed =
+        main && main.kind !== 'note' && cardContent(main, canvasRef.current).status === 'failed'
+      if (main && !failed) continueCard(main.id)
+      else newSession()
+    }
+  }, [canvas, continueCard, draftPictures, newSession, showNotice])
 
   /** Pins the view to the composer again and brings it on screen. */
   const refollow = useCallback((): void => {
@@ -1998,7 +2032,11 @@ function CanvasBoard({
     else glideTo(at)
   }, [aloneKey, columnCentre, draftRect, glideTo, placeAt, revealOnScreen, surfaceBox])
 
-  const submitDraft = (question: string, answerLength?: AnswerLength): void => {
+  const submitDraft = (
+    question: string,
+    answerLength?: AnswerLength,
+    pictures?: ImageAttachment[]
+  ): void => {
     if (!draft || !draftRect) return
     const known = new Set(cards.map((card) => card.id))
     const inHistory = sessionCardIds(cards, draftParent?.id)
@@ -2011,7 +2049,8 @@ function CanvasBoard({
       {},
       BOTH_AXES,
       false,
-      answerLength
+      answerLength,
+      pictures
     )
     currentIdRef.current = id
     closeDraft()
@@ -2193,6 +2232,7 @@ function CanvasBoard({
     onStop: stopCard,
     onRetry: handleRetry,
     onEdit: handleEdit,
+    picturesRefused: canvas.picturesRefused,
     onDelete: handleDelete,
     onContinue: continueCard,
     onContextMenu: selection.handleContextMenu,
@@ -2213,6 +2253,7 @@ function CanvasBoard({
       onStop: (...args) => actionsRef.current.onStop(...args),
       onRetry: (...args) => actionsRef.current.onRetry(...args),
       onEdit: (...args) => actionsRef.current.onEdit(...args),
+      picturesRefused: () => actionsRef.current.picturesRefused(),
       onDelete: (...args) => actionsRef.current.onDelete(...args),
       onContinue: (...args) => actionsRef.current.onContinue(...args),
       onContextMenu: (...args) => actionsRef.current.onContextMenu(...args),
@@ -2394,6 +2435,8 @@ function CanvasBoard({
                     length: defaultAnswerLengthForWidth(draftRect.w),
                     onLength: setDraftLength
                   }}
+                  pictures={draftPictures}
+                  picturesRefused={canvas.picturesRefused}
                   held={false}
                   sessions={draftSessions}
                   parentId={draftParent?.id}

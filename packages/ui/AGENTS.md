@@ -271,7 +271,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   (`useExpansionContextMenu`, one a card) does, once its card is read again, taking neither the focus nor
   the view; expanding another passage of the card carries its words there. The tree view covers both and
   drops neither. Close with `closeDraft`, or go elsewhere with `leaveDraft`, never with `setDraft(null)`. A
-  file dropped or pasted meanwhile only joins the conversation's materials, and asks nothing by itself.
+  file dropped or pasted meanwhile only joins the conversation's materials, and asks nothing by itself; a
+  picture joins the question (`draft-pictures.ts`), is kept with it, and is reason enough to keep it.
 - **A session shows between the cards of the thread.** `canvasContinuations` draws a line from each
   card of the thread to the next; titles beside the thread get none (`quietIds` in `CanvasLinks`),
   since their place says what they continue, and a branch the model added writes its `relation` on

@@ -1,7 +1,7 @@
 import type { AnswerLength } from '@delta/core/answer-length'
 import { withAnswerLength } from '@delta/core/answer-length'
 import type { MaterialRef } from '@delta/core/materials'
-import { materialIds, withMaterials, withoutMaterial } from '@delta/core/materials'
+import { materialIds, withCopiedFiles, withMaterials, withoutMaterial } from '@delta/core/materials'
 import { useState, useRef, useCallback, useEffect, useMemo } from 'react'
 import type { ConversationState, Turn, ProviderMessage } from '@delta/core/conversation'
 import {
@@ -107,7 +107,13 @@ function answerRequest(
     const upTo = { ...state, turns: state.turns.slice(0, index + 1) }
     // As it was asked: with the length chosen for it (T86), so the cached prefix matches.
     const asked = state.turns[index - 1]?.answerLength
-    return { source: turn.content, messages: withAnswerLength(serializeForChat(upTo, role), asked) }
+    return {
+      source: turn.content,
+      messages: withCopiedFiles(
+        withAnswerLength(serializeForChat(upTo, role), asked),
+        state.materials
+      )
+    }
   }
   const location = findExpansionInTurns(state.turns, scope.expansionId)
   const node = location?.node
@@ -125,7 +131,10 @@ function answerRequest(
   const asked = withAnswerLength(request, node.answerLength)
   return {
     source: node.answer,
-    messages: [...asked, { role: 'assistant', content: node.answer }]
+    messages: withCopiedFiles(
+      [...asked, { role: 'assistant', content: node.answer }],
+      state.materials
+    )
   }
 }
 
@@ -314,7 +323,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       requestsRef.current = registerSend(requestsRef.current, requestId, assistantTurnId)
       forgetDroppedActivity()
       window.api.chatSend({
-        messages,
+        messages: withCopiedFiles(messages, stateRef.current.materials),
         requestId,
         role,
         materials: materialIds(stateRef.current.materials)
@@ -518,7 +527,7 @@ export function useChatStreaming(options?: UseChatStreamingOptions): {
       requestsRef.current = registerExpand(requestsRef.current, requestId, turnId, expansionId)
       forgetDroppedActivity()
       window.api.chatExpand({
-        messages,
+        messages: withCopiedFiles(messages, stateRef.current.materials),
         requestId,
         role,
         materials: materialIds(stateRef.current.materials)

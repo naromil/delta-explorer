@@ -3,6 +3,7 @@
  * `CanvasMeta`), what it returns (`CanvasState`), and the plain helpers around them.
  */
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
 import type {
   CanvasAxes,
   CanvasBoardKind,
@@ -320,7 +321,9 @@ export interface CanvasState {
     /** Put down centred on a point, so its first fit keeps that centre (#151). */
     centred?: boolean,
     /** The length chosen in the draft (T86), kept on the user turn. */
-    answerLength?: AnswerLength
+    answerLength?: AnswerLength,
+    /** Pictures sent with the question (T147), kept on the user turn too. */
+    pictures?: ImageAttachment[]
   ) => string
   /** Puts a page on the canvas as the first context of every session continuing it. */
   addPage: (rect: CanvasRect | undefined, page: CanvasPageInput) => string
@@ -330,14 +333,17 @@ export interface CanvasState {
     prompt: string | undefined,
     placement: CanvasExpandPlacement,
     /** The length chosen in the expand field (T86). */
-    answerLength?: AnswerLength
+    answerLength?: AnswerLength,
+    pictures?: ImageAttachment[]
   ) => ExpandOutcome
+  /** Why a question here takes no pictures: it goes to a web chat (the extension's). Null when it does. */
+  picturesRefused: () => string | null
   stopCard: (id: string) => void
   regenerateCard: (id: string) => void
   /** Answers a card's question again in place, changed or not; what hangs from it goes. */
-  editCard: (id: string, question: string) => void
+  editCard: (id: string, question: string, pictures?: ImageAttachment[]) => void
   /** Asks it again as a new card under the same parent, and returns that card's id (T131). */
-  branchCard: (id: string, question: string) => string | null
+  branchCard: (id: string, question: string, pictures?: ImageAttachment[]) => string | null
   /** Removes cards with what depends on them, frames (not what they hold) and links. */
   removeItems: (ids: ReadonlySet<string>) => void
 }

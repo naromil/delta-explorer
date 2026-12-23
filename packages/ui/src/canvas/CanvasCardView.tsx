@@ -5,6 +5,7 @@ import type {
   CanvasPageCard,
   CanvasRect
 } from '@delta/core/canvas'
+import type { ImageAttachment } from '@delta/core/attachments'
 import type { LinearRole, SquareEdges } from '@delta/core/linear-canvas'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { HighlightNotes } from './HighlightNotes'
@@ -19,6 +20,7 @@ import { safeHref } from '../lib/safe-url'
 import {
   ActionIcon,
   CARD_KIND_LABEL,
+  CardPictures,
   CardQuestion,
   CardQuestionEditor,
   Skeleton
@@ -35,7 +37,8 @@ export interface CanvasCardActions {
   /** On a failed card only: a finished one is asked again through its question (`onEdit`). */
   onRetry: (id: string) => void
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
-  onEdit: (id: string, question: string) => boolean | Promise<boolean>
+  onEdit: (id: string, question: string, pictures: ImageAttachment[]) => boolean | Promise<boolean>
+  picturesRefused: () => string | null
   onDelete: (id: string) => void
   /** The `+` under a card of the thread: the composer continues it (Enter does the same). */
   onContinue: (id: string) => void
@@ -61,6 +64,8 @@ interface CanvasCardViewProps extends CanvasCardActions {
   caption: string
   /** The question typed about an expanded term; a message's caption is its question. */
   question?: string
+  /** The pictures sent with the question (T147). */
+  pictures?: ImageAttachment[]
   answer: string
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
@@ -136,7 +141,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     failure,
     rewriting
   } = props
-  const { marks, title, onGuidance } = props
+  const { marks, title, onGuidance, pictures, picturesRefused } = props
   const {
     face,
     drawAhead,
@@ -485,8 +490,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                   : 'Your question'
               }
               onCancel={finishEditing}
-              onSubmit={(question) => {
-                void Promise.resolve(onEdit(card.id, question)).then((edited) => {
+              pictures={pictures}
+              picturesRefused={picturesRefused}
+              onSubmit={(question, pictures) => {
+                void Promise.resolve(onEdit(card.id, question, pictures)).then((edited) => {
                   if (edited) finishEditing()
                 })
               }}
@@ -496,6 +503,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             // in it can be selected, expanded or marked.
             <div className="message-content" inert={rewriting === 'writing'}>
               {asked ? <CardQuestion text={asked} onResize={refit} /> : null}
+              {pictures ? <CardPictures images={pictures} onResize={refit} /> : null}
               {waiting ? (
                 activity ? (
                   <>

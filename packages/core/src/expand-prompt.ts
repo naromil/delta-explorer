@@ -20,7 +20,8 @@ export interface BuildExpandMessagesInput {
   attachments?: ImageAttachment[]
 }
 
-function questionMessage(content: string, attachments?: ImageAttachment[]): ProviderMessage {
+/** A user message with the pictures sent with it, if any. */
+export function questionMessage(content: string, attachments?: ImageAttachment[]): ProviderMessage {
   const images = attachmentImages(attachments)
   return { role: 'user', content, ...(images.length > 0 ? { images } : {}) }
 }

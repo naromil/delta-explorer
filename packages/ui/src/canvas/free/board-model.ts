@@ -3,6 +3,7 @@
  * waiting for its rectangle, notices, and the limits and wording the board uses.
  */
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
 import type {
   CanvasAxes,
   CanvasPoint,
@@ -106,6 +107,8 @@ export interface Placing {
   prompt?: string
   /** The length chosen in the expand field (T86). */
   answerLength?: AnswerLength
+  /** The pictures pasted into it (T147). */
+  pictures?: ImageAttachment[]
   hostId: string
   label: string
 }

@@ -3,7 +3,8 @@ import {
   carriesFiles,
   dropEffectFor,
   dropFailureNotice,
-  pastedFiles
+  pastedFiles,
+  splitPictures
 } from '../src/lib/materials-drop'
 
 describe('materials drop (T73, T77)', () => {
@@ -67,5 +68,14 @@ describe('what a paste carries (T117)', () => {
   it('takes nothing from a paste of text', () => {
     expect(paste([], 'plain text')).toEqual([])
     expect(pastedFiles({ clipboardData: null })).toEqual([])
+  })
+})
+
+describe('pictures among dropped files (T147)', () => {
+  it('are told from the files the conversation keeps', () => {
+    const shot = new File(['x'], 'image.png', { type: 'image/png' })
+    const pdf = new File(['x'], 'ch3.pdf', { type: 'application/pdf' })
+    const folder = new File([], 'notes')
+    expect(splitPictures([pdf, shot, folder])).toEqual({ pictures: [shot], others: [pdf, folder] })
   })
 })

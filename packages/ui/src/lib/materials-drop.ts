@@ -5,9 +5,10 @@ import { useUiHost } from '../host'
 
 /*
  * Drag files or folders onto a canvas or the chat box and they belong to that conversation:
- * the host keeps where they are (nothing is copied) and returns an item per drop, which the
- * conversation shows as a chip and its requests name (T73, reworked by T77). Several at once is
- * fine; each becomes its own item.
+ * the host keeps where they are and returns an item per drop, which the conversation shows as a
+ * chip and its requests name (T73, reworked by T77); a short plain text file comes back copied
+ * (T147). Several at once is fine; each becomes its own item. Pictures belong to the question being
+ * written instead, on a surface that takes them.
  */
 
 /** Whether a drag carries files from outside the page, as opposed to text or a card. */
@@ -60,6 +61,15 @@ export function pastedFiles(event: Pick<ClipboardEvent, 'clipboardData'>): File[
   return text === '' || text.endsWith(picture.name) ? files : []
 }
 
+/** The pictures among dropped or pasted files, and the rest. */
+export function splitPictures(files: readonly File[]): { pictures: File[]; others: File[] } {
+  const isPicture = (file: File): boolean => file.type.startsWith('image/')
+  return {
+    pictures: files.filter(isPicture),
+    others: files.filter((file) => !isPicture(file))
+  }
+}
+
 /** The line a drop reports when some or all of it could not be kept. */
 export function dropFailureNotice(errors: readonly string[], kept: number): string | null {
   if (errors.length === 0) return null
@@ -69,31 +79,37 @@ export function dropFailureNotice(errors: readonly string[], kept: number): stri
 
 /**
  * Drop handlers for a surface. `added` hears the items the host kept, in drop order, with the
- * drop's point; `report` shows a failure where the surface shows notices.
+ * drop's point, and whether pictures came with them; `report` shows a failure where the surface
+ * shows notices. `pictures` takes the images of a drop for the question being written; without it
+ * they are items like any file.
  */
 export function useMaterialsDrop(
-  added: (items: MaterialRef[], point: DropPoint) => void,
-  report: (text: string) => void
+  added: (items: MaterialRef[], point: DropPoint, withPictures: boolean) => void,
+  report: (text: string) => void,
+  pictures?: (files: File[], point: DropPoint) => void
 ): MaterialsDropTarget {
   const host = useUiHost()
   const drop = host.dropMaterials
+  const enabled = !!drop || !!pictures
 
   const onDragOver = useCallback(
     (event: DragEvent): void => {
-      if (!drop || !carriesFiles(event.dataTransfer.types)) return
+      if (!enabled || !carriesFiles(event.dataTransfer.types)) return
       const effect = dropEffectFor(event.dataTransfer.effectAllowed)
       if (effect === null) return
       event.preventDefault()
       event.dataTransfer.dropEffect = effect
     },
-    [drop]
+    [enabled]
   )
 
   const onFiles = useCallback(
     (dropped: File[], point: DropPoint): void => {
-      if (!drop || dropped.length === 0) return
+      const split = pictures ? splitPictures(dropped) : { pictures: [], others: dropped }
+      if (split.pictures.length > 0) pictures?.(split.pictures, point)
+      if (!drop || split.others.length === 0) return
       void Promise.all(
-        dropped.map((file) =>
+        split.others.map((file) =>
           drop(file).catch((): { ok: false; error: string } => ({
             ok: false,
             error: 'That file or folder cannot be read.'
@@ -104,23 +120,23 @@ export function useMaterialsDrop(
         const errors = results.flatMap((result) => (result.ok ? [] : [result.error]))
         const failure = dropFailureNotice(errors, items.length)
         if (failure) report(failure)
-        if (items.length > 0) added(items, point)
+        if (items.length > 0) added(items, point, split.pictures.length > 0)
       })
     },
-    [added, drop, report]
+    [added, drop, pictures, report]
   )
 
   const onDrop = useCallback(
     (event: DragEvent, files?: File[]): void => {
-      if (!drop || !carriesFiles(event.dataTransfer.types)) return
+      if (!enabled || !carriesFiles(event.dataTransfer.types)) return
       event.preventDefault()
       onFiles(files ?? Array.from(event.dataTransfer.files), {
         clientX: event.clientX,
         clientY: event.clientY
       })
     },
-    [drop, onFiles]
+    [enabled, onFiles]
   )
 
-  return { enabled: !!drop, onDragOver, onDrop, onFiles }
+  return { enabled, onDragOver, onDrop, onFiles }
 }

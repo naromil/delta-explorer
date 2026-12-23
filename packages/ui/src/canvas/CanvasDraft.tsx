@@ -1,10 +1,15 @@
 import type { SquareEdges } from '@delta/core/linear-canvas'
 import { joinClasses } from './board-helpers'
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
+import { imagesQuestion } from '@delta/core/attachments'
 import { useEffect, useRef, useState } from 'react'
 import type { CanvasLinkContext, CanvasRect } from '@delta/core/canvas'
 import { LOOKUP_DEFAULT_QUERY } from '@delta/core/prompts'
 import { AnswerLengthChip } from '../conversation/AnswerLengthChip'
+import { AttachedImages } from '../conversation/AttachedImages'
+import { useImageAttachments } from '../conversation/useImageAttachments'
+import { pastedFiles, splitPictures } from '../lib/materials-drop'
 import { LengthPicker } from '../conversation/LengthPicker'
 import {
   ANSWER_LENGTH_KEYS_HINT,
@@ -12,6 +17,7 @@ import {
   handleAnswerLengthKey,
   handleLengthStepKey
 } from '../lib/answer-length'
+import type { DraftPictures } from './draft-pictures'
 import type { TypedQuestion } from './kept-drafts'
 
 export interface CanvasDraftSession {
@@ -48,7 +54,10 @@ interface CanvasDraftProps {
   /** The length it asks for until the user picks another; none lets the model choose. */
   initialAnswerLength?: AnswerLength
   /** The words a question of `chars` characters leaves room for, where the card's size sets it. */
-  wordsHeld?: (chars: number) => number
+  wordsHeld?: (chars: number, pictures: number) => number
+  /** Brings the pictures dropped or pasted elsewhere on the board (T147). */
+  pictures: DraftPictures
+  picturesRefused: () => string | null
   /** Beside the buttons while nothing is being linked. */
   hint?: string
   /** The free board sizes a draft by a corner: where the handle sits, and the press on it. */
@@ -81,7 +90,7 @@ interface CanvasDraftProps {
    */
   onResizeBy?: (stepsW: number, stepsH: number) => void
   /** `answerLength` is the preset chosen with Alt+1–3 (T86); none leaves it to the card or the model. */
-  onSubmit: (question: string, answerLength?: AnswerLength) => void
+  onSubmit: (question: string, answerLength?: AnswerLength, pictures?: ImageAttachment[]) => void
   onCancel: () => void
 }
 
@@ -148,6 +157,8 @@ function CanvasDraft({
   sized,
   initialAnswerLength,
   wordsHeld,
+  pictures,
+  picturesRefused,
   hint = '',
   resize,
   held,
@@ -175,9 +186,14 @@ function CanvasDraft({
   const answerLength = sized ? sized.length : ownLength
   const setAnswerLength = sized?.onLength ?? setOwnLength
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const [images, setImages] = useState<ImageAttachment[]>(typed?.pictures ?? [])
+  const { notice, busy, addFiles } = useImageAttachments(images, setImages, picturesRefused)
   const trimmed = question.trim()
-  const asked = trimmed === '' && onPage ? LOOKUP_DEFAULT_QUERY : trimmed
-  const canSend = asked !== '' && waiting === null
+  // Sent with no words, pictures are asked about as a dropped file is.
+  const wordless =
+    images.length > 0 ? imagesQuestion(images.length) : onPage ? LOOKUP_DEFAULT_QUERY : ''
+  const asked = trimmed || wordless
+  const canSend = asked !== '' && waiting === null && !busy
 
   // Not autoFocus: that scrolls the clipped plane, which only the viewport may move.
   useEffect(() => {
@@ -187,11 +203,33 @@ function CanvasDraft({
   }, [])
 
   useEffect(() => {
-    onTyped({ key: draftKey, question, answerLength })
-  }, [answerLength, draftKey, onTyped, question])
+    onTyped({
+      key: draftKey,
+      question,
+      answerLength,
+      ...(images.length > 0 ? { pictures: images } : {})
+    })
+  }, [answerLength, draftKey, images, onTyped, question])
+
+  useEffect(() => {
+    pictures.receive((files) => {
+      void addFiles(files)
+      inputRef.current?.focus({ preventScroll: true })
+    })
+    return () => pictures.receive(null)
+  }, [addFiles, pictures])
 
   const submit = (): void => {
-    if (canSend) onSubmit(asked, answerLength)
+    if (canSend) onSubmit(asked, answerLength, images)
+  }
+
+  // A picture is this question's; other files go on to the board, which keeps them for all of them.
+  const handlePaste = (e: React.ClipboardEvent): void => {
+    const files = pastedFiles(e.nativeEvent)
+    if (files.length === 0 || splitPictures(files).others.length > 0) return
+    e.preventDefault()
+    onActivity()
+    void addFiles(files)
   }
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>): void => {
@@ -262,7 +300,7 @@ function CanvasDraft({
               className="canvas-draft-words"
               title="How long the answer will be. Drag the corner or press Alt+arrows to change it."
             >
-              ≈ {wordsHeld(trimmed.length)} words
+              ≈ {wordsHeld(trimmed.length, images.length)} words
             </span>
           ) : (
             <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
@@ -282,6 +320,11 @@ function CanvasDraft({
             onActivity()
           }}
           onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+        />
+        <AttachedImages
+          images={images}
+          onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
         />
         {context.length > 0 ? (
           <div className="canvas-draft-context" aria-label="Context sent with this question">
@@ -308,7 +351,9 @@ function CanvasDraft({
           </div>
         ) : null}
         <div className="canvas-draft-actions">
-          <span className="canvas-draft-hint">{linkTarget ? 'Drop to link' : hint}</span>
+          <span className="canvas-draft-hint" role={notice ? 'status' : undefined}>
+            {linkTarget ? 'Drop to link' : (notice ?? hint)}
+          </span>
           {waiting ? (
             <span className="canvas-draft-waiting" role="status">
               {waiting}

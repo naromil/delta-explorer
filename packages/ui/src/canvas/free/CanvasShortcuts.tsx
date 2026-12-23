@@ -61,7 +61,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       { keys: ['Ctrl', 'D'], what: 'Duplicate' },
       { keys: ['Ctrl', 'C'], what: 'Copy as markdown' },
-      { keys: ['Ctrl', 'V'], what: 'Paste text as a note' },
+      { keys: ['Ctrl', 'V'], what: 'Paste text as a note, or a picture into a question' },
       { keys: ['Ctrl', 'G'], what: 'Put in a frame' },
       { keys: ['.'], what: 'Collapse to the title, or expand' },
       { keys: ['Delete'], what: 'Delete' },

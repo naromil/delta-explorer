@@ -123,3 +123,69 @@ describe('canvas requests', () => {
     ).toBeNull()
   })
 })
+
+describe('pictures sent with a question (T147)', () => {
+  const picture = { name: 'graph.png', mediaType: 'image/jpeg', data: 'AAAA' }
+  const image = { mediaType: 'image/jpeg', data: 'AAAA' }
+
+  it('stay with the question for whatever continues it', () => {
+    const asked: Turn[] = [
+      { id: 1, role: 'user', content: 'Read it', expansions: [], attachments: [picture] },
+      { id: 2, role: 'assistant', content: 'A line.', expansions: [] },
+      { id: 3, role: 'user', content: 'Its slope?', expansions: [] },
+      { id: 4, role: 'assistant', content: '', expansions: [] }
+    ]
+    const first: CanvasMessageCard = {
+      kind: 'message',
+      id: 'a',
+      rect: at,
+      userTurnId: 1,
+      turnId: 2
+    }
+    const next: CanvasMessageCard = { ...first, id: 'b', userTurnId: 3, turnId: 4, parentId: 'a' }
+    const messages = messageCardRequest([first, next], [], asked, next)
+    expect(messages.map((message) => message.images)).toEqual([
+      undefined,
+      [image],
+      undefined,
+      undefined
+    ])
+    const expansion = expansionCardRequest(
+      [first, next],
+      [],
+      asked,
+      asked[1],
+      { start: 2, end: 6 },
+      'Which?',
+      undefined,
+      undefined,
+      [picture]
+    )
+    expect(expansion?.at(-1)?.images).toEqual([image])
+  })
+
+  it('go with an expansion of a page, and with the one it is nested in', () => {
+    const pictured = [
+      { ...turns[0], expansions: [{ ...nested, attachments: [picture] }] },
+      ...turns.slice(1)
+    ]
+    const messages = expansionCardRequest(
+      [page],
+      [],
+      pictured,
+      pictured[0],
+      { start: 2, end: 7, parentExpansionId: 7 },
+      undefined,
+      undefined,
+      undefined,
+      [picture]
+    )
+    expect(messages?.map((message) => message.images)).toEqual([
+      undefined,
+      undefined,
+      [image],
+      undefined,
+      [image]
+    ])
+  })
+})

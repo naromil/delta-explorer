@@ -8,7 +8,7 @@ import {
   setCardCollapsed,
   withUserMoves
 } from '../src/canvas'
-import { answerRoom, estimateWords, withCardWords } from '../src/card-words'
+import { answerRoom, besidePictures, estimateWords, withCardWords } from '../src/card-words'
 import { expansionCardRequest, messageCardRequest } from '../src/canvas-request'
 import type { Turn } from '../src/conversation'
 
@@ -138,5 +138,14 @@ describe('the length in a request', () => {
   it('leaves the messages alone without a number', () => {
     const messages = [{ role: 'user', content: 'Hi' }]
     expect(withCardWords(messages, undefined)).toBe(messages)
+  })
+})
+
+describe('a question sent with pictures (T147)', () => {
+  it('leaves fewer words, and never fewer than an answer needs', () => {
+    const size = { w: 560, h: 440 }
+    expect(besidePictures(size, 0)).toBe(size)
+    expect(estimateWords(besidePictures(size, 2), 20)).toBeLessThan(estimateWords(size, 20))
+    expect(estimateWords(besidePictures({ w: 240, h: 120 }, 1), 20)).toBe(10)
   })
 })

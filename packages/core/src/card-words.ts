@@ -43,6 +43,14 @@ const LINES_LOST_PER_PARAGRAPH = 0.5
 /** Few enough for the smallest card, and still an answer. */
 const MIN_CARD_WORDS = 10
 
+/** The pictures sent with a question, one row under it (`.canvas-card-pictures`), and its margin. */
+const PICTURES_ROW = 106
+
+/** What a card of this size has left for words when pictures were sent with its question. */
+export function besidePictures(size: Size, pictures: number): Size {
+  return pictures > 0 ? { w: size.w, h: size.h - PICTURES_ROW } : size
+}
+
 /** Roughly how many words of an answer fit in a card of this size, below a question this long. */
 export function estimateWords(
   size: Size,

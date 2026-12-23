@@ -2,6 +2,7 @@ import { isAbsolute, join } from 'path'
 import { readFileSync, existsSync, mkdirSync } from 'fs'
 import { app, ipcMain, globalShortcut, nativeTheme } from 'electron'
 import { materialsGrants } from './materials/grants'
+import { copyableText } from './materials/store'
 import type { MaterialsDropResult } from '../shared/materials'
 import {
   registerGlobalShortcutPortal,
@@ -587,17 +588,20 @@ export function registerConfigIpcHandlers(): void {
   /*
    * A file or folder dropped on a canvas or a chat (T77). The preload takes the path from the
    * dropped `File` (`webUtils.getPathForFile`), so it names something the user dragged in; main
-   * checks it is still there and grants it an id, which is all the renderer gets back and all a
-   * request can name. Nothing is copied: the assistant reads it where it is.
+   * checks it is still there and grants it an id, which is all a request can name. The assistant
+   * reads it where it is, except a short plain text file: its text comes back as the
+   * conversation's copy (T147), so no answer has to read it again.
    */
-  ipcMain.handle('materials-drop', (_event, path: unknown): MaterialsDropResult => {
+  ipcMain.handle('materials-drop', async (_event, path: unknown): Promise<MaterialsDropResult> => {
     // eslint-disable-next-line no-control-regex
     if (typeof path !== 'string' || !isAbsolute(path) || /[\x00-\x1f]/.test(path)) {
       return { ok: false, error: 'Only a file or folder from this computer can be dropped.' }
     }
     try {
       const item = materialsGrants().grant(path)
-      return item ? { ok: true, item } : { ok: false, error: 'That file or folder cannot be read.' }
+      if (!item) return { ok: false, error: 'That file or folder cannot be read.' }
+      const text = item.kind === 'file' ? await copyableText(path) : null
+      return { ok: true, item: text === null ? item : { ...item, text } }
     } catch (err) {
       console.warn('Failed to keep a dropped file or folder:', err)
       return { ok: false, error: 'That file or folder could not be kept.' }

@@ -21,6 +21,7 @@ export type {
   TransformOutcome
 } from './useExpansionContextMenu'
 export { useImageAttachments } from './useImageAttachments'
+export { AttachedImages } from './AttachedImages'
 export { default as MaterialChips } from './MaterialChips'
 export { AnswerLengthChip } from './AnswerLengthChip'
 export { ANSWER_LENGTH_KEYS_HINT, handleAnswerLengthKey } from '../lib/answer-length'

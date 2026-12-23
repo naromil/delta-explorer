@@ -8,6 +8,7 @@
  * branching from the card that holds its term; on a page, the page itself is the context.
  */
 import type { AnswerLength } from './answer-length'
+import type { ImageAttachment } from './attachments'
 import { withAnswerLength } from './answer-length'
 import { withCardWords } from './card-words'
 import type { CanvasCard, CanvasLink, CanvasMessageCard, CanvasPageCard } from './canvas'
@@ -18,7 +19,7 @@ import { guidanceHistory } from './guidance'
 import { sourceExcerpts } from './canvas-selection'
 import type { ProviderMessage, Turn } from './conversation'
 import { serializeForChat } from './conversation'
-import { buildExpandRequest } from './expand-prompt'
+import { buildExpandRequest, questionMessage } from './expand-prompt'
 import {
   buildExpandAncestorQuestion,
   buildExpandPromptedInstruction,
@@ -117,7 +118,8 @@ function pageExpandMessages(
   page: CanvasPageCard,
   turn: Turn,
   target: ExpansionTarget,
-  prompt: string | undefined
+  prompt: string | undefined,
+  attachments: ImageAttachment[] | undefined
 ): ProviderMessage[] | null {
   const input = expansionMessageInput(turn, target.parentExpansionId, target)
   if (!input) return null
@@ -140,16 +142,18 @@ function pageExpandMessages(
         : node.prompt
           ? buildExpandPromptedInstruction(node.originalText, node.prompt)
           : buildExpandUserInstruction(node.originalText)
-    messages.push({ role: 'user', content: question })
+    messages.push(questionMessage(question, node.attachments))
     messages.push({ role: 'assistant', content: node.answer || '(empty answer)' })
   })
   const question = (prompt ?? '').trim()
-  messages.push({
-    role: 'user',
-    content: question
-      ? buildExpandPromptedInstruction(input.selection, question)
-      : buildExpandUserInstruction(input.selection)
-  })
+  messages.push(
+    questionMessage(
+      question
+        ? buildExpandPromptedInstruction(input.selection, question)
+        : buildExpandUserInstruction(input.selection),
+      attachments
+    )
+  )
   return messages
 }
 
@@ -165,20 +169,22 @@ export function expansionCardRequest(
   target: ExpansionTarget,
   prompt: string | undefined,
   answerLength?: AnswerLength,
-  words?: number
+  words?: number,
+  attachments?: ImageAttachment[]
 ): ProviderMessage[] | null {
   const owner = turnOwnerCard(cards, turn.id)
   if (!owner) return null
   const messages =
     owner.kind === 'page'
-      ? pageExpandMessages(owner, turn, target, prompt)
+      ? pageExpandMessages(owner, turn, target, prompt, attachments)
       : buildExpandRequest(
           { turns: turnsThroughCard(cards, turns, owner.id) },
           turn,
           target.parentExpansionId,
           target,
           ROLE,
-          prompt
+          prompt,
+          attachments
         )
   if (!messages) return null
   const context = requestContext(cards, links, turns, owner.id)

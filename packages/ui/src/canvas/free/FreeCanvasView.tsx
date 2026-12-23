@@ -1,4 +1,5 @@
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import type {
   CanvasCard,
@@ -140,10 +141,11 @@ import { useEdgePan } from './useEdgePan'
 import { useUiHost } from '../../host'
 import { useBoardPreferences } from '../../lib/board-preferences'
 import { startingAnswerLength } from '@delta/core/board-preferences'
-import { estimateWords } from '@delta/core/card-words'
+import { besidePictures, estimateWords } from '@delta/core/card-words'
 import { cardText } from '../../lib/card-text'
 import { useMaterialsDrop } from '../../lib/materials-drop'
 import type { DropPoint } from '../../lib/materials-drop'
+import { useDraftPictures } from '../draft-pictures'
 import MaterialChips from '../../conversation/MaterialChips'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
@@ -232,12 +234,22 @@ function FreeBoard({
    * Files and folders dragged in from the desktop belong to this canvas, and a card at the drop
    * point starts reading them at once, with no step after the drop (T77, #144-#146).
    */
-  const materialsDroppedRef = useRef<(items: MaterialRef[], point: DropPoint) => void>(() => {})
+  const materialsDroppedRef = useRef<
+    (items: MaterialRef[], point: DropPoint, withPictures: boolean) => void
+  >(() => {})
   const onMaterialsDropped = useCallback(
-    (items: MaterialRef[], point: DropPoint): void => materialsDroppedRef.current(items, point),
+    (items: MaterialRef[], point: DropPoint, withPictures: boolean): void =>
+      materialsDroppedRef.current(items, point, withPictures),
     []
   )
-  const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice)
+  /* Pictures go with the question being written, or start one there (T147). */
+  const draftPictures = useDraftPictures()
+  const picturesDroppedRef = useRef<(files: File[], point: DropPoint) => void>(() => {})
+  const onPicturesDropped = useCallback(
+    (files: File[], point: DropPoint): void => picturesDroppedRef.current(files, point),
+    []
+  )
+  const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice, onPicturesDropped)
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [noteDraft, setNoteDraft] = useState<{ key: number; rect: CanvasRect } | null>(null)
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
@@ -442,7 +454,7 @@ function FreeBoard({
   }, [cards, frames, links, select])
 
   const placeSelection = useCallback<ExpandRequest>(
-    (turnId, target, prompt, _images, answerLength) => {
+    (turnId, target, prompt, pictures, answerLength) => {
       const host = cardsRef.current.find((card) =>
         target.parentExpansionId !== undefined
           ? card.kind === 'expansion' && card.expansionId === target.parentExpansionId
@@ -456,6 +468,7 @@ function FreeBoard({
         target,
         ...(prompt !== undefined ? { prompt } : {}),
         ...(answerLength ? { answerLength } : {}),
+        ...(pictures?.length ? { pictures } : {}),
         hostId: host.id,
         label: flattenMarkdown(target.selection ?? '').slice(0, 40)
       })
@@ -568,6 +581,8 @@ function FreeBoard({
     // Only where the host can ask a model for it: the desktop, not the extension (T90).
     ...(host.transform ? { onTransform: canvas.transform } : {}),
     onLinkSelection: linkPassage,
+    allowImages: true,
+    imagesRefused: canvas.picturesRefused,
     // A selection may hold terms already expanded, drawn inside the new term (T120).
     nestExpansions: true
   })
@@ -637,7 +652,8 @@ function FreeBoard({
             rect: outcome.rect,
             ...(outcome.sized ? {} : { unfixed: BOTH_AXES })
           },
-          placing.answerLength
+          placing.answerLength,
+          placing.pictures
         )
         if (!result.ok) showNotice('That selection is no longer available. Select it again.')
         setPlacing(null)
@@ -1227,9 +1243,9 @@ function FreeBoard({
   )
 
   const handleEdit = useCallback(
-    async (id: string, question: string): Promise<boolean> => {
+    async (id: string, question: string, pictures: ImageAttachment[]): Promise<boolean> => {
       if (!(await confirmReplacing(id))) return false
-      editCard(id, question)
+      editCard(id, question, pictures)
       return true
     },
     [confirmReplacing, editCard]
@@ -1488,8 +1504,10 @@ function FreeBoard({
   )
 
   useEffect(() => {
-    materialsDroppedRef.current = (items, point) => {
+    materialsDroppedRef.current = (items, point, withPictures) => {
       canvas.addMaterials(items)
+      // Every request names them, so the question the pictures are for takes them along by itself.
+      if (withPictures) return
       const rect = rectClearOf(
         rectCenteredAt(pointerInWorld(point), FREE_MESSAGE_SIZE),
         cardRects(cardsRef.current),
@@ -1508,6 +1526,14 @@ function FreeBoard({
       select([])
     }
   }, [canvas, pointerInWorld, select])
+
+  useEffect(() => {
+    picturesDroppedRef.current = (files, point) => {
+      const refused = canvas.picturesRefused()
+      if (refused) showNotice(refused)
+      else if (!draftPictures.give(files)) askAt(pointerInWorld(point))
+    }
+  }, [askAt, canvas, draftPictures, pointerInWorld, showNotice])
 
   const handleContinue = useCallback(
     (id: string, side: CanvasSide): void => continueCard(id, [side]),
@@ -2300,7 +2326,11 @@ function FreeBoard({
     surfaceBox.width > 0 &&
     !rectsOverlap(draftRect, visibleWorldRect(viewport, surfaceBox))
 
-  const submitDraft = (question: string, answerLength?: AnswerLength): void => {
+  const submitDraft = (
+    question: string,
+    answerLength?: AnswerLength,
+    pictures?: ImageAttachment[]
+  ): void => {
     if (!draftRect) return
     const known = new Set(cards.map((card) => card.id))
     const inHistory = sessionCardIds(cards, draftParent?.id)
@@ -2313,7 +2343,8 @@ function FreeBoard({
       {},
       draft?.unfixed ?? {},
       draft?.centred === true,
-      answerLength
+      answerLength,
+      pictures
     )
     currentIdRef.current = id
     select([])
@@ -2480,7 +2511,7 @@ function FreeBoard({
     drawing &&
     drawsAnswer &&
     !(placing ? placing.answerLength : startingAnswerLength(preferences, undefined))
-      ? `≈ ${estimateWords(drawing.rect, placing ? (placing.prompt?.length ?? 0) : 1, cardText())} words`
+      ? `≈ ${estimateWords(besidePictures(drawing.rect, placing?.pictures?.length ?? 0), placing ? (placing.prompt?.length ?? 0) : 1, cardText())} words`
       : null
   const drawSessions =
     drawing && drawsAnswer && !placing && !drawing.refusal
@@ -2537,6 +2568,7 @@ function FreeBoard({
       onStop: stopCard,
       onRegenerate: handleRegenerate,
       onEdit: handleEdit,
+      picturesRefused: canvas.picturesRefused,
       onDelete: handleDelete,
       onContinue: handleContinue,
       onContinueStart: handleContinueStart,
@@ -2749,7 +2781,11 @@ function FreeBoard({
                 rect={draftRect}
                 // Settings may name a length for every new card (#183).
                 initialAnswerLength={startingAnswerLength(preferences, undefined)}
-                wordsHeld={(chars) => estimateWords(draftRect, Math.max(chars, 1), cardText())}
+                wordsHeld={(chars, pictures) =>
+                  estimateWords(besidePictures(draftRect, pictures), Math.max(chars, 1), cardText())
+                }
+                pictures={draftPictures}
+                picturesRefused={canvas.picturesRefused}
                 hint="Drag a card or note here to link it"
                 resize={{
                   corner: cornerName(draftGrowth(draftParent ? draft.side : undefined)),

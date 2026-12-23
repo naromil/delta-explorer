@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
 import type { Kept } from '../lib/kept'
 import { useKept } from '../lib/kept'
 
@@ -8,6 +9,8 @@ export interface TypedQuestion {
   key: number
   question: string
   answerLength: AnswerLength | undefined
+  /** The pictures that go with it (T147). */
+  pictures?: ImageAttachment[]
 }
 
 export interface KeptComposer<D> {
@@ -16,14 +19,15 @@ export interface KeptComposer<D> {
 }
 
 /**
- * What to keep of a board's composer: nothing when none is open, when it is blank, or when the text
- * was typed in an earlier one.
+ * What to keep of a board's composer: nothing when none is open, when it is blank and holds no
+ * picture, or when the text was typed in an earlier one.
  */
 export function composerToKeep<D extends { key: number }>(
   draft: D | null,
   typed: TypedQuestion | undefined
 ): KeptComposer<D> | null {
-  if (!draft || typed?.key !== draft.key || typed.question.trim() === '') return null
+  if (!draft || typed?.key !== draft.key) return null
+  if (typed.question.trim() === '' && !typed.pictures?.length) return null
   return { draft, typed }
 }
 

@@ -68,7 +68,8 @@ the full chat.
   notes about what you know and how you like to be taught, and every answer reads them. You can
   browse and edit the notes on the Memory page, and what you correct or delete there stays that way.
 - **Your own materials.** Drag notes, slides or PDFs onto a canvas or the chat box, and that
-  conversation reads them (read-only) and cites the file and page.
+  conversation reads them (read-only) and cites the file and page. Paste a screenshot, and it goes
+  with your question.
 - **Links, read.** Paste a link into a question and the answer reads the page (or the PDF) and can
   follow its links. It can search the web through Exa with any model (or through Claude Code
   by itself), and it never opens an address that nobody gave it and no search turned up.

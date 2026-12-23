@@ -102,6 +102,8 @@ interface UseExpansionContextMenuOptions {
   onDismissExpansion?: (id: number) => void
   /** The prompt can attach images: only where the composer can. */
   allowImages?: boolean
+  /** Why the questions here take no pictures after all, asked as one is added. */
+  imagesRefused?: () => string | null
   /** Which turns hold expandable text; answers by default, and a canvas adds its pages. */
   canExpandTurn?: (turn: Turn) => boolean
   /** Offers Highlight on the selection bar. */
@@ -675,6 +677,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     options
   const {
     allowImages = false,
+    imagesRefused,
     canExpandTurn = isAnswer,
     onHighlight,
     onTransform,
@@ -802,7 +805,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
       const taken = kept ?? waitingRef.current.find((item) => item.under.cardId === under?.cardId)
       const { target, turnId, selection } = pending
       const begin = (typed: TypedExpansion): KeptExpansion | null =>
-        target && under && typed.prompt.trim() !== ''
+        target && under && (typed.prompt.trim() !== '' || typed.attachments.length > 0)
           ? { turnId, target, selection, at, under, typed }
           : null
       keepBegun(
@@ -815,6 +818,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         ...(pending.range ? { passage: pending.range } : {}),
         about: selection,
         allowImages,
+        imagesRefused,
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
         ...(under ? { under } : {}),
         ...(taken ? { typed: taken.typed } : {}),
@@ -826,7 +830,16 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
           submit(pending, prompt.trim() ? prompt : undefined, attachments, answerLength, under)
       })
     },
-    [allowImages, defaultAnswerLength, keepBegun, setAsideBegun, standUnder, submit, tintPassage]
+    [
+      allowImages,
+      imagesRefused,
+      defaultAnswerLength,
+      keepBegun,
+      setAsideBegun,
+      standUnder,
+      submit,
+      tintPassage
+    ]
   )
 
   const setAsideExpansion = useCallback((): void => {

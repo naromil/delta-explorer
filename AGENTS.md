@@ -126,7 +126,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `chat-transform-card`                     | Main → Renderer | A card a Transform added beside its board card (T121), `{requestId, card}`                         |
 | `belief-feedback`                         | Renderer → Main | Expand/Silence on a Delta mark that named a belief: a dated line in that note (`false` when off)   |
 
-| `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }` (path from the preload's `webUtils.getPathForFile`, no copy; T77) |
+| `materials-drop` | Renderer → Main | A file or folder dropped on a canvas or the chat box: main grants it an id in `config/materials.json` and returns `{ id, name, kind }`, with the `text` of a short plain text file (path from the preload's `webUtils.getPathForFile`; T77, T147) |
 | `materials-render` / `-render-ready` / `-render-result` | Main ↔ render window | A PDF or image to draw, the hidden window's ready handshake, and its pages (JPEG + text) |
 | `kb-analyze` / `kb-reanalyze` | Renderer → Main | Manual curator passes: the dream now over unfed conversations / the last N read whole |
 | `kb-get-status` / `kb-status` | Renderer ↔ Main | Automatic learning status: invoke a snapshot; main pushes every change |
@@ -156,7 +156,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `canvas-spawn.ts`                        | Cards the model adds through the canvas tools: `soundSpawn` (distrusts the tool input), `spawnRect` (by role: left, right or below the answer), `settleSpawns` (tidies untouched agent cards round the answer)                                                                                                                                                                                                                                                            |
 | `visual-answer.ts`                       | Expansions whose answer is a visual: `isVisualAnswer` (one diagram block, at most a caption), `visualExpansionIds`, `isVisualLanguage`                                                                                                                                                                                                                                                                                                                                    |
 | `answer-length.ts`                       | Length presets (T86): `AnswerLength`, `answerLengthFromKey` (Alt+1–3, Alt+0 none), `withAnswerLength` (the instruction on the message being answered only), `soundTurnAnswerLengths`; the texts are `ANSWER_LENGTH_PRESETS` in `prompts.ts`                                                                                                                                                                                                                               |
-| `card-words.ts`                          | The words a card on the free board holds (T149): `estimateWords`, `answerRoom` (its width and `drawnHeight`), `withCardWords` (stated on the message being answered only)                                                                                                                                                                                                                                                                                                 |
+| `card-words.ts`                          | The words a card on the free board holds (T149): `estimateWords`, `answerRoom` (its width and `drawnHeight`), `besidePictures` (less the row of pictures), `withCardWords` (stated on the message being answered only)                                                                                                                                                                                                                                                    |
 | `main-thread.ts`                         | The main thread (_Convenient Interaction of Canvas_): `canvasChildren` (successors in the user's order, the newest one, side cards), `mainThread` (up to the start, then the switched-on branch per fork; `chosenSuccessor` skips the model's explorations until switched on), `choicesThrough`, `forkOf`, `isSideCard`, `upstreamOf`, `threadThrough`                                                                                                                    |
 | `linear-canvas.ts`                       | The linear canvas (T89): `linearLayout` (one centred column for the thread, branches and expansions as titles beside it at their term's height, an expansion read lying over its host as a new layer, the layers behind kept whole where they stood with `behind` set, titles opened in place, the draft, `square` corners at joins, a connector per fork in `forks`), `expansionSide`, `movedBeside` / `besideStep` / `besideMoveAt` (T97), `canvasTree` (the tree view) |
 | `canvas-outline.ts`                      | The canvas as a list: `canvasOutline`, `searchCanvasOutline`                                                                                                                                                                                                                                                                                                                                                                                                              |
@@ -569,17 +569,26 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 - **The assistant can read files and folders dropped on a conversation, read-only (T73, T77).**
   There is no app-wide materials folder and no Settings entry: what the user drags onto a canvas
   or the chat box belongs to that canvas or chat, is stored on its record as `materials`
-  (`MaterialRef[]`: `{ id, name, kind }`, `@delta/core/materials`; a look-up never has any) and
+  (`MaterialRef[]`: `{ id, name, kind, text? }`, `@delta/core/materials`; a look-up never has any) and
   is shown as chips, "Reading: ch3.pdf ×" (`MaterialChips`), in the canvas's bottom bar and above
   the chat box. × takes one off; a new canvas or chat starts with none.
   - **Drops.** `useMaterialsDrop` (`@delta/ui/lib/materials-drop`) takes a drag that carries
     files, several at once, and calls the optional `UiHost.dropMaterials` per file; the extension
-    has none, so drops do nothing there. The chat box still attaches images and hands anything
-    else over. The preload's `dropMaterials(file)` takes the path from the dropped `File` with
+    has none, so files do nothing there. Pictures are not materials: the chat box and both boards
+    attach them to the question being written (Image attachments, below). The preload's `dropMaterials(file)` takes the path from the dropped `File` with
     `webUtils.getPathForFile`, never from a string the page passes (a made-up `File` has no path and
     is refused). Main's `materials-drop` grants it an id (`materials/grants.ts`, kept in
     `{userData}/config/materials.json`, the same id when the same path is dropped again) and returns
-    only `{ id, name, kind }`. Nothing is copied.
+    only `{ id, name, kind }`, never a path.
+  - **A short plain text file is copied, not read** (T147; the user, 2026-12-22: "single plain text files
+    can be copies too so models won't read it each time. it's mostly folders and pdfs that models may
+    need to read each time"). `copyableText` (`materials/store.ts`: UTF-8 text up to
+    `MAX_COPIED_CHARS`, 24,000) returns its text with the grant, the record keeps it as
+    `MaterialRef.text`, and `withCopiedFiles` puts it after the system prompt of every request of that
+    conversation, pinned: about a token per four characters each time, cached by the provider, in
+    place of a tool call and a second model step. Copies hold 48,000 characters together
+    (`MAX_COPIED_TOTAL_CHARS`); a file past that, and any folder, PDF or longer file, stays a link that
+    `materialIds` names. Dropping the file again replaces the copy.
   - **Reading starts by itself** (#146: fewer operations). A drop on the canvas puts a card centred
     at the drop point asking `dropQuestion` ("What is in ch3.pdf?"); a drop on an empty, idle chat
     box sends that question. A drop beside a typed draft or images only adds the chips.
@@ -1152,7 +1161,10 @@ A[3]` exchanges the two shapes and their names, so an index always names what st
   live, a new one paints correctly from its first frame, and there is no theme IPC. Hardcoded colours
   in a surface stylesheet break this, so use a token.
 - **Image attachments live inline on the user turn** (`Turn.attachments`, base64 in `{id}.json`, never
-  in the sidecar). The chat composer and the chat window's `ExpandPrompt` are the entry points (picker, paste, drop), and
+  in the sidecar). The chat composer, `ExpandPrompt`, both boards' composer (`CanvasDraft`) and a card's question
+  editor take them by paste or drop (the first two by picker too; T147). On a board, a picture pasted or dropped anywhere goes to
+  the open composer, or opens one (`useDraftPictures`); it stays with the card's question for all that continues it,
+  shows under the question (`CardPictures`), and one sent with no words asks `imagesQuestion`. And
   an expansion keeps its images on `ExpansionNode.attachments`; the lookup popup's paste still means OCR. The renderer re-encodes to a JPEG under 1568px, which also strips EXIF, and
   `ProviderMessage.images` carries them to `provider.ts`, where they become SDK `file` parts on the one
   OpenAI-compatible route. `chat-send` and `chat-expand` run `fitImagesToSupport`: on a model the catalog says is

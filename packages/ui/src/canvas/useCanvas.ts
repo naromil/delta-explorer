@@ -7,6 +7,7 @@
  * line: what a request sends is found by walking a card's session.
  */
 import type { AnswerLength } from '@delta/core/answer-length'
+import type { ImageAttachment } from '@delta/core/attachments'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type {
   CanvasAxes,
@@ -33,7 +34,7 @@ import {
   withoutField,
   withSizeFixed
 } from '@delta/core/canvas'
-import { answerRoom, estimateWords } from '@delta/core/card-words'
+import { answerRoom, besidePictures, estimateWords } from '@delta/core/card-words'
 import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
 import { toFreeBoard, toLinearBoard } from '@delta/core/canvas-board'
 import type { CanvasPatch, CanvasPatchDirection } from '@delta/core/canvas-history'
@@ -91,7 +92,13 @@ import {
   transformInTurns,
   transformRequest
 } from '@delta/core/transform'
-import { materialIds, soundMaterials, withMaterials, withoutMaterial } from '@delta/core/materials'
+import {
+  materialIds,
+  soundMaterials,
+  withCopiedFiles,
+  withMaterials,
+  withoutMaterial
+} from '@delta/core/materials'
 import { isAnchoredRange } from '../lib/markdown'
 import { guidanceAnchor, guidanceTarget, titleOf } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
@@ -400,6 +407,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     return current !== null && current.handles(docRef.current.layout)
   }, [])
 
+  const picturesRefused = useCallback(
+    (): string | null => (asksElsewhere() ? 'Pictures cannot be sent to this web chat.' : null),
+    [asksElsewhere]
+  )
+
   /** Hands a request to the asker; its events reach the canvas as the host's would. */
   const askElsewhere = useCallback(
     (requestId: string, request: CanvasAskRequest): void => {
@@ -446,7 +458,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (messages) {
         // A card the model added may still draw, but does not branch further on its own.
         host.send({
-          messages,
+          messages: withCopiedFiles(messages, metaRef.current.materials),
           requestId,
           role: 'chat',
           canvas: { explore: !card.spawned },
@@ -461,9 +473,13 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
 
   /** The words a card's answer is asked for: what its size holds, on the free board only (T149). */
   const wordsFor = useCallback(
-    (card: CanvasCard, question: string): number | undefined =>
+    (card: CanvasCard, question: string, pictures = 0): number | undefined =>
       isFree
-        ? estimateWords(answerRoom(card), flattenMarkdown(question).length, cardText())
+        ? estimateWords(
+            besidePictures(answerRoom(card), pictures),
+            flattenMarkdown(question).length,
+            cardText()
+          )
         : undefined,
     [isFree]
   )
@@ -476,13 +492,13 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         return
       }
       const { turns, layout } = docRef.current
-      const question = turns.find((turn) => turn.id === card.userTurnId)?.content ?? ''
+      const asked = turns.find((turn) => turn.id === card.userTurnId)
       const messages = messageCardRequest(
         layout.cards,
         layout.links,
         turns,
         card,
-        wordsFor(card, question)
+        wordsFor(card, asked?.content ?? '', asked?.attachments?.length)
       )
       // The model hears how the user has treated the cards it added before, to judge whether one is
       // welcome, and on the free board how far each side would place it: the linear board picks the
@@ -514,7 +530,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       if (messages) {
         // It may draw, in its answer or in a card of its own, but does not branch further.
         host.expand({
-          messages,
+          messages: withCopiedFiles(messages, metaRef.current.materials),
           requestId,
           role: 'chat',
           canvas: { explore: false },
@@ -531,7 +547,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       target: ExpansionTarget,
       prompt: string | undefined,
       answerLength: AnswerLength | undefined,
-      words: number | undefined
+      words: number | undefined,
+      pictures: ImageAttachment[] | undefined
     ): ProviderMessage[] | null => {
       const { turns, layout } = docRef.current
       return expansionCardRequest(
@@ -542,7 +559,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         target,
         prompt,
         answerLength,
-        words
+        words,
+        pictures
       )
     },
     []
@@ -554,7 +572,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       target: ExpansionTarget,
       prompt: string | undefined,
       placement: CanvasExpandPlacement,
-      answerLength?: AnswerLength
+      answerLength?: AnswerLength,
+      pictures?: ImageAttachment[]
     ): ExpandOutcome => {
       const turn = docRef.current.turns.find((item) => item.id === turnId)
       if (!turn) return { ok: false, reason: 'turn-not-found' }
@@ -569,7 +588,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         target,
         expansionId,
         prompt,
-        undefined,
+        pictures,
         answerLength
       )
       if (!insertion.ok) return { ok: false, reason: insertion.reason }
@@ -590,7 +609,14 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       const elsewhere = asksElsewhere()
       const messages = elsewhere
         ? null
-        : expansionMessages(turn, target, prompt, answerLength, wordsFor(card, prompt ?? ''))
+        : expansionMessages(
+            turn,
+            target,
+            prompt,
+            answerLength,
+            wordsFor(card, prompt ?? '', pictures?.length),
+            pictures
+          )
       if (!elsewhere && !messages) return { ok: false, reason: 'turn-not-found' }
 
       expansionCounterRef.current += 1
@@ -632,13 +658,13 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         if (card?.kind !== 'message') return null
         // Asked again as it was first asked: with its answer still blank.
         const before = turns.map((item) => (item.id === turn.id ? { ...item, content: '' } : item))
-        const question = turns.find((item) => item.id === card.userTurnId)?.content ?? ''
+        const question = turns.find((item) => item.id === card.userTurnId)
         asked = messageCardRequest(
           layout.cards,
           layout.links,
           before,
           card,
-          wordsFor(card, question)
+          wordsFor(card, question?.content ?? '', question?.attachments?.length)
         )
       } else {
         const location = findExpansionInTurns(turns, scope.expansionId)
@@ -656,10 +682,12 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           target,
           node.prompt,
           node.answerLength,
-          wordsFor(card, node.prompt ?? '')
+          wordsFor(card, node.prompt ?? '', node.attachments?.length),
+          node.attachments
         )
       }
       if (!asked) return null
+      asked = withCopiedFiles(asked, metaRef.current.materials)
       if (!placed) return [...asked, { role: 'assistant', content: source }]
       // On the free board the guidance pass picks each mark's side, so it hears how far each lands.
       const owner = layout.cards.find((item) =>
@@ -886,7 +914,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       spawned: CanvasSpawnedForm = {},
       unfixed: CanvasAxes = BOTH_AXES,
       centred = false,
-      answerLength?: AnswerLength
+      answerLength?: AnswerLength,
+      pictures?: ImageAttachment[]
     ): string => {
       const userTurnId = allocateTurnId()
       const turnId = allocateTurnId()
@@ -913,7 +942,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
             role: 'user',
             content: question,
             expansions: [],
-            ...(answerLength ? { answerLength } : {})
+            ...(answerLength ? { answerLength } : {}),
+            ...(pictures?.length ? { attachments: pictures } : {})
           },
           { id: turnId, role: 'assistant', content: '', expansions: [] }
         ],
@@ -1229,7 +1259,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
               target,
               location.node.prompt,
               location.node.answerLength,
-              wordsFor(card, location.node.prompt ?? '')
+              wordsFor(card, location.node.prompt ?? '', location.node.attachments?.length),
+              location.node.attachments
             )
         if (!elsewhere && !messages) return
         removeCards(dependents)
@@ -1260,16 +1291,18 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   )
 
   const editCard = useCallback(
-    (id: string, question: string): void => {
+    (id: string, question: string, pictures?: ImageAttachment[]): void => {
       const card = docRef.current.layout.cards.find((item) => item.id === id)
       if (!card || card.kind === 'note' || card.kind === 'page') return
+      // Left out, the pictures sent with the question stay; an empty list takes them off.
+      const sent = pictures && { attachments: pictures.length > 0 ? pictures : undefined }
       updateDoc((prev) => ({
         ...prev,
         turns:
           card.kind === 'expansion'
-            ? updateExpansion(prev.turns, card.expansionId, { prompt: question })
+            ? updateExpansion(prev.turns, card.expansionId, { prompt: question, ...sent })
             : prev.turns.map((turn) =>
-                turn.id === card.userTurnId ? { ...turn, content: question } : turn
+                turn.id === card.userTurnId ? { ...turn, content: question, ...sent } : turn
               ),
         layout: {
           ...prev.layout,
@@ -1287,13 +1320,14 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
    * The card asked again keeps its answer and all that hangs from it. Null when it cannot.
    */
   const branchCard = useCallback(
-    (id: string, question: string): string | null => {
+    (id: string, question: string, pictures?: ImageAttachment[]): string | null => {
       const { turns, layout } = docRef.current
       const card = layout.cards.find((item) => item.id === id)
       if (!card || card.kind === 'note' || card.kind === 'page') return null
       const { x, y } = card.rect
       const { w } = openCardSize(card)
       if (card.kind === 'message') {
+        const asked = turns.find((turn) => turn.id === card.userTurnId)
         return ask(
           { x, y, w, h: DEFAULT_MESSAGE_SIZE.h },
           question,
@@ -1307,7 +1341,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           {},
           BOTH_AXES,
           false,
-          turns.find((turn) => turn.id === card.userTurnId)?.answerLength
+          asked?.answerLength,
+          pictures ?? asked?.attachments
         )
       }
       const location = findExpansionInTurns(turns, card.expansionId)
@@ -1327,7 +1362,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           unfixed: BOTH_AXES,
           ...(card.side ? { side: card.side } : {})
         },
-        node.answerLength
+        node.answerLength,
+        pictures ?? node.attachments
       )
       return result.ok ? (result.cardId ?? null) : null
     },
@@ -1925,6 +1961,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     regenerateCard,
     editCard,
     branchCard,
+    picturesRefused,
     removeItems
   }
 }

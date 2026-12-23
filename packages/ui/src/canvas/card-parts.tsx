@@ -1,6 +1,14 @@
 /** Pieces of a card's face that the linear board's cards and the free board's share. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import type { ImageAttachment } from '@delta/core/attachments'
+import { imagesQuestion } from '@delta/core/attachments'
+import { AttachedImages } from '../conversation/AttachedImages'
+import { useImageAttachments } from '../conversation/useImageAttachments'
 import { selectingIn } from '../lib/editable'
+import { attachmentSrc } from '../lib/image-attachments'
+import { pastedFiles, splitPictures } from '../lib/materials-drop'
+
+const NO_PICTURES: ImageAttachment[] = []
 
 export const CARD_KIND_LABEL = {
   message: 'Question',
@@ -36,22 +44,31 @@ export function ActionIcon({ children }: { children: React.ReactNode }): React.J
 
 export function CardQuestionEditor({
   question,
+  pictures = NO_PICTURES,
+  picturesRefused,
   placeholder,
   optional,
   onSubmit,
   onCancel
 }: {
   question: string
+  /** The pictures sent with it, which can be taken off here or joined by more (T147). */
+  pictures?: ImageAttachment[]
+  picturesRefused: () => string | null
   placeholder: string
   /** An expansion may ask nothing in particular, which explains its term. */
   optional: boolean
-  onSubmit: (question: string) => void
+  onSubmit: (question: string, pictures: ImageAttachment[]) => void
   onCancel: () => void
 }): React.JSX.Element {
   const [draft, setDraft] = useState(question)
+  const [images, setImages] = useState(pictures)
+  const { notice, busy, addFiles } = useImageAttachments(images, setImages, picturesRefused)
   const inputRef = useRef<HTMLTextAreaElement>(null)
-  const trimmed = draft.trim()
-  const ready = optional || trimmed !== ''
+  // An expansion explains its term with no words of its own; a message has to ask something.
+  const asked =
+    draft.trim() || (optional || images.length === 0 ? '' : imagesQuestion(images.length))
+  const ready = (optional || asked !== '') && !busy
 
   // Not autoFocus: that scrolls the clipped plane, which only the viewport may move.
   useEffect(() => {
@@ -62,7 +79,7 @@ export function CardQuestionEditor({
       className="canvas-card-edit"
       onSubmit={(e) => {
         e.preventDefault()
-        if (ready) onSubmit(trimmed)
+        if (ready) onSubmit(asked, images)
       }}
     >
       <textarea
@@ -72,6 +89,12 @@ export function CardQuestionEditor({
         placeholder={placeholder}
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
+        onPaste={(e) => {
+          const files = pastedFiles(e.nativeEvent)
+          if (files.length === 0 || splitPictures(files).others.length > 0) return
+          e.preventDefault()
+          void addFiles(files)
+        }}
         onKeyDown={(e) => {
           if (e.key === 'Escape') {
             e.preventDefault()
@@ -79,11 +102,20 @@ export function CardQuestionEditor({
             onCancel()
           } else if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
             e.preventDefault()
-            if (ready) onSubmit(trimmed)
+            if (ready) onSubmit(asked, images)
           }
         }}
       />
+      <AttachedImages
+        images={images}
+        onRemove={(index) => setImages((prev) => prev.filter((_, i) => i !== index))}
+      />
       <div className="canvas-draft-actions">
+        {notice ? (
+          <span className="canvas-draft-hint" role="status">
+            {notice}
+          </span>
+        ) : null}
         <button type="button" className="btn btn--sm" onClick={onCancel}>
           Cancel
         </button>
@@ -147,5 +179,38 @@ export function CardQuestion({
     >
       <span ref={textRef}>{text}</span>
     </p>
+  )
+}
+
+/**
+ * The pictures sent with a question, in one row under it. The row's height is fixed, so nothing
+ * moves when they are decoded; a click or Enter shows one at the card's whole width, or back.
+ */
+export function CardPictures({
+  images,
+  onResize
+}: {
+  images: readonly ImageAttachment[]
+  onResize: () => void
+}): React.JSX.Element {
+  const [open, setOpen] = useState<number | null>(null)
+  return (
+    <div className="canvas-card-pictures">
+      {images.map((image, index) => (
+        <button
+          key={index}
+          type="button"
+          className={open === index ? 'is-open' : undefined}
+          aria-expanded={open === index}
+          title={open === index ? 'Show it small' : `${image.name}: show it large`}
+          onClick={() => {
+            setOpen(open === index ? null : index)
+            onResize()
+          }}
+        >
+          <img src={attachmentSrc(image)} alt={image.name} draggable={false} />
+        </button>
+      ))}
+    </div>
   )
 }

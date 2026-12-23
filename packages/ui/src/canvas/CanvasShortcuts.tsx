@@ -87,7 +87,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
         what: 'The next width preset; the height refits'
       },
       { keys: ['Ctrl', 'C'], what: 'Copy as markdown' },
-      { keys: ['Ctrl', 'V'], what: 'Paste text as a note after it' },
+      { keys: ['Ctrl', 'V'], what: 'Paste text as a note after it, or a picture into a question' },
       { keys: ['Delete'], what: 'Delete' },
       { keys: ['Ctrl', 'Z'], what: 'Undo; add Shift to redo' },
       { keys: ['O'], what: 'Outline of every card' },

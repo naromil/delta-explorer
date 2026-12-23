@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
+  MAX_COPIED_CHARS,
+  MAX_COPIED_TOTAL_CHARS,
   MAX_MATERIALS,
   dropQuestion,
   materialIds,
   soundMaterials,
+  withCopiedFiles,
   withMaterials,
   withoutMaterial
 } from '../src/materials'
@@ -76,5 +79,53 @@ describe('conversation materials (T77)', () => {
     expect(state.materials).toEqual([pdf])
     expect(linearRecordOf({ ...chat, source: 'chat' }, state).materials).toEqual([pdf])
     expect(linearRecordOf({ ...chat, source: 'chat' }, { turns: [] }).materials).toBeUndefined()
+  })
+})
+
+describe('plain text files copied into a conversation (T147)', () => {
+  const copy = (id: string, text: string): MaterialRef => ({
+    id,
+    name: `${id}.md`,
+    kind: 'file',
+    text
+  })
+
+  it('keeps a copy of a file, never of a folder, a blank or an overlong text', () => {
+    expect(soundMaterials([copy('a', 'Notes')])).toEqual([copy('a', 'Notes')])
+    expect(soundMaterials([{ ...notes, text: 'x' }])).toEqual([notes])
+    for (const text of [' ', 'x'.repeat(MAX_COPIED_CHARS + 1), 7]) {
+      expect(soundMaterials([{ ...pdf, text }])).toEqual([pdf])
+    }
+  })
+
+  it('leaves a file past what the copies may hold together to be read where it is', () => {
+    const full = 'x'.repeat(MAX_COPIED_CHARS)
+    const files = Array.from({ length: MAX_COPIED_TOTAL_CHARS / MAX_COPIED_CHARS + 1 }, (_, i) =>
+      copy(`m${i}`, full)
+    )
+    const kept = withMaterials([], files)
+    expect(kept.map((item) => item.text !== undefined)).toEqual([true, true, false])
+    expect(materialIds(kept)).toEqual(['m2'])
+  })
+
+  it('takes the newer text of a file dropped again', () => {
+    expect(withMaterials([copy('n', 'old'), pdf], [copy('n', 'new')])).toEqual([
+      pdf,
+      copy('n', 'new')
+    ])
+  })
+
+  it('sends the copies once, after the system prompt, and pinned', () => {
+    const messages = [
+      { role: 'system', content: 's' },
+      { role: 'user', content: 'q' }
+    ]
+    expect(withCopiedFiles(messages, [pdf])).toBe(messages)
+    expect(withCopiedFiles(messages, undefined)).toBe(messages)
+    const sent = withCopiedFiles(messages, [pdf, copy('a', 'Entropy rises.')])
+    expect(sent.map((message) => message.role)).toEqual(['system', 'user', 'user'])
+    expect(sent[1].pinned).toBe(true)
+    expect(sent[1].content).toContain('<file name="a.md">\nEntropy rises.\n</file>')
+    expect(sent[1].content).not.toContain('ch3.pdf')
   })
 })

@@ -6,6 +6,7 @@ import type {
   CanvasRect,
   CanvasSide
 } from '@delta/core/canvas'
+import type { ImageAttachment } from '@delta/core/attachments'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../../conversation/Markdown'
@@ -20,6 +21,7 @@ import type { CanvasCardStatus } from '../CanvasCardView'
 import {
   ActionIcon,
   CARD_KIND_LABEL,
+  CardPictures,
   CardQuestion,
   CardQuestionEditor,
   Skeleton
@@ -38,7 +40,8 @@ export interface CanvasCardActions {
   /** `viaKey`: Shift+R, which always asks first; the button asks only when later cards would go. */
   onRegenerate: (id: string, viaKey?: boolean) => void
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
-  onEdit: (id: string, question: string) => boolean | Promise<boolean>
+  onEdit: (id: string, question: string, pictures: ImageAttachment[]) => boolean | Promise<boolean>
+  picturesRefused: () => string | null
   onDelete: (id: string) => void
   /** The keyboard's way to the `+`; a pointer goes through `onContinueStart`. */
   onContinue: (id: string, side: CanvasSide) => void
@@ -63,6 +66,8 @@ interface CanvasCardViewProps extends CanvasCardActions {
   caption: string
   /** The question typed about an expanded term; a message's caption is its question. */
   question?: string
+  /** The pictures sent with the question (T147). */
+  pictures?: ImageAttachment[]
   answer: string
   expansions: ExpansionNode[]
   highlights?: TextHighlight[]
@@ -103,7 +108,7 @@ const COPIED_MS = 1500
 
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
-  const { marks, title, rewriting, onGuidance } = props
+  const { marks, title, rewriting, onGuidance, pictures, picturesRefused } = props
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
@@ -455,8 +460,10 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
                   : 'Your question'
               }
               onCancel={finishEditing}
-              onSubmit={(question) => {
-                void Promise.resolve(onEdit(card.id, question)).then((edited) => {
+              pictures={pictures}
+              picturesRefused={picturesRefused}
+              onSubmit={(question, pictures) => {
+                void Promise.resolve(onEdit(card.id, question, pictures)).then((edited) => {
                   if (edited) finishEditing()
                 })
               }}
@@ -466,6 +473,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
             // in it can be selected, expanded or marked.
             <div className="message-content" inert={rewriting === 'writing'}>
               {asked ? <CardQuestion text={asked} onResize={refit} /> : null}
+              {pictures ? <CardPictures images={pictures} onResize={refit} /> : null}
               {waiting ? (
                 activity ? (
                   <>

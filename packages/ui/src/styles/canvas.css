@@ -481,6 +481,52 @@
   color: var(--text-1);
 }
 
+/* The pictures sent with the question (T147); `card-words.ts` counts this row's height. */
+.canvas-card-pictures {
+  display: flex;
+  gap: 8px;
+  margin: 0 0 10px;
+}
+
+.canvas-card-pictures button {
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 96px;
+  padding: 0;
+  overflow: hidden;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  cursor: zoom-in;
+}
+
+.canvas-card-pictures button:hover,
+.canvas-card-pictures button:focus-visible {
+  border-color: var(--border-strong);
+}
+
+.canvas-card-pictures img {
+  display: block;
+  max-width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.canvas-card-pictures:has(.is-open) {
+  flex-wrap: wrap;
+}
+
+.canvas-card-pictures button.is-open {
+  flex: 0 0 100%;
+  height: auto;
+  cursor: zoom-out;
+}
+
+.canvas-card-pictures button.is-open img {
+  width: 100%;
+  height: auto;
+}
+
 /* Text size on cards, set in Settings (#183): the root's `data-card-text`, 14 px when unset. */
 :root {
   --card-text: 14px;

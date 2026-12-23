@@ -10,6 +10,11 @@ export function attachmentImages(attachments: ImageAttachment[] | undefined): Im
   return (attachments ?? []).map(({ mediaType, data }) => ({ mediaType, data }))
 }
 
+/** What a card asks when pictures were sent with no words (T147), as a drop asks (`dropQuestion`). */
+export function imagesQuestion(count: number): string {
+  return count === 1 ? 'What is in this picture?' : 'What is in these pictures?'
+}
+
 export const MAX_ATTACHMENTS_PER_MESSAGE = 4
 /** Long-edge limit the renderer scales to; also keeps records and requests small. */
 export const MAX_IMAGE_EDGE = 1568

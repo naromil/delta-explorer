@@ -14,10 +14,11 @@ import {
 } from '@delta/ui/conversation'
 import type { ExpandRequest, HighlightRequest, TransformHandler } from '@delta/ui/conversation'
 import { useStickToBottom } from '@delta/ui/lib/stick-to-bottom'
-import { attachmentSrc } from '@delta/ui/lib/image-attachments'
-import { pastedFiles, useMaterialsDrop } from '@delta/ui/lib/materials-drop'
+import { pastedFiles, splitPictures, useMaterialsDrop } from '@delta/ui/lib/materials-drop'
+import type { DropPoint } from '@delta/ui/lib/materials-drop'
 import {
   AnswerLengthChip,
+  AttachedImages,
   ANSWER_LENGTH_KEYS_HINT,
   handleAnswerLengthKey,
   MaterialChips
@@ -143,15 +144,18 @@ function Conversation({
    * step after the drop (#146). A drop beside a draft only adds them; the draft asks.
    */
   const materialsDropped = useCallback(
-    (items: MaterialRef[]): void => {
+    (items: MaterialRef[], _point: DropPoint, withPictures: boolean): void => {
       onMaterialsAdded?.(items)
-      if (input.trim() !== '' || attachments.length > 0 || attaching || loading) return
+      // The pictures of the same drop are still being attached: the question they are for asks.
+      if (withPictures || input.trim() !== '' || attachments.length > 0 || attaching || loading)
+        return
       pin()
       onSend(dropQuestion(items))
     },
     [attaching, attachments.length, input, loading, onMaterialsAdded, onSend, pin]
   )
-  const materialsDrop = useMaterialsDrop(materialsDropped, showAttachNotice)
+  const attachPictures = useCallback((files: File[]): void => void addFiles(files), [addFiles])
+  const materialsDrop = useMaterialsDrop(materialsDropped, showAttachNotice, attachPictures)
   const [exporting, setExporting] = useState(false)
   const [exported, setExported] = useState(false)
   const [toolbarError, setToolbarError] = useState<string | null>(null)
@@ -332,11 +336,9 @@ function Conversation({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>): void => {
     e.preventDefault()
     const files = Array.from(e.dataTransfer.files)
-    // Images still attach to the message; anything else (a PDF, notes, a folder) is materials.
-    const images = files.filter((f) => f.type.startsWith('image/'))
-    const others = files.filter((f) => !f.type.startsWith('image/'))
-    if (images.length > 0) void addFiles(images)
-    if (others.length > 0 && onMaterialsAdded) materialsDrop.onDrop(e, others)
+    // Pictures attach to the message; anything else (a PDF, notes, a folder) is materials, which a
+    // chat without them leaves alone.
+    materialsDrop.onDrop(e, onMaterialsAdded ? files : splitPictures(files).pictures)
   }
 
   const handleFilePicked = (e: React.ChangeEvent<HTMLInputElement>): void => {
@@ -725,27 +727,10 @@ function Conversation({
             onRemove={onMaterialRemove}
           />
         )}
-        {attachments.length > 0 && (
-          <div className="composer-attachments">
-            {attachments.map((attachment, index) => (
-              <div key={index} className="composer-attachment">
-                <img
-                  src={attachmentSrc(attachment)}
-                  alt={attachment.name}
-                  title={attachment.name}
-                />
-                <button
-                  type="button"
-                  className="composer-attachment-remove"
-                  aria-label={`Remove ${attachment.name}`}
-                  onClick={() => onAttachmentsChange((prev) => prev.filter((_, i) => i !== index))}
-                >
-                  ×
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
+        <AttachedImages
+          images={attachments}
+          onRemove={(index) => onAttachmentsChange((prev) => prev.filter((_, i) => i !== index))}
+        />
         <div className="composer-box" onDragOver={(e) => e.preventDefault()} onDrop={handleDrop}>
           <input
             ref={fileInputRef}
