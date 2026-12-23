@@ -117,6 +117,23 @@ describe('reading belief notes', () => {
     expect(userTextsOf(conversation('c', 'mine', 'asked too'))).toEqual(['mine', 'asked too'])
   })
 
+  it('leaves out questions the assistant wrote on a mark or a card it added', () => {
+    const record = conversation('c', 'mine', 'offered')
+    const [question, answer] = record.state.turns
+    const marks = [
+      {
+        start: 0,
+        end: 1,
+        kind: 'gray-area' as const,
+        question: 'offered',
+        status: 'expanded' as const
+      }
+    ]
+    const host = question.expansions.length > 0 ? question : answer
+    host.marks = marks
+    expect(userTextsOf(record)).toEqual(['mine'])
+  })
+
   it('keeps only quotes found in what the user wrote in the conversation each cites', async () => {
     const verified = await verifiedBeliefs(readBeliefNotes(memories()))
     expect(verified).toHaveLength(1)

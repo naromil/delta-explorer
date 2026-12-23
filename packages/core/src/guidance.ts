@@ -1,7 +1,8 @@
 /**
  * Guidance marks: after an answer, a second pass points the user at a few of its passages, a
- * gray area (where the material stops) or a conflict (where it pushes against what the reader
- * likely thinks), so they need less of their own judgement to know what to explore. A mark is
+ * gray area (where the answer stops short of what the source or the subject holds) or a conflict
+ * (a way out of the topic, or against something the user believes), so they need less of their own
+ * judgement to know what to explore. A mark is
  * a decoration on the answer, by offsets like a highlight, on a range an expansion could take:
  * Expand opens an expansion there, Silence hides it. Both outcomes stay on the answer for the
  * curator, and tell the next pass on the same canvas what was welcome (`guidanceHistory`). The same
@@ -404,6 +405,22 @@ export function openGuidanceMarks(marks: GuidanceMark[] | undefined): GuidanceMa
   return (marks ?? []).filter((mark) => mark.status === 'open')
 }
 
+/**
+ * Whether `question`, asked on an answer with `marks`, is the one a mark offered there: the
+ * assistant's words, which the user followed but did not write. Nothing may take such a question
+ * for a sign of how they ask or what they know, or the notes about them drift toward the
+ * assistant's own way of asking.
+ */
+export function offeredByMark(marks: GuidanceMark[] | undefined, question?: string): boolean {
+  const asked = clip(question, QUESTION_LIMIT)
+  return (
+    asked !== '' &&
+    (marks ?? []).some(
+      (mark) => mark.status === 'expanded' && clip(mark.question, QUESTION_LIMIT) === asked
+    )
+  )
+}
+
 /** What the user did with the guidance on `source`, as plain passages for the curator. */
 export function guidanceOutcomes(
   source: string,
@@ -412,6 +429,8 @@ export function guidanceOutcomes(
   passage: string
   kind: GuidanceKind
   status: Exclude<GuidanceStatus, 'open'>
+  /** What the mark offered to ask: without it a silenced passage does not say what was turned down. */
+  question: string
   /** The belief note a Delta mark pushed against, when it named one. */
   belief?: string
 }> {
@@ -419,7 +438,8 @@ export function guidanceOutcomes(
     if (mark.status === 'open') return []
     const passage = flattenMarkdown(source.slice(mark.start, mark.end)).replace(/\s+/g, ' ').trim()
     const belief = mark.belief ? { belief: mark.belief.ref } : {}
-    return passage ? [{ passage, kind: mark.kind, status: mark.status, ...belief }] : []
+    const { kind, status, question } = mark
+    return passage ? [{ passage, kind, status, question, ...belief }] : []
   })
 }
 

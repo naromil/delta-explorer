@@ -74,7 +74,8 @@ describe('KB store', () => {
       lastError: null,
       failedAttempts: 0,
       lastChanges: [{ title: 'Recursion', summary: 'Noted that base cases are shaky.' }],
-      lastDreamAt: '2026-10-24T12:00:00.000Z'
+      lastDreamAt: '2026-10-24T12:00:00.000Z',
+      questionsSorted: true
     })
     expect(loadKbState()).toEqual({
       lastRunAt: '2026-10-24T12:00:00.000Z',
@@ -83,7 +84,8 @@ describe('KB store', () => {
       lastError: null,
       failedAttempts: 0,
       lastChanges: [{ title: 'Recursion', summary: 'Noted that base cases are shaky.' }],
-      lastDreamAt: '2026-10-24T12:00:00.000Z'
+      lastDreamAt: '2026-10-24T12:00:00.000Z',
+      questionsSorted: true
     })
   })
 

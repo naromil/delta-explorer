@@ -852,7 +852,11 @@ A[3]` exchanges the two shapes and their names, so an index always names what st
   there, clear of other cards (right and medium by default); the size is only where the card starts,
   as it grows to fit its answer. Silence marks it `silenced`; both
   save with `touchContent: true`, and `buildSingleMaterial` lists them under "Guidance marks the user
-  answered" for the curator. Settings → General → Guidance marks turns the marks off; the pass
+  answered" for the curator, each with the question it offered.
+  **A question the model wrote is never the user's words**: one from a mark (`offeredByMark`) reaches the curator as
+  "Offered by the assistant, and followed", one on a card the model added (`spawned`) as "Card the assistant added", and
+  neither counts in `userTextsOf`. Before that, dreams quoted them as the user's; `kb/own-questions.ts` puts
+  the conversations holding one back in the queue, once (`state.json → questionsSorted`), with only those questions unread. Settings → General → Guidance marks turns the marks off; the pass
   then asks only for the title and the notes flag.
   The same pass gives the answer a title of at most ten words (T83, _Convenient Interaction of
   Canvas_; `GUIDANCE_TITLE_WORDS`): the reply is `{"title", "marks"}` (`parseGuidanceReply` still

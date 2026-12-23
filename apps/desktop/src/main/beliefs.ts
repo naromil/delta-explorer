@@ -1,6 +1,8 @@
 import type { ConversationRecord } from '@delta/core/conversation'
 import { localDate } from '@delta/core/memory-notes'
-import type { ExpansionNode } from '@delta/core/rich-text'
+import type { ExpansionNode, GuidanceMark } from '@delta/core/rich-text'
+import { normalizeCanvasLayout } from '@delta/core/canvas'
+import { offeredByMark } from '@delta/core/guidance'
 import type { ProviderMessage } from '@delta/core/messages'
 import type { BeliefNote, BeliefOutcome } from '@delta/core/beliefs'
 import {
@@ -56,19 +58,36 @@ export function readBeliefNotes(root: string): BeliefNote[] {
   })
 }
 
-function collectPrompts(nodes: ExpansionNode[], texts: string[]): void {
+function collectPrompts(
+  nodes: ExpansionNode[],
+  marks: GuidanceMark[] | undefined,
+  texts: string[]
+): void {
   for (const node of nodes) {
-    if (node.prompt?.trim()) texts.push(node.prompt)
-    collectPrompts(node.children, texts)
+    if (node.prompt?.trim() && !offeredByMark(marks, node.prompt)) texts.push(node.prompt)
+    collectPrompts(node.children, node.marks, texts)
   }
 }
 
-/** What the user wrote in a conversation: their messages and the questions they typed on terms. */
+/** The questions the model wrote for cards it added itself, by turn. */
+function addedQuestions(record: ConversationRecord): Set<number> {
+  if (record.source !== 'canvas') return new Set()
+  const { cards } = normalizeCanvasLayout(record.canvas, record.state.turns)
+  return new Set(
+    cards.flatMap((card) => (card.kind === 'message' && card.spawned ? [card.userTurnId] : []))
+  )
+}
+
+/**
+ * What the user wrote in a conversation: their messages and the questions they typed on terms,
+ * never a question a mark offered or one on a card the model added.
+ */
 export function userTextsOf(record: ConversationRecord): string[] {
   const texts: string[] = []
+  const added = addedQuestions(record)
   for (const turn of record.state.turns) {
-    if (turn.role === 'user' && turn.content.trim()) texts.push(turn.content)
-    collectPrompts(turn.expansions, texts)
+    if (turn.role === 'user' && turn.content.trim() && !added.has(turn.id)) texts.push(turn.content)
+    collectPrompts(turn.expansions, turn.marks, texts)
   }
   return texts
 }

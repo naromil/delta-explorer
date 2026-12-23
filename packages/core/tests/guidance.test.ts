@@ -4,6 +4,7 @@ import {
   guidanceHistory,
   guidanceOutcomes,
   locateQuote,
+  offeredByMark,
   openGuidanceMarks,
   parseGuidanceReply,
   parseTitleReply,
@@ -276,9 +277,26 @@ describe('mark actions', () => {
     next = setGuidanceStatusInTurns(next, { turnId: 1 }, answer.indexOf('loses'), 'silenced')
     expect(openGuidanceMarks(next[0].marks)).toEqual([])
     expect(guidanceOutcomes(answer, next[0].marks)).toEqual([
-      { passage: 'a lock and its key', kind: 'conflict', status: 'expanded' },
-      { passage: 'loses', kind: 'gray-area', status: 'silenced' }
+      {
+        passage: 'a lock and its key',
+        kind: 'conflict',
+        status: 'expanded',
+        question: 'What next?'
+      },
+      { passage: 'loses', kind: 'gray-area', status: 'silenced', question: 'What next?' }
     ])
+  })
+
+  it('know a question a followed mark offered from one the user typed', () => {
+    const marks = [
+      mark(0, 7, { status: 'expanded', question: 'Which ones?' }),
+      mark(8, 13, { status: 'silenced', question: 'Lose what?' })
+    ]
+    expect(offeredByMark(marks, ' Which ones? ')).toBe(true)
+    expect(offeredByMark(marks, 'Lose what?')).toBe(false)
+    expect(offeredByMark(marks, 'which one do I need?')).toBe(false)
+    expect(offeredByMark(marks, undefined)).toBe(false)
+    expect(offeredByMark(undefined, 'Which ones?')).toBe(false)
   })
 
   it('tell the next pass what was explored and dismissed, and nothing about marks left open', () => {
@@ -513,6 +531,7 @@ describe('Delta marks that name a belief (#129)', () => {
         passage: 'a lock and its key',
         kind: 'conflict',
         status: 'silenced',
+        question: 'What next?',
         belief: 'beliefs/biology.md#enzymes-are-rigid'
       }
     ])

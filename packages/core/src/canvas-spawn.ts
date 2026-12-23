@@ -8,7 +8,7 @@
  */
 import type { CanvasArrangeResult } from './canvas-arrange'
 import type { CanvasCard, CanvasRect } from './canvas'
-import { CARD_WIDTHS, cardRects, rectClearOf, rectsOverlap } from './canvas'
+import { CARD_WIDTHS, cardRects, rectClearOf, rectsOverlap, withoutField } from './canvas'
 import type { AnswerLength } from './prompts'
 import { tidySelection } from './canvas-tidy'
 import type { TidyItems } from './canvas-tidy'
@@ -337,4 +337,22 @@ export function addedCardHistory(
     else history.left.push(name)
   }
   return history
+}
+
+/**
+ * The cards once the user asks card `id` as `question`: a card the model added is theirs from the
+ * moment they rewrite its question, and no longer counts as the model's. Asked again unchanged, it
+ * stays the model's.
+ */
+export function withQuestionRewritten(
+  cards: CanvasCard[],
+  turns: Turn[],
+  id: string,
+  question: string
+): CanvasCard[] {
+  return cards.map((card) => {
+    if (card.id !== id || card.kind !== 'message' || !card.spawned) return card
+    const asked = turns.find((turn) => turn.id === card.userTurnId)?.content.trim()
+    return asked === question.trim() ? card : withoutField(card, 'spawned')
+  })
 }

@@ -195,8 +195,9 @@ record, and resets `expansionIdCounter` past the max imported id.
   written. Error turns stay on disk but are omitted by `serializeForChat`, which also drops
   blank assistant placeholders.
 - The memories document base maintains itself in two stages (T91). After an answer, the pass that
-  marks it (`generateGuidance`) says whether the exchange is worth a note, and only then the notes
-  pass (`memory/notes.ts`) writes quick notes in the background; the answer itself only reads.
+  marks it (`generateGuidance`) also keeps a one-line note in its reply; the notes pass
+  (`memory/notes.ts`) follows in the background only when the user asked to have something
+  remembered, corrected or forgotten. The answer itself only reads.
   About once a day, the dream (`kb/maintenance.ts`) curates every conversation changed since the
   last one, reading only what is new in each (`kb/reviewed.json`), several conversations per
   `kb-maintenance` pass, and marks each fed once its pass finished, so an interrupted run keeps its

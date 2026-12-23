@@ -71,6 +71,8 @@ export interface KbPersistedState {
   lastChanges: KbChange[]
   /** When the last dream finished its whole queue (T91); the next is due about a day later. */
   lastDreamAt: string | null
+  /** Conversations read before the dream could tell the model's questions from the user's went back. */
+  questionsSorted: boolean
 }
 
 export function emptyKbState(): KbPersistedState {
@@ -81,7 +83,8 @@ export function emptyKbState(): KbPersistedState {
     lastError: null,
     failedAttempts: 0,
     lastChanges: [],
-    lastDreamAt: null
+    lastDreamAt: null,
+    questionsSorted: false
   }
 }
 
@@ -100,6 +103,7 @@ export function normalizeKbState(raw: unknown): KbPersistedState {
     lastError: isoOrNull(record.lastError),
     failedAttempts: count(record.failedAttempts),
     lastChanges: normalizeKbChanges(record.lastChanges),
-    lastDreamAt: isoOrNull(record.lastDreamAt)
+    lastDreamAt: isoOrNull(record.lastDreamAt),
+    questionsSorted: record.questionsSorted === true
   }
 }

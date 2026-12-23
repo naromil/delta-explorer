@@ -3,7 +3,7 @@ import type { CanvasCard } from '@delta/core/canvas'
 import type { CanvasRecord, ConversationRecord, Turn } from '@delta/core/conversation'
 import { migrateConversationRecord } from '@delta/core/conversation'
 import type { LegacyTurn } from '@delta/core/rich-text'
-import { buildSingleMaterial } from '../../src/main/kb/analysis'
+import { buildConversationMaterial, buildSingleMaterial } from '../../src/main/kb/analysis'
 
 function legacyRecord(turns: LegacyTurn[]): ConversationRecord {
   return {
@@ -333,5 +333,74 @@ describe('buildSingleMaterial', () => {
     const unplaced = buildSingleMaterial(canvasRecord(exchangeTurns(1, 2), []))
     expect(unplaced).toContain('question 1')
     expect(unplaced).toContain('answer 2')
+  })
+})
+
+describe('questions the assistant wrote', () => {
+  const offered = 'How do enzymes lose their shape?'
+  const answer: Turn = {
+    ...turn(3, 'assistant', 'Heat makes enzymes lose their shape.'),
+    marks: [
+      { start: 5, end: 10, kind: 'gray-area', question: offered, status: 'expanded' },
+      { start: 11, end: 18, kind: 'conflict', question: 'Who found them?', status: 'silenced' }
+    ],
+    expansions: [
+      {
+        id: 1,
+        start: 5,
+        end: 10,
+        originalText: 'makes',
+        answer: 'Bonds break.',
+        prompt: offered,
+        status: 'done',
+        folded: false,
+        children: []
+      },
+      {
+        id: 2,
+        start: 25,
+        end: 30,
+        originalText: 'their',
+        answer: 'The enzymes.',
+        prompt: 'whose?',
+        status: 'done',
+        folded: false,
+        children: []
+      }
+    ]
+  }
+  const added = messageCard('b', 2, 'a')
+  const record = canvasRecord(
+    [turn(2, 'user', 'enzymes?'), answer, ...exchangeTurns(2)],
+    [messageCard('a', 1), { ...added, spawned: true } as CanvasCard]
+  )
+
+  it('are never given as the words of the user', () => {
+    const text = buildSingleMaterial(record)
+    expect(text).toContain('- User: enzymes?')
+    expect(text).toContain('User asked: "whose?"')
+    expect(text).toContain(`Offered by the assistant, and followed: "${offered}"`)
+    expect(text).not.toContain(`User asked: "${offered}"`)
+    expect(text).toContain('- Card the assistant added: question 2')
+    expect(text).not.toContain('User: question 2')
+  })
+
+  it('say what a silenced mark had offered', () => {
+    expect(buildSingleMaterial(record)).toContain(
+      '- Silenced (conflict): "enzymes", offering "Who found them?"'
+    )
+  })
+
+  it('count as unread for a dream that took them for the user’s, and nothing else does', () => {
+    const { keys, offered: byModel } = buildConversationMaterial(record)
+    expect(byModel).toHaveLength(2)
+    const before = new Set(keys.filter((key) => !byModel.includes(key)))
+    const again = buildConversationMaterial(record, { reviewed: before })
+    expect(again.fresh).toBe(true)
+    expect(again.text).toContain('Card the assistant added: question 2')
+    expect(again.text).toContain(offered)
+    expect(again.text).not.toContain('whose?')
+    expect(again.text).not.toContain('Silenced')
+    expect(buildConversationMaterial(record, { reviewed: new Set(keys) }).fresh).toBe(false)
   })
 })

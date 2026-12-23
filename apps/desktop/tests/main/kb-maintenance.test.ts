@@ -41,6 +41,9 @@ vi.mock('../../src/main/conversations', () => ({
   listUnfedConversations: h.listUnfedConversations,
   onConversationSaved: h.onConversationSaved
 }))
+vi.mock('../../src/main/kb/own-questions', () => ({
+  reopenModelQuestions: () => Promise.resolve()
+}))
 vi.mock('../../src/main/kb/run', () => ({ runKbAnalysis: h.runKbAnalysis }))
 vi.mock('../../src/main/kb/store', () => ({
   loadKbState: h.loadKbState,

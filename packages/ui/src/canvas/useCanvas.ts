@@ -52,7 +52,8 @@ import {
   settleSpawns,
   soundSpawn,
   spawnRect,
-  spawnRole
+  spawnRole,
+  withQuestionRewritten
 } from '@delta/core/canvas-spawn'
 import type { GuidanceScope } from '@delta/core/guidance'
 import {
@@ -1223,7 +1224,11 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
             ? updateExpansion(prev.turns, card.expansionId, { prompt: question })
             : prev.turns.map((turn) =>
                 turn.id === card.userTurnId ? { ...turn, content: question } : turn
-              )
+              ),
+        layout: {
+          ...prev.layout,
+          cards: withQuestionRewritten(prev.layout.cards, prev.turns, id, question)
+        }
       }))
       regenerateCard(id)
     },

@@ -363,6 +363,15 @@ export async function markConversationKbFed(id: string, curatedUpdatedAt?: strin
   })
 }
 
+/** Puts a conversation the dream has read back in its queue. */
+export async function reopenForDream(id: string): Promise<void> {
+  await mutateConversation(id, (record) => {
+    if (!record.kbFed) return false
+    record.kbFed = false
+    return true
+  })
+}
+
 export async function listUnfedConversations(): Promise<ConversationMeta[]> {
   const all = await listConversations()
   return all.filter((m) => !m.kbFed)

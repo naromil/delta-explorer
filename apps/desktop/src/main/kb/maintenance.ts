@@ -15,6 +15,7 @@ import {
   nextDreamAt,
   selectUnfed
 } from '@delta/core/dream-schedule'
+import { reopenModelQuestions } from './own-questions'
 import { loadKbState, saveKbState } from './store'
 
 /**
@@ -168,6 +169,7 @@ async function runDream(): Promise<void> {
 
   try {
     const startedAt = dreamStartedAt ?? Date.now()
+    await reopenModelQuestions()
     const all = selectUnfed(await listUnfedConversations())
     // A stop landed while the queue was being read.
     if (generation !== lifecycle) return
@@ -218,7 +220,8 @@ async function runDream(): Promise<void> {
       failedAttempts: 0,
       lastChanges: result.conversationsAnalyzed > 0 ? result.changes : state.lastChanges,
       // The dream is over once its queue is; until then it continues shortly.
-      lastDreamAt: unfinished ? state.lastDreamAt : now
+      lastDreamAt: unfinished ? state.lastDreamAt : now,
+      questionsSorted: state.questionsSorted
     })
     if (unfinished) schedule(continueDelayMs(lastSaveAt, Date.now()))
     else {

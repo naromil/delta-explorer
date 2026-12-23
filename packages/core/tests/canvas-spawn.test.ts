@@ -19,7 +19,8 @@ import {
   spawnRect,
   settleSpawns,
   spawnRole,
-  untouchedSpawns
+  untouchedSpawns,
+  withQuestionRewritten
 } from '../src/canvas-spawn'
 import { withAddedCardHistory, withSpawnDistances } from '../src/canvas-request'
 import { buildCanvasAddedCardsNote, buildCanvasToolInstructions } from '../src/prompts'
@@ -447,5 +448,26 @@ describe('settling an answer and its cards', () => {
     if (!tidied.ok) return
     const blocker: CanvasCard = { kind: 'note', id: 'n', rect: tidied.cards[0].rect, text: '' }
     expect(settleSpawns(items([...cards, blocker]), 'a', new Set(['b']))).toEqual({ ok: false })
+  })
+})
+
+describe('a question rewritten on a card', () => {
+  const rect = { x: 0, y: 0, w: 400, h: 300 }
+  const added: CanvasCard = {
+    kind: 'message',
+    id: 'a',
+    rect,
+    userTurnId: 1,
+    turnId: 2,
+    spawned: true
+  }
+  const other: CanvasCard = { ...added, id: 'b', userTurnId: 3, turnId: 4 }
+  const turns: Turn[] = [{ id: 1, role: 'user', content: 'How does it scale?', expansions: [] }]
+
+  it('makes a card the model added the user’s, and asking it again unchanged does not', () => {
+    const [mine, untouched] = withQuestionRewritten([added, other], turns, 'a', 'does it scale?')
+    expect(mine).not.toHaveProperty('spawned')
+    expect(untouched).toBe(other)
+    expect(withQuestionRewritten([added], turns, 'a', ' How does it scale? ')).toEqual([added])
   })
 })
