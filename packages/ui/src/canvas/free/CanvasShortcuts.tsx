@@ -30,7 +30,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       {
         keys: ['Alt', '1', '2', '3'],
-        what: 'While asking: a brief, standard or detailed answer; Alt+0 lets the model choose'
+        what: 'While asking: a brief, standard or detailed answer; Alt+0 goes back to what the card holds'
       },
       {
         keys: ['Shift', 'R'],

@@ -12,6 +12,7 @@ import type {
   CanvasAxes,
   CanvasBoardKind,
   CanvasCard,
+  CanvasExpansionCard,
   CanvasLayout,
   CanvasLink,
   CanvasMessageCard,
@@ -32,6 +33,7 @@ import {
   withoutField,
   withSizeFixed
 } from '@delta/core/canvas'
+import { answerRoom, estimateWords } from '@delta/core/card-words'
 import type { CanvasFrameUpdate } from '@delta/core/canvas-arrange'
 import { toFreeBoard, toLinearBoard } from '@delta/core/canvas-board'
 import type { CanvasPatch, CanvasPatchDirection } from '@delta/core/canvas-history'
@@ -71,6 +73,7 @@ import {
   expansionSubtreeIds,
   finalizeTurns,
   findExpansionInTurns,
+  flattenMarkdown,
   insertExpansionInTurns,
   maxExpansionId,
   removeExpansionInTurns,
@@ -94,6 +97,7 @@ import { guidanceAnchor, guidanceTarget, titleOf } from '../lib/guidance'
 import { generateRequestId } from '../lib/request-id'
 import type { ExpandOutcome } from '../conversation/expand-outcome'
 import type { TransformHandler } from '../conversation/useExpansionContextMenu'
+import { cardText } from '../lib/card-text'
 import { useUiHost } from '../host'
 import type { ExportResult, StreamListener } from '../host'
 import type { ActivityLabels, ToolActivity } from '../lib/tool-activity'
@@ -455,6 +459,15 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
     [askElsewhere, host, syncStreaming]
   )
 
+  /** The words a card's answer is asked for: what its size holds, on the free board only (T149). */
+  const wordsFor = useCallback(
+    (card: CanvasCard, question: string): number | undefined =>
+      isFree
+        ? estimateWords(answerRoom(card), flattenMarkdown(question).length, cardText())
+        : undefined,
+    [isFree]
+  )
+
   const sendCard = useCallback(
     (card: CanvasCard): void => {
       if (card.kind !== 'message') return
@@ -463,7 +476,14 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         return
       }
       const { turns, layout } = docRef.current
-      const messages = messageCardRequest(layout.cards, layout.links, turns, card)
+      const question = turns.find((turn) => turn.id === card.userTurnId)?.content ?? ''
+      const messages = messageCardRequest(
+        layout.cards,
+        layout.links,
+        turns,
+        card,
+        wordsFor(card, question)
+      )
       // The model hears how the user has treated the cards it added before, to judge whether one is
       // welcome, and on the free board how far each side would place it: the linear board picks the
       // side by the traffic there (T142), so its requests carry no distances.
@@ -479,7 +499,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           : messages
       )
     },
-    [asksElsewhere, host, isFree, startSend]
+    [asksElsewhere, host, isFree, startSend, wordsFor]
   )
 
   /** An expansion's request, to the asker or the host. */
@@ -510,7 +530,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       turn: Turn,
       target: ExpansionTarget,
       prompt: string | undefined,
-      answerLength?: AnswerLength
+      answerLength: AnswerLength | undefined,
+      words: number | undefined
     ): ProviderMessage[] | null => {
       const { turns, layout } = docRef.current
       return expansionCardRequest(
@@ -520,7 +541,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         turn,
         target,
         prompt,
-        answerLength
+        answerLength,
+        words
       )
     },
     []
@@ -551,31 +573,32 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         answerLength
       )
       if (!insertion.ok) return { ok: false, reason: insertion.reason }
+      const cardId = crypto.randomUUID()
+      const card: CanvasExpansionCard = {
+        kind: 'expansion',
+        id: cardId,
+        rect: placement.rect,
+        turnId,
+        expansionId,
+        hostId: placement.hostId,
+        ...(placement.side ? { side: placement.side } : {}),
+        ...(placement.unfixed?.w || placement.unfixed?.h
+          ? { unfixed: { ...placement.unfixed } }
+          : {}),
+        ...(isFree ? { drawnHeight: placement.rect.h } : {})
+      }
       const elsewhere = asksElsewhere()
-      const messages = elsewhere ? null : expansionMessages(turn, target, prompt, answerLength)
+      const messages = elsewhere
+        ? null
+        : expansionMessages(turn, target, prompt, answerLength, wordsFor(card, prompt ?? ''))
       if (!elsewhere && !messages) return { ok: false, reason: 'turn-not-found' }
 
       expansionCounterRef.current += 1
-      const cardId = crypto.randomUUID()
       updateDoc((prev) => ({
         turns: insertion.turns,
         layout: {
           ...prev.layout,
-          cards: [
-            ...prev.layout.cards,
-            {
-              kind: 'expansion',
-              id: cardId,
-              rect: placement.rect,
-              turnId,
-              expansionId,
-              hostId: placement.hostId,
-              ...(placement.side ? { side: placement.side } : {}),
-              ...(placement.unfixed?.w || placement.unfixed?.h
-                ? { unfixed: { ...placement.unfixed } }
-                : {})
-            }
-          ]
+          cards: [...prev.layout.cards, card]
         }
       }))
       startExpand(expansionId, messages, {
@@ -588,7 +611,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       requestSave(true)
       return { ok: true, cardId }
     },
-    [asksElsewhere, expansionMessages, requestSave, startExpand, updateDoc]
+    [asksElsewhere, expansionMessages, isFree, requestSave, startExpand, updateDoc, wordsFor]
   )
 
   /**
@@ -609,7 +632,14 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         if (card?.kind !== 'message') return null
         // Asked again as it was first asked: with its answer still blank.
         const before = turns.map((item) => (item.id === turn.id ? { ...item, content: '' } : item))
-        asked = messageCardRequest(layout.cards, layout.links, before, card)
+        const question = turns.find((item) => item.id === card.userTurnId)?.content ?? ''
+        asked = messageCardRequest(
+          layout.cards,
+          layout.links,
+          before,
+          card,
+          wordsFor(card, question)
+        )
       } else {
         const location = findExpansionInTurns(turns, scope.expansionId)
         const card = layout.cards.find(
@@ -625,7 +655,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
           turn,
           target,
           node.prompt,
-          node.answerLength
+          node.answerLength,
+          wordsFor(card, node.prompt ?? '')
         )
       }
       if (!asked) return null
@@ -640,7 +671,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         isFree && owner ? withSpawnDistances(asked, layout.cards, owner.id) : asked
       return [...withGuidanceHistory(withDistances, turns), { role: 'assistant', content: source }]
     },
-    [isFree]
+    [isFree, wordsFor]
   )
 
   /** Answers already sent to `host.titleAnswer` this session, by scope and text: asked once. */
@@ -870,7 +901,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
         ...(spawned.spawned ? { spawned: true as const } : {}),
         ...(spawned.relation ? { relation: spawned.relation } : {}),
         ...(unfixed.w || unfixed.h ? { unfixed: { ...unfixed } } : {}),
-        ...(centred && (unfixed.w || unfixed.h) ? { centred: true as const } : {})
+        ...(centred && (unfixed.w || unfixed.h) ? { centred: true as const } : {}),
+        ...(isFree ? { drawnHeight: rect.h } : {})
       }
       if (isUntitled(metaRef.current.title)) nameCanvas(question)
       updateDoc((prev) => ({
@@ -902,7 +934,7 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       requestSave(true)
       return card.id
     },
-    [nameCanvas, requestSave, sendCard, updateDoc]
+    [isFree, nameCanvas, requestSave, sendCard, updateDoc]
   )
   // The stream listener asks exploration cards; it reads `ask` through this.
   const askRef = useRef(ask)
@@ -1154,10 +1186,21 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
   const regenerateCard = useCallback(
     (id: string): void => {
       const { turns, layout } = docRef.current
-      const card = layout.cards.find((item) => item.id === id)
-      if (!card || card.kind === 'note' || card.kind === 'page') return
+      const found = layout.cards.find((item) => item.id === id)
+      if (!found || found.kind === 'note' || found.kind === 'page') return
       const dependents = cascadeCardIds(layout.cards, id)
       dependents.delete(id)
+      // Kept from here on, or the marks for the new answer would be asked with another length.
+      const card = isFree ? { ...found, drawnHeight: answerRoom(found).h } : found
+      if (isFree) {
+        updateDoc((prev) => ({
+          ...prev,
+          layout: {
+            ...prev.layout,
+            cards: prev.layout.cards.map((item) => (item.id === id ? card : item))
+          }
+        }))
+      }
 
       if (card.kind === 'message') {
         removeCards(dependents)
@@ -1185,7 +1228,8 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
               location.turn,
               target,
               location.node.prompt,
-              location.node.answerLength
+              location.node.answerLength,
+              wordsFor(card, location.node.prompt ?? '')
             )
         if (!elsewhere && !messages) return
         removeCards(dependents)
@@ -1205,11 +1249,13 @@ export function useCanvas(asker?: CanvasAsker | null, options?: CanvasOptions): 
       asksElsewhere,
       cancelRequests,
       expansionMessages,
+      isFree,
       removeCards,
       requestSave,
       sendCard,
       startExpand,
-      updateDoc
+      updateDoc,
+      wordsFor
     ]
   )
 

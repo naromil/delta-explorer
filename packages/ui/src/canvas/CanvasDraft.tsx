@@ -47,6 +47,8 @@ interface CanvasDraftProps {
   }
   /** The length it asks for until the user picks another; none lets the model choose. */
   initialAnswerLength?: AnswerLength
+  /** The words a question of `chars` characters leaves room for, where the card's size sets it. */
+  wordsHeld?: (chars: number) => number
   /** Beside the buttons while nothing is being linked. */
   hint?: string
   /** The free board sizes a draft by a corner: where the handle sits, and the press on it. */
@@ -78,7 +80,7 @@ interface CanvasDraftProps {
    * presets (T87), the height by the board's step (`resizeKeyStep`).
    */
   onResizeBy?: (stepsW: number, stepsH: number) => void
-  /** `answerLength` is the preset chosen with Alt+1–3 (T86); none lets the model choose. */
+  /** `answerLength` is the preset chosen with Alt+1–3 (T86); none leaves it to the card or the model. */
   onSubmit: (question: string, answerLength?: AnswerLength) => void
   onCancel: () => void
 }
@@ -145,6 +147,7 @@ function CanvasDraft({
   square,
   sized,
   initialAnswerLength,
+  wordsHeld,
   hint = '',
   resize,
   held,
@@ -254,6 +257,13 @@ function CanvasDraft({
           )}
           {sized ? (
             <LengthPicker value={answerLength} onChange={setAnswerLength} />
+          ) : wordsHeld && !answerLength ? (
+            <span
+              className="canvas-draft-words"
+              title="How long the answer will be. Drag the corner or press Alt+arrows to change it."
+            >
+              ≈ {wordsHeld(trimmed.length)} words
+            </span>
           ) : (
             <AnswerLengthChip value={answerLength} onClear={() => setAnswerLength(undefined)} />
           )}

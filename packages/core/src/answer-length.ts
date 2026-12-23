@@ -56,25 +56,26 @@ export function answerLengthFromKey(e: {
 }
 
 /**
- * `messages` with the preset's instruction added to the last user message, the one being
- * answered; the same messages when there is no preset or no user message.
+ * `messages` with `note` under the last user message, the one being answered; the same messages
+ * when there is none. Request time only: a stored turn never carries it.
+ */
+export function appendToQuestion(messages: ProviderMessage[], note: string): ProviderMessage[] {
+  const index = messages.findLastIndex((message) => message.role === 'user')
+  if (index < 0) return messages
+  return messages.map((message, i) =>
+    i === index ? { ...message, content: `${message.content}\n\n${note}` } : message
+  )
+}
+
+/**
+ * `messages` with the preset's instruction added to the message being answered; the same
+ * messages when there is no preset.
  */
 export function withAnswerLength(
   messages: ProviderMessage[],
   length: AnswerLength | undefined
 ): ProviderMessage[] {
-  if (!length) return messages
-  let index = -1
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role === 'user') {
-      index = i
-      break
-    }
-  }
-  if (index < 0) return messages
-  const last = messages[index]
-  const content = `${last.content}\n\n${buildAnswerLengthInstruction(length)}`
-  return [...messages.slice(0, index), { ...last, content }, ...messages.slice(index + 1)]
+  return length ? appendToQuestion(messages, buildAnswerLengthInstruction(length)) : messages
 }
 
 function soundNodeLengths(nodes: ExpansionNode[]): ExpansionNode[] {

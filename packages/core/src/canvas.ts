@@ -70,6 +70,11 @@ export interface CanvasMessageCard {
   unfixed?: CanvasAxes
   /** Put down centred on a point: its first fit keeps that centre while nothing joins it. */
   centred?: true
+  /**
+   * On the free board: the height the user gave it, drawn, clicked or resized. Its answer is asked
+   * for the words that fit (`card-words.ts`), and `rect` then follows the answer.
+   */
+  drawnHeight?: number
 }
 
 /** One expansion, linked from its term in `hostId`, and otherwise a card like any other. */
@@ -86,6 +91,7 @@ export interface CanvasExpansionCard {
   color?: CanvasColor
   collapsedFrom?: number
   unfixed?: CanvasAxes
+  drawnHeight?: number
 }
 
 /** The user's own text. It stands on the plane like a card, but holds no turn. */
@@ -1326,16 +1332,18 @@ export function unfixedAfterResize(
 
 /**
  * Applies moves the user made. A card whose size they changed keeps that size on the
- * dimensions they changed, so its answer will not size them again.
+ * dimensions they changed, so its answer will not size them again; a height they gave it is the
+ * one its next answer is asked for (`drawnHeight`).
  */
 export function withUserMoves(cards: CanvasCard[], updates: CanvasMoveUpdate[]): CanvasCard[] {
   const rects = new Map(updates.map((update) => [update.id, update.rect]))
   return cards.map((card) => {
     const rect = rects.get(card.id)
     if (!rect) return card
-    if (card.kind === 'note' || card.kind === 'page' || !card.unfixed) return { ...card, rect }
+    if (card.kind === 'note' || card.kind === 'page') return { ...card, rect }
+    const moved = { ...card, rect, ...(rect.h === card.rect.h ? {} : { drawnHeight: rect.h }) }
+    if (!card.unfixed) return moved
     const unfixed = unfixedAfterResize(card.unfixed, card.rect, rect)
-    const moved = { ...card, rect }
     return unfixed ? { ...moved, unfixed } : withoutField(moved, 'unfixed')
   })
 }
@@ -1829,6 +1837,12 @@ function soundCard(card: CanvasCard, ids: ReadonlySet<string>, free: boolean): C
   const collapsedFrom = next.collapsedFrom
   if (collapsedFrom !== undefined && !(Number.isFinite(collapsedFrom) && collapsedFrom > 0)) {
     next = withoutField(next, 'collapsedFrom')
+  }
+  if (next.kind !== 'page' && next.drawnHeight !== undefined) {
+    const height: unknown = next.drawnHeight
+    if (!(typeof height === 'number' && Number.isFinite(height) && height > 0)) {
+      next = withoutField(next, 'drawnHeight')
+    }
   }
   if (next.kind !== 'page' && next.unfixed !== undefined) {
     const raw: unknown = next.unfixed

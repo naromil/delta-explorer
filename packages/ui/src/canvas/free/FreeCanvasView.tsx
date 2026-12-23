@@ -34,7 +34,6 @@ import {
   clickRectAt,
   draftGrowth,
   minCardSize,
-  defaultAnswerLengthForWidth,
   openCardSize,
   successorSize,
   rectAgainst,
@@ -141,6 +140,8 @@ import { useEdgePan } from './useEdgePan'
 import { useUiHost } from '../../host'
 import { useBoardPreferences } from '../../lib/board-preferences'
 import { startingAnswerLength } from '@delta/core/board-preferences'
+import { estimateWords } from '@delta/core/card-words'
+import { cardText } from '../../lib/card-text'
 import { useMaterialsDrop } from '../../lib/materials-drop'
 import type { DropPoint } from '../../lib/materials-drop'
 import MaterialChips from '../../conversation/MaterialChips'
@@ -495,9 +496,8 @@ function FreeBoard({
         scope.turnId,
         target,
         mark.question,
-        { hostId: card.id, rect, unfixed: BOTH_AXES },
-        // The size the pass chose carries its preset's length (T87).
-        defaultAnswerLengthForWidth(rect.w)
+        // The size the pass chose sets the length, as a size the user draws does (T149).
+        { hostId: card.id, rect, unfixed: BOTH_AXES }
       )
       if (!result.ok) {
         showNotice('That passage is no longer available.')
@@ -2472,6 +2472,16 @@ function FreeBoard({
   const drawing =
     gesture?.type === 'draw' ? drawnRect(gesture.what, gesture.start, gesture.end) : null
   const drawsAnswer = gesture?.type === 'draw' && gesture.what === 'answer'
+  /**
+   * What the rectangle holds below its question, unless a length was chosen for the answer going
+   * there. A question not written yet counts as one line, as in the draft.
+   */
+  const drawWords =
+    drawing &&
+    drawsAnswer &&
+    !(placing ? placing.answerLength : startingAnswerLength(preferences, undefined))
+      ? `≈ ${estimateWords(drawing.rect, placing ? (placing.prompt?.length ?? 0) : 1, cardText())} words`
+      : null
   const drawSessions =
     drawing && drawsAnswer && !placing && !drawing.refusal
       ? continuationCandidates(drawing.rect, cards)
@@ -2739,6 +2749,7 @@ function FreeBoard({
                 rect={draftRect}
                 // Settings may name a length for every new card (#183).
                 initialAnswerLength={startingAnswerLength(preferences, undefined)}
+                wordsHeld={(chars) => estimateWords(draftRect, Math.max(chars, 1), cardText())}
                 hint="Drag a card or note here to link it"
                 resize={{
                   corner: cornerName(draftGrowth(draftParent ? draft.side : undefined)),
@@ -2799,7 +2810,7 @@ function FreeBoard({
                 }}
               >
                 <span className="canvas-draw-badge">
-                  {drawsAnswer ? (placing ? 'Expansion' : 'Answer') : ''}
+                  {drawsAnswer ? (drawWords ?? (placing ? 'Expansion' : 'Answer')) : ''}
                   {!drawsAnswer && gesture.what === 'note' ? 'Note' : ''}
                   {!drawsAnswer && gesture.what === 'frame' ? 'Frame' : ''}
                   {drawParent

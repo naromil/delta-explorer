@@ -160,7 +160,7 @@ export const SIZE_HINT =
   'Move to size the next message, then click. A click right away uses the default.'
 
 export const TOOL_HINTS: Readonly<Partial<Record<CanvasTool, string>>> = {
-  answer: 'Draw a rectangle for the answer, or click for the default size.',
+  answer: 'Draw a rectangle for the answer: its size sets the length. Click for the usual size.',
   note: 'Draw where the note goes, or click for the default size.',
   frame: 'Draw a region. Whatever stands inside it moves with it.',
   connect: 'Drag from one card to another.',

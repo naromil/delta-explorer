@@ -423,7 +423,10 @@
    * have, instead of at every width on the way there, and its terms can be measured at once (T104).
    */
   width: calc(var(--card-width) - 2px);
-  /* The foot is always there, so the line about the notes (`.canvas-card-noting`) moves nothing. */
+  /*
+   * The foot is always there, so the line about the notes (`.canvas-card-noting`) moves nothing.
+   * `estimateWords` (`shared/card-words.ts`) counts these paddings, the title bar and the question.
+   */
   padding: 12px 8px 24px 16px;
   overflow: auto;
   /*

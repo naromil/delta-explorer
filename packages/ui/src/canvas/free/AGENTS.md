@@ -20,9 +20,18 @@ wheel. In core: `canvas-tidy.ts`, `canvas-straighten.ts`, the arranging half of 
 **What it keeps from v0.10.1 where the linear board went another way**
 
 - Sizes are set by hand: cards and the draft have a resize handle, and Alt+Shift+arrows (Alt+arrows
-  in the draft) resize by steps. There are no width presets, and a width brings no answer length
-  with it, so the model chooses unless the user presses Alt+1–3. A click puts a card down at
+  in the draft) resize by steps. There are no width presets. A click puts a card down at
   `FREE_MESSAGE_SIZE`. The height still follows the answer, as on the linear board.
+- **A card's size is the length of its answer** (T149; the user, 2026-12-23: "carry back the strict word
+  limit that suits the card size"). `estimateWords` (`shared/card-words.ts`) mirrors the card's styles
+  in `canvas.css`, `cardText` (`ui/lib/card-text.ts`) measures the font at the chosen text size, and
+  `buildCardWordsInstruction` states the number on the message being answered, never on a stored turn.
+  The rectangle being drawn and the draft show it (`≈ 165 words`). A length chosen for the answer
+  (Alt+1–3, Settings, or the model's for a card it adds) goes before it. What counts is
+  `drawnHeight`, the height the user gave the card, not the one it was fitted to: otherwise asking
+  again after a short answer would ask for another as short, and the guidance pass would replay
+  the question with another number than the answer had. Prose fills the drawn card to about 7%;
+  answers full of lists need more, and the card grows.
 - An expansion is asked in the expand field and then given its rectangle by drawing or a click.
 - Regenerate (Shift+R) and collapsing to the title stay on the card.
 

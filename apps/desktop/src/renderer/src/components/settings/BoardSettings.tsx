@@ -45,7 +45,7 @@ const LENGTH: ChoiceSetting<'defaultLength'> = {
     { value: 'standard', label: lengthLabel('standard') },
     { value: 'detailed', label: lengthLabel('detailed') }
   ],
-  hint: 'The length a new question starts with; on Chat its card is as wide as that length needs. Alt+1–3 changes it before you send, and Alt+0 lets the model choose.'
+  hint: 'The length a new question starts with; on Chat its card is as wide as that length needs. Alt+1–3 changes it before you send. Alt+0 takes it off: on Chat the model then chooses, on Canvas the answer is as long as its card holds.'
 }
 
 /** Stored as the width, which carries the length (T142). */

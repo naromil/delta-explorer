@@ -81,6 +81,14 @@ export function buildAnswerLengthInstruction(length: AnswerLength): string {
   return `(Length, chosen by the user for this answer: ${ANSWER_LENGTH_PRESETS[length].instruction} This overrides any other guidance on length. Code blocks, formulas and visuals do not count as sentences.)`
 }
 
+/**
+ * The line added to a question on the free board, where the card's size is the answer's length
+ * (T149). Counted in words, not sentences: it has to fill a rectangle.
+ */
+export function buildCardWordsInstruction(words: number): string {
+  return `(Length, set by the size of the card the user gave this answer: it holds about ${words} words, or about ${words * 3} characters in Chinese, Japanese or Korean. This is a strict limit and overrides any other guidance on length: write close to it and never past it, keeping what matters most to the question rather than cramming everything in. A visual block, code block or displayed formula takes the room of about 60 words. Do not mention the card or the limit.)`
+}
+
 /* ---- Memory document base ---- */
 
 /** A root memory file whose name starts with this goes into every prompt; no other file does. */

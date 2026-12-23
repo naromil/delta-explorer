@@ -217,10 +217,11 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   as before. Claude Code reaches the tools over MCP like the memory tools.
   Only the free board's requests say where a card on each side would land (`withSpawnDistances`,
   T57); this board picks sides by its own traffic, so its requests leave that out (T142).
-- **The model chooses the answer's length; the card's height follows it, the width never** (the
+- **On the linear board the model chooses the answer's length; the card's height follows it, the width never** (the
   essays "Word Limit and Model Response" and _Convenient Interaction of Canvas_: "The width are not
   automatic and only manually set … The height is only automatically adjusted and should be
-  continuously adjusted as the response stream goes", T85). No request says how long to write. The
+  continuously adjusted as the response stream goes", T85). No request says how long to write unless a length was chosen; on the free board the card's
+  size says it (`free/AGENTS.md`). The
   height follows the answer while it streams (a fit per batch of chunks) and once it finishes (first,
   retry, edit), taller or shorter, whatever size the card was drawn or resized to. The width is
   the one the card was given: drawn, a default or `successorSize`; nothing widens it. Widths come in
