@@ -73,6 +73,8 @@ export interface ChartFrame {
 export interface TraceCell {
   text: string
   marked: boolean
+  /** Written `_`: a cell with nothing in it yet, where an empty text may mean no cell at all. */
+  blank?: true
 }
 
 /** A matrix of a trace that holds several, `span` cells wide, or the sign between two of them. */
@@ -352,7 +354,8 @@ function parseTraceRow(line: string, markdown = true): TraceCell[] {
   return parts.map((part) => {
     const marked = /\*+$/.test(part) && part.replace(/\*+$/, '').trim() !== ''
     const value = marked ? part.replace(/\*+$/, '') : part
-    return { text: value.replace(/\*\*/g, '').trim(), marked }
+    const shown = value.replace(/\*\*/g, '').trim()
+    return shown === '_' ? { text: '', marked, blank: true } : { text: shown, marked }
   })
 }
 
@@ -372,7 +375,7 @@ function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: Tra
   const width = Math.max(...rows.map((row) => row.length))
   const parts: TracePart[] = []
   const raw = (cell: TraceCell | undefined): string =>
-    cell ? `${cell.text}${cell.marked ? '*' : ''}` : ''
+    cell ? `${cell.blank ? '_' : cell.text}${cell.marked ? '*' : ''}` : ''
   for (let column = 0; column < width; column += 1) {
     const texts = rows.map((row) => raw(row[column])).filter((text) => text !== '')
     if (texts.length === 0) return null
@@ -396,8 +399,8 @@ function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: Tra
       if (text === '') return Array.from({ length: part.span }, () => ({ text: '', marked: false }))
       return text.split(/\s+/).map((value) => {
         const shown = value.replace(/\*+$/, '')
-        // `_` is an entry not worked out yet.
-        return { text: shown === '_' ? '' : shown, marked: /\*$/.test(value) }
+        const marked = /\*$/.test(value)
+        return shown === '_' ? { text: '', marked, blank: true } : { text: shown, marked }
       })
     })
   return {

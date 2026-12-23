@@ -1332,7 +1332,9 @@ function Trace({
                 // Beside other matrices, one with fewer rows ends where its values do.
                 const rows = parts
                   ? frame.rows.filter((row) =>
-                      row.slice(from, from + part.span).some((cell) => cell.text !== '')
+                      row
+                        .slice(from, from + part.span)
+                        .some((cell) => cell.text !== '' || cell.blank)
                     ).length
                   : frame.rows.length
                 return frame.rows.slice(0, rows).flatMap((row, r) =>
