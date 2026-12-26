@@ -46,7 +46,9 @@ interface Prepared {
  */
 function hasLearningMaterial(record: ConversationRecord): boolean {
   // The demo model's subjects are not the user's, nor is what they tried on them (T151).
-  const answers = record.state.turns.filter((turn) => turn.role === 'assistant')
+  const answers = record.state.turns.filter(
+    (turn) => turn.role === 'assistant' && turn.content.trim() !== ''
+  )
   if (answers.length > 0 && answers.every((turn) => isDemoAnswer(turn.content))) return false
   return record.state.turns.some((turn) => turn.content.trim() !== '' || turn.expansions.length > 0)
 }

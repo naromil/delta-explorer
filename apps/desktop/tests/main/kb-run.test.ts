@@ -134,7 +134,11 @@ describe('runKbAnalysis', () => {
     const demo = record('chat_d')
     demo.state.turns[1].content = demoContent(DEMO_ANSWERS[0])
     const visual = DEMO_ANSWERS[0].card?.input.content ?? ''
-    demo.state.turns.push({ id: 3, role: 'assistant', content: visual, expansions: [] })
+    demo.state.turns.push(
+      { id: 3, role: 'assistant', content: visual, expansions: [] },
+      // Stopped before its first word.
+      { id: 4, role: 'assistant', content: '', expansions: [] }
+    )
     const mixed = record('chat_m')
     mixed.state.turns.push(
       { id: 3, role: 'user', content: 'And with a real model?', expansions: [] },
