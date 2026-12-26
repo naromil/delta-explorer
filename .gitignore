@@ -9,3 +9,4 @@ out
 .opencode
 .supervision
 naromil
+*.tsbuildinfo
