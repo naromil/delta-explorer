@@ -74,7 +74,8 @@ the full chat.
   follow its links. It can search the web through Exa with any model (or through Claude Code
   by itself), and it never opens an address that nobody gave it and no search turned up.
 - **Any model.** OpenAI, Anthropic, Google, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together, Ollama,
-  LM Studio, any OpenAI-compatible endpoint, or your Claude Code login.
+  LM Studio, any OpenAI-compatible endpoint, or your Claude Code login. Before you set one up, a demo
+  model answers with a few fixed texts, so you can try the app right away.
 - **Private by default.** Conversations and notes live on your disk, API keys are encrypted with
   the OS keychain, and there is no account or telemetry.
 - **In the browser too.** The [extension](apps/extension) brings inline expansions, look-ups,

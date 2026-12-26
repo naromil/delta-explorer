@@ -3,6 +3,7 @@ import { normalizeKbChanges } from '../../shared/kb'
 import type { KbChange, KbRunResult } from '../../shared/kb'
 import { callProvider } from '../provider'
 import { loadConversation, markConversationKbFed } from '../conversations'
+import { isDemoAnswer } from '../demo-model'
 import { memoryAgentFor } from '../memory/tools'
 import { loadAppSettings } from '../config'
 import {
@@ -44,6 +45,9 @@ interface Prepared {
  * signal even when the surrounding text is blank).
  */
 function hasLearningMaterial(record: ConversationRecord): boolean {
+  // The demo model's subjects are not the user's, nor is what they tried on them (T151).
+  const answers = record.state.turns.filter((turn) => turn.role === 'assistant')
+  if (answers.length > 0 && answers.every((turn) => isDemoAnswer(turn.content))) return false
   return record.state.turns.some((turn) => turn.content.trim() !== '' || turn.expansions.length > 0)
 }
 

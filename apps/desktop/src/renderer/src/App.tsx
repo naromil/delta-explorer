@@ -248,6 +248,11 @@ function App(): React.JSX.Element {
     }
   }
 
+  const openNewChat = useCallback(() => {
+    startChat()
+    setView('chat')
+  }, [startChat])
+
   /** Ctrl/Cmd+N: another of what is open, and a new chat from any other view. */
   const startNew = useCallback(() => {
     if (view === 'canvas') {
@@ -255,10 +260,9 @@ function App(): React.JSX.Element {
     } else if (view === 'plain-chat' && features.chat) {
       newChat()
     } else {
-      startChat()
-      setView('chat')
+      openNewChat()
     }
-  }, [features.chat, newCanvas, newChat, startChat, view])
+  }, [features.chat, newCanvas, newChat, openNewChat, view])
 
   // First run: with no connection yet, land on adding one, unless the user already moved on.
   useEffect(() => {
@@ -519,7 +523,7 @@ function App(): React.JSX.Element {
         )}
         {view === 'knowledge' && <KnowledgeView />}
         {view === 'lookup-guide' && <LookupGuideView />}
-        {view === 'settings' && <Settings initialTab={settingsTab} />}
+        {view === 'settings' && <Settings initialTab={settingsTab} onTryDemo={openNewChat} />}
       </div>
       {showSearch && (
         <ConversationSearch

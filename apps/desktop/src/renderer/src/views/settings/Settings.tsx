@@ -8,7 +8,11 @@ import type {
   ThemeMode,
   WebSearchConfig
 } from '../../../../shared/models'
-import { createDefaultModelConfig, DEFAULT_WEB_SEARCH } from '../../../../shared/models'
+import {
+  createDefaultModelConfig,
+  DEFAULT_WEB_SEARCH,
+  hasNoConnections
+} from '../../../../shared/models'
 import type { ModelCatalogState } from '../../../../shared/model-catalog'
 import GeneralTab from './GeneralTab'
 import ModelsTab from '../../components/settings/models/ModelsTab'
@@ -56,7 +60,14 @@ function settingsSnapshot(
   })
 }
 
-function Settings({ initialTab = 'general' }: { initialTab?: SettingsTab }): React.JSX.Element {
+function Settings({
+  initialTab = 'general',
+  onTryDemo
+}: {
+  initialTab?: SettingsTab
+  /** Opens a new chat, for the demo model to answer in. */
+  onTryDemo: () => void
+}): React.JSX.Element {
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab)
   const [modelConfig, setModelConfig] = useState<ModelConfig>(createDefaultModelConfig)
   const [catalog, setCatalog] = useState<ModelCatalogState>({
@@ -425,6 +436,7 @@ function Settings({ initialTab = 'general' }: { initialTab?: SettingsTab }): Rea
             onAddConnection={addConnection}
             onDeleteConnection={deleteConnection}
             onUpdateWebSearch={updateWebSearch}
+            onTryDemo={hydrated && hasNoConnections(modelConfig) ? onTryDemo : undefined}
           />
         )}
         {activeTab === 'about' && (

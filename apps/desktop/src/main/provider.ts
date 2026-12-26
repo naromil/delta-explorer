@@ -1,7 +1,8 @@
 import { APICallError, JSONParseError, TypeValidationError, isStepCount, streamText } from 'ai'
 import type { LanguageModel, ModelMessage, ToolSet } from 'ai'
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible'
-import { resolveRole, RoleUnassignedError } from './config'
+import { resolveRole, RoleUnassignedError, usesDemoModel } from './config'
+import { DEMO_BASE_URL, DEMO_MODEL, demoFetch } from './demo-model'
 import type { Connection } from './models/registries'
 import type { ProviderMessage, ProviderType, RoleId } from './models/registries'
 import type { ImageInput } from '@delta/core/messages'
@@ -146,9 +147,9 @@ interface RequestLabel {
   model: string
 }
 
-function watchedFetch(watch: ResponseWatch): typeof fetch {
+function watchedFetch(watch: ResponseWatch, send: typeof fetch): typeof fetch {
   return async (input, init) => {
-    const response = await fetch(input, init)
+    const response = await send(input, init)
     watch.onResponse?.()
     return response
   }
@@ -365,6 +366,28 @@ async function* streamModelWithTools(
   }
 }
 
+/** One request on the OpenAI-compatible route; the demo model brings the `fetch` that answers it. */
+async function* streamRoute(
+  endpoint: { name: string; baseURL: string; apiKey?: string; fetch?: typeof fetch },
+  messages: ProviderMessage[],
+  label: RequestLabel,
+  signal?: AbortSignal,
+  agent?: AgentTools
+): AsyncGenerator<string> {
+  const watch: ResponseWatch = {}
+  const model = createOpenAICompatible({
+    ...endpoint,
+    fetch: watchedFetch(watch, endpoint.fetch ?? fetch),
+    // Streams report token usage only when asked; the request log needs it (T91).
+    includeUsage: true
+  })(label.model)
+  if (agent) {
+    yield* streamModelWithTools(model, messages, label, agent, signal, watch)
+  } else {
+    yield* streamModel(model, messages, label, signal, undefined, watch)
+  }
+}
+
 /* ---- Public dispatch ---- */
 
 export async function* callProviderStream(
@@ -376,7 +399,11 @@ export async function* callProviderStream(
 ): AsyncGenerator<string> {
   const resolved = resolveRole(roleId)
   if (!resolved) {
-    throw new RoleUnassignedError(roleId)
+    if (!usesDemoModel(roleId)) throw new RoleUnassignedError(roleId)
+    const demo = { name: DEMO_MODEL, baseURL: DEMO_BASE_URL, fetch: demoFetch(kind) }
+    const label: RequestLabel = { kind, provider: DEMO_MODEL, model: DEMO_MODEL }
+    yield* streamRoute(demo, messages, label, signal, agent)
+    return
   }
   const { connection, model } = resolved
   // The one provider that is not an HTTP route: a local CLI, which reaches our tools over MCP.
@@ -422,22 +449,13 @@ export async function* callProviderStream(
     throw new NoApiKeyError('No API key configured. Open Settings to add your provider API key.')
   }
 
-  const watch: ResponseWatch = {}
-  const provider = createOpenAICompatible({
+  const label: RequestLabel = { kind, provider: connection.providerType, model }
+  const endpoint = {
     name: route.name,
     baseURL: baseUrlFor(connection, route),
-    apiKey: connection.apiKey || undefined,
-    fetch: watchedFetch(watch),
-    // Streams report token usage only when asked; the request log needs it (T91).
-    includeUsage: true
-  })
-  const label: RequestLabel = { kind, provider: connection.providerType, model }
-
-  if (agent) {
-    yield* streamModelWithTools(provider(model), messages, label, agent, signal, watch)
-  } else {
-    yield* streamModel(provider(model), messages, label, signal, undefined, watch)
+    apiKey: connection.apiKey || undefined
   }
+  yield* streamRoute(endpoint, messages, label, signal, agent)
 }
 
 /* ---- Non-streaming: drain the single streaming dispatch ---- */

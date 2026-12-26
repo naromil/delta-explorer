@@ -35,6 +35,7 @@ vi.mock('../../src/main/kb/store', () => ({
   }
 }))
 
+import { DEMO_ANSWERS, demoContent } from '../../src/main/demo-model'
 import { CURATOR_UNAVAILABLE_ERROR, runKbAnalysis } from '../../src/main/kb/run'
 
 function record(id: string, overrides: Partial<ConversationRecord> = {}): ConversationRecord {
@@ -127,6 +128,26 @@ describe('runKbAnalysis', () => {
     callProvider.mockClear()
     await runKbAnalysis([{ id: 'chat_n' }], { markFed: false })
     expect(callProvider.mock.calls[0][3]).toBe(agent)
+  })
+
+  it('passes over a conversation that only the demo model answered (T151)', async () => {
+    const demo = record('chat_d')
+    demo.state.turns[1].content = demoContent(DEMO_ANSWERS[0])
+    const visual = DEMO_ANSWERS[0].card?.input.content ?? ''
+    demo.state.turns.push({ id: 3, role: 'assistant', content: visual, expansions: [] })
+    const mixed = record('chat_m')
+    mixed.state.turns.push(
+      { id: 3, role: 'user', content: 'And with a real model?', expansions: [] },
+      { id: 4, role: 'assistant', content: demoContent(DEMO_ANSWERS[1]), expansions: [] }
+    )
+    loadConversation.mockImplementation(async (id: string) => (id === 'chat_d' ? demo : mixed))
+
+    await runKbAnalysis([{ id: 'chat_d' }], { markFed: true })
+    expect(callProvider).not.toHaveBeenCalled()
+    expect(markConversationKbFed).toHaveBeenCalledWith('chat_d')
+
+    await runKbAnalysis([{ id: 'chat_m' }], { markFed: true })
+    expect(callProvider).toHaveBeenCalledTimes(1)
   })
 
   it('curates conversations together in one pass with the memory tools and marks them fed', async () => {

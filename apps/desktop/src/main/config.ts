@@ -20,7 +20,8 @@ import {
   type ThemeMode,
   type WebSearchConfig,
   DEFAULT_WEB_SEARCH,
-  createDefaultModelConfig
+  createDefaultModelConfig,
+  hasNoConnections
 } from './models/registries'
 import { migrateModelConfig } from './models/config-schema'
 import {
@@ -486,6 +487,15 @@ export function resolveRole(roleId: RoleId): { connection: Connection; model: st
   const connection = config.connections[assignment.connectionId]
   if (!connection) return null
   return { connection, model: assignment.model }
+}
+
+/**
+ * The demo model answers for the assistant while there is no connection at all (T151). Once there
+ * is one, a missing piece fails with what to fix, never with a made-up answer; and the daily review
+ * has no demo, as it writes notes that stay.
+ */
+export function usesDemoModel(roleId: RoleId): boolean {
+  return roleId === 'chat' && hasNoConnections(loadModelConfig())
 }
 
 /* ---- Config change notifications ---- */

@@ -6,6 +6,7 @@ const { resolveRole } = vi.hoisted(() => ({ resolveRole: vi.fn() }))
 
 vi.mock('../../src/main/config', () => ({
   resolveRole,
+  usesDemoModel: () => false,
   RoleUnassignedError: class RoleUnassignedError extends Error {
     constructor(roleId: string) {
       super(`unassigned:${roleId}`)

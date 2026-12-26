@@ -24,6 +24,8 @@ interface ModelsTabProps {
   onAddConnection: (connection: Connection) => void
   onDeleteConnection: (connId: string) => void
   onUpdateWebSearch: (updates: Partial<WebSearchConfig>) => void
+  /** Given while no connection exists: the demo model answers until then (T151). */
+  onTryDemo?: () => void
 }
 
 function describeCatalogStatus(catalog: ModelCatalogState): string {
@@ -67,7 +69,8 @@ function ModelsTab({
   onUpdateConnection,
   onAddConnection,
   onDeleteConnection,
-  onUpdateWebSearch
+  onUpdateWebSearch,
+  onTryDemo
 }: ModelsTabProps): React.JSX.Element {
   const [addProviderType, setAddProviderType] = useState<ProviderType>('google-ai-studio')
 
@@ -86,6 +89,22 @@ function ModelsTab({
 
   return (
     <>
+      {/* ---- No model yet: what answers meanwhile ---- */}
+      {onTryDemo && (
+        <div className="settings-section">
+          <h3 className="settings-section-title">No model yet</h3>
+          <div className="settings-inline">
+            <p className="settings-inline-hint">
+              Add a connection below for real answers. Until then a demo model answers with a few
+              fixed texts, so you can try everything first.
+            </p>
+            <button className="btn btn--sm" onClick={onTryDemo}>
+              Try the demo
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ---- Catalog status ---- */}
       <div className="settings-section">
         <div className="settings-inline">

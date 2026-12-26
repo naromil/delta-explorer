@@ -231,6 +231,7 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 | Config              | `config.ts`                   | Settings/config I/O (atomic), hotkey registry (register-first save, startup fallback), Wayland                                                                                                                                                                     |
 | Atomic writes       | `services/atomic-file.ts`     | Temp-file + rename writes (`writeFileAtomic[Sync]`) for config, KB and conversation files                                                                                                                                                                          |
 | Provider dispatch   | `provider.ts`                 | `callProvider` + `callProviderStream(…, signal?)` (resolves role → connection → backend)                                                                                                                                                                           |
+| Demo model          | `demo-model.ts`               | `demoFetch(kind)`: the fixed replies that stand in for a model while there is no connection (T151), one per `RequestKind`; `isDemoAnswer`                                                                                                                          |
 | Claude Code         | `services/claude-code.ts`     | The `claude-code` provider: spawns `claude -p` (stream-json, no own tools/settings, temp cwd), transcript prompt, memory tools over MCP, `probeClaudeCode` for Test                                                                                                |
 | Memory over MCP     | `memory/mcp-server.ts`        | `startMemoryMcpServer(tools)`: per-request loopback JSON-RPC MCP endpoint (token-gated) serving a `ToolSet` to a CLI provider                                                                                                                                      |
 | Model re-exports    | `models/registries.ts`        | Re-exports shared types/registries so main imports stay stable without crossing renderer boundary                                                                                                                                                                  |
@@ -357,6 +358,13 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
 - **Provider dispatch lives in `provider.ts`.** `callProviderStream(messages, roleId, signal?)`
   reads the config and selects the backend; everyone else (streaming IPC handlers, lookup) calls
   it via the roleId. Don't duplicate `resolveRole()` + provider branching elsewhere.
+- **With no connection at all, the demo model answers** (T151, `usesDemoModel` in `config.ts`): the same
+  route with a `fetch` of its own, so streaming, tool steps, marks, titles, Transform and Stop run as with a
+  real model, always with the same texts and without the network. It is not a provider: it has no registry
+  entry and cannot be chosen, a config with any connection never falls back to it, and Memory Maintenance
+  has none, since it writes notes that stay. Every text opens by saying that it is the demo, and the dream
+  passes over a conversation whose answers are all its (`hasLearningMaterial`). A new `RequestKind` needs a
+  reply in `demoReply`. An empty `--user-data-dir` is therefore enough to try a feature by hand.
 - **Every HTTP provider is one OpenAI-compatible route.** A provider is a `providerRegistry` entry
   plus a `ROUTES` row (name + default base URL); there is no per-provider transport, SDK or tool
   wiring. The one exception is `claude-code` (`authShape: 'cli'`, `isCliProvider`): it spawns the

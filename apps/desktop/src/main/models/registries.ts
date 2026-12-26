@@ -19,5 +19,6 @@ export {
   roleRegistry,
   DEFAULT_ROLES,
   createDefaultModelConfig,
-  generateConnectionId
+  generateConnectionId,
+  hasNoConnections
 } from '../../shared/models'

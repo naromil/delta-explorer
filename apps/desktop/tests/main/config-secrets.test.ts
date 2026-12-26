@@ -35,6 +35,7 @@ import {
   loadModelConfig,
   redactModelConfig,
   saveModelConfig,
+  usesDemoModel,
   withStoredApiKey,
   withStoredApiKeys
 } from '../../src/main/config'
@@ -195,5 +196,22 @@ describe('renderer-facing config', () => {
     expect(withStoredApiKey({ ...withoutKey, apiKey: 'sk-new' }, stored).apiKey).toBe('sk-new')
     // An explicit empty key is the user removing it.
     expect(withStoredApiKey({ ...withoutKey, apiKey: '' }, stored).apiKey).toBe('')
+  })
+})
+
+describe('usesDemoModel (T151)', () => {
+  beforeEach(() => {
+    h.userData = mkdtempSync(join(tmpdir(), 'delta-demo-'))
+  })
+  afterEach(() => rmSync(h.userData, { recursive: true, force: true }))
+
+  it('is for the assistant alone, and only while there is no connection', () => {
+    expect(usesDemoModel('chat')).toBe(true)
+    expect(usesDemoModel('kb-maintenance')).toBe(false)
+
+    const unassigned = configWithKey('sk-1')
+    unassigned.roles.chat = { connectionId: null, model: '' }
+    saveModelConfig(unassigned)
+    expect(usesDemoModel('chat')).toBe(false)
   })
 })
