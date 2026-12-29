@@ -6,6 +6,7 @@ import {
   fitCardToAnswer,
   normalizeCanvasLayout,
   setCardCollapsed,
+  successorSize,
   withUserMoves
 } from '../src/canvas'
 import { answerRoom, besidePictures, estimateWords, withCardWords } from '../src/card-words'
@@ -79,6 +80,11 @@ describe('the size an answer is asked for', () => {
       hostId: 'a'
     }
     expect(answerRoom(expansion).h).toBe(DEFAULT_EXPANSION_SIZE.h)
+  })
+
+  it('gives a follow-up beside a short answer the room its card was given', () => {
+    const short = message(140, { drawnHeight: 440 })
+    expect(successorSize(answerRoom(short), 'right')).toEqual({ w: 560, h: 440 })
   })
 
   it('is not the height of the title bar while the card is collapsed', () => {

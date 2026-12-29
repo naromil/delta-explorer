@@ -35,7 +35,6 @@ import {
   clickRectAt,
   draftGrowth,
   minCardSize,
-  openCardSize,
   successorSize,
   rectAgainst,
   rectCenteredAt,
@@ -141,7 +140,7 @@ import { useEdgePan } from './useEdgePan'
 import { useUiHost } from '../../host'
 import { useBoardPreferences } from '../../lib/board-preferences'
 import { startingAnswerLength } from '@delta/core/board-preferences'
-import { besidePictures, estimateWords } from '@delta/core/card-words'
+import { answerRoom, besidePictures, estimateWords } from '@delta/core/card-words'
 import { cardText } from '../../lib/card-text'
 import { useMaterialsDrop } from '../../lib/materials-drop'
 import type { DropPoint } from '../../lib/materials-drop'
@@ -1442,9 +1441,11 @@ function FreeBoard({
         return
       }
       // A page is long; what follows it is a message of the usual size. Otherwise the next
-      // message lines up with the card along the join and is of the usual size across it.
+      // message lines up with the card along the join and is of the usual size across it. Beside
+      // it, that is the height the card was given, not the one its answer took: the size is the
+      // next answer's length (T149), and after a short answer it would ask for a few words.
       const sizeOn = (side: CanvasSide): { w: number; h: number } =>
-        card.kind === 'page' ? FREE_MESSAGE_SIZE : successorSize(openCardSize(card), side)
+        card.kind === 'page' ? FREE_MESSAGE_SIZE : successorSize(answerRoom(card), side)
       const side =
         sides.find((item) => adjacentSlot(card, item, cardsRef.current, sizeOn(item)) !== null) ??
         sides[0]

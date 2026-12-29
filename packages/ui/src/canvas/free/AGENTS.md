@@ -30,7 +30,8 @@ wheel. In core: `canvas-tidy.ts`, `canvas-straighten.ts`, the arranging half of 
   (Alt+1–3, Settings, or the model's for a card it adds) goes before it. What counts is
   `drawnHeight`, the height the user gave the card, not the one it was fitted to: otherwise asking
   again after a short answer would ask for another as short, and the guidance pass would replay
-  the question with another number than the answer had. Prose fills the drawn card to about 7%;
+  the question with another number than the answer had. A follow-up beside a card starts with that
+  height too (`answerRoom`). Prose fills the drawn card to about 7%;
   answers full of lists need more, and the card grows.
 - An expansion is asked in the expand field and then given its rectangle by drawing or a click.
 - Regenerate (Shift+R) and collapsing to the title stay on the card.
