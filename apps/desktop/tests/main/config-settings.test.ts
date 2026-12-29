@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import { nativeTheme } from 'electron'
-import { applyAppSettings, mergeAppSettings, normalizeAppSettings } from '../../src/main/config'
+import {
+  applyAppSettings,
+  mergeAppSettings,
+  normalizeAppSettings,
+  roleIn
+} from '../../src/main/config'
+import type { ModelConfig } from '../../src/main/config'
 import { DEFAULT_BOARD_PREFERENCES } from '@delta/core/board-preferences'
 
 // config.ts pulls in Electron, the portal and the lookup orchestrator. Everything
@@ -206,5 +212,23 @@ describe('theme setting', () => {
   it('applies the theme to every window through nativeTheme', () => {
     applyAppSettings(normalizeAppSettings({ theme: 'light' }))
     expect(nativeTheme.themeSource).toBe('light')
+  })
+})
+
+describe('roleIn', () => {
+  const config = (providerType: string, model: string): ModelConfig =>
+    ({
+      connections: { c: { id: 'c', providerType, label: 'C' } },
+      roles: { chat: { connectionId: 'c', model } }
+    }) as unknown as ModelConfig
+
+  it('gives the connection and model a role is assigned to', () => {
+    expect(roleIn(config('lmstudio', 'qwen'), 'chat')).toMatchObject({ model: 'qwen' })
+  })
+
+  it('has none while no model is named, except for the CLI, which has its own default', () => {
+    expect(roleIn(config('lmstudio', ''), 'chat')).toBeNull()
+    expect(roleIn(config('openai-compatible', ' '), 'chat')).toBeNull()
+    expect(roleIn(config('claude-code', ''), 'chat')).toMatchObject({ model: '' })
   })
 })

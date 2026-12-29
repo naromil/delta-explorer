@@ -480,13 +480,21 @@ export function loadWebSearchConfig(): WebSearchConfig {
   return loadModelConfig().webSearch ?? { ...DEFAULT_WEB_SEARCH }
 }
 
-export function resolveRole(roleId: RoleId): { connection: Connection; model: string } | null {
-  const config = loadModelConfig()
+type ResolvedRole = { connection: Connection; model: string }
+
+/** The connection and model a role is served by, or null where one of them is still to be chosen. */
+export function roleIn(config: ModelConfig, roleId: RoleId): ResolvedRole | null {
   const assignment = config.roles[roleId]
   if (!assignment || !assignment.connectionId) return null
   const connection = config.connections[assignment.connectionId]
   if (!connection) return null
+  // LM Studio and custom endpoints start with no model named. Only the CLI has a default of its own.
+  if (!assignment.model?.trim() && connection.providerType !== 'claude-code') return null
   return { connection, model: assignment.model }
+}
+
+export function resolveRole(roleId: RoleId): ResolvedRole | null {
+  return roleIn(loadModelConfig(), roleId)
 }
 
 /**
