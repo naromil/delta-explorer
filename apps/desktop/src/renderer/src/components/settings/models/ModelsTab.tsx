@@ -8,7 +8,7 @@ import type {
   RoleId,
   WebSearchConfig
 } from '../../../../../shared/models'
-import { catalogModelsForType } from '../../../../../shared/model-catalog'
+import { startingModel } from '../../../../../shared/model-catalog'
 import type { ModelCatalogState } from '../../../../../shared/model-catalog'
 import RoleRow, { ROLE_DEFS_ORDERED } from './RoleRow'
 import ConnectionCard from './ConnectionCard'
@@ -42,8 +42,8 @@ function describeCatalogStatus(catalog: ModelCatalogState): string {
 }
 
 /**
- * Model to probe with: an assigned role model for this connection, then the catalog,
- * then the bundled list.
+ * Model to probe with: an assigned role model for this connection, else the one a role would
+ * start with on it.
  */
 function probeModelFor(
   conn: Connection,
@@ -54,10 +54,7 @@ function probeModelFor(
     const assignment = modelConfig.roles[id]
     if (assignment.connectionId === conn.id && assignment.model) return assignment.model
   }
-  return (
-    catalogModelsForType(catalog.catalog, conn.providerType)[0]?.id ??
-    providerRegistry[conn.providerType].knownModels?.[0]
-  )
+  return startingModel(catalog.catalog, conn.providerType) || undefined
 }
 
 function ModelsTab({
@@ -85,6 +82,14 @@ function ModelsTab({
     if (def.defaultBaseUrl) conn.baseUrl = def.defaultBaseUrl
     if (addProviderType === 'ollama') conn.host = 'http://localhost:11434'
     onAddConnection(conn)
+    // From here on the demo model no longer answers, so an assistant with no connection takes this
+    // one. The memory's model stays the user's choice: it works on its own, about once a day.
+    if (!modelConfig.roles.chat.connectionId) {
+      onUpdateRole('chat', {
+        connectionId: conn.id,
+        model: startingModel(catalog.catalog, addProviderType)
+      })
+    }
   }
 
   return (
@@ -104,43 +109,6 @@ function ModelsTab({
           </div>
         </div>
       )}
-
-      {/* ---- Catalog status ---- */}
-      <div className="settings-section">
-        <div className="settings-inline">
-          <p className="settings-inline-hint">{describeCatalogStatus(catalog)}</p>
-          <button className="btn btn--sm" onClick={onRefreshCatalog} disabled={catalogLoading}>
-            {catalogLoading ? 'Refreshing…' : 'Refresh models'}
-          </button>
-        </div>
-      </div>
-
-      {/* ---- Roles Section ---- */}
-      <div className="settings-section">
-        <h3 className="settings-section-title">Roles</h3>
-        {ROLE_DEFS_ORDERED.map(({ id, def }) => (
-          <RoleRow
-            key={`${id}-${modelConfig.roles[id].connectionId ?? 'none'}-${catalog.catalog?.fetchedAt ?? 'offline'}`}
-            roleId={id}
-            roleDef={def}
-            assignment={modelConfig.roles[id]}
-            modelConfig={modelConfig}
-            catalog={catalog}
-            onConnectionChange={(roleId, connectionId) => {
-              const conn = connectionId ? modelConfig.connections[connectionId] : null
-              const connDef = conn ? providerRegistry[conn.providerType] : undefined
-              const defaultModel =
-                catalogModelsForType(catalog.catalog, conn?.providerType)[0]?.id ??
-                connDef?.knownModels?.[0] ??
-                ''
-              onUpdateRole(roleId, { connectionId, model: defaultModel })
-            }}
-            onModelChange={(roleId, model) => onUpdateRole(roleId, { model })}
-          />
-        ))}
-      </div>
-
-      <WebSearchSection webSearch={modelConfig.webSearch} onChange={onUpdateWebSearch} />
 
       {/* ---- Connections Section ---- */}
       <div className="settings-section">
@@ -178,6 +146,41 @@ function ModelsTab({
           </button>
         </div>
       </div>
+
+      {/* ---- Catalog status ---- */}
+      <div className="settings-section">
+        <div className="settings-inline">
+          <p className="settings-inline-hint">{describeCatalogStatus(catalog)}</p>
+          <button className="btn btn--sm" onClick={onRefreshCatalog} disabled={catalogLoading}>
+            {catalogLoading ? 'Refreshing…' : 'Refresh models'}
+          </button>
+        </div>
+      </div>
+
+      {/* ---- Roles Section ---- */}
+      <div className="settings-section">
+        <h3 className="settings-section-title">Roles</h3>
+        {ROLE_DEFS_ORDERED.map(({ id, def }) => (
+          <RoleRow
+            key={`${id}-${modelConfig.roles[id].connectionId ?? 'none'}-${catalog.catalog?.fetchedAt ?? 'offline'}`}
+            roleId={id}
+            roleDef={def}
+            assignment={modelConfig.roles[id]}
+            modelConfig={modelConfig}
+            catalog={catalog}
+            onConnectionChange={(roleId, connectionId) => {
+              const conn = connectionId ? modelConfig.connections[connectionId] : null
+              onUpdateRole(roleId, {
+                connectionId,
+                model: startingModel(catalog.catalog, conn?.providerType)
+              })
+            }}
+            onModelChange={(roleId, model) => onUpdateRole(roleId, { model })}
+          />
+        ))}
+      </div>
+
+      <WebSearchSection webSearch={modelConfig.webSearch} onChange={onUpdateWebSearch} />
     </>
   )
 }

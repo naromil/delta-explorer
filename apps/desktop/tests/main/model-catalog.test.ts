@@ -19,7 +19,8 @@ import {
   resetModelCatalogCache,
   writeCachedCatalog
 } from '../../src/main/services/model-catalog'
-import { buildModelCatalog } from '../../src/shared/model-catalog'
+import { buildModelCatalog, startingModel } from '../../src/shared/model-catalog'
+import { providerRegistry } from '../../src/shared/models'
 
 testDirs.userDataDir = mkdtempSync(join(tmpdir(), 'delta-catalog-'))
 
@@ -43,6 +44,33 @@ function failingFetch(): typeof fetch {
     throw new Error('offline')
   }) as unknown as typeof fetch
 }
+
+describe('startingModel', () => {
+  const known = providerRegistry['google-ai-studio'].knownModels ?? []
+  const catalogOf = (models: Record<string, unknown>): ReturnType<typeof buildModelCatalog> =>
+    buildModelCatalog({ google: { models } }, new Date().toISOString())
+
+  it("takes the first of the app's own list that is still offered, not the alphabet's first", () => {
+    const catalog = catalogOf({
+      'a-research-agent': { tool_call: true },
+      [known[1]]: { tool_call: true },
+      [known[2]]: { tool_call: true }
+    })
+    expect(startingModel(catalog, 'google-ai-studio')).toBe(known[1])
+  })
+
+  it('prefers a model with tools once that list has gone stale', () => {
+    const catalog = catalogOf({ 'a-plain': {}, 'b-tools': { tool_call: true } })
+    expect(startingModel(catalog, 'google-ai-studio')).toBe('b-tools')
+    expect(startingModel(catalogOf({ 'a-plain': {} }), 'google-ai-studio')).toBe('a-plain')
+  })
+
+  it('falls back to that list offline, and to nothing where there is none', () => {
+    expect(startingModel(null, 'google-ai-studio')).toBe(known[0])
+    expect(startingModel(null, 'openai-compatible')).toBe('')
+    expect(startingModel(null, undefined)).toBe('')
+  })
+})
 
 describe('fetchCatalog', () => {
   it('builds a catalog from the network payload and drops unknown providers', async () => {

@@ -187,7 +187,7 @@ with `-w apps/desktop`.
 Delta Explorer requires **your own API keys** to function. Open Settings → Models to configure:
 
 1. **Add a connection** — pick a provider (Google AI Studio, OpenAI, Anthropic, OpenRouter, Mistral, Groq, DeepSeek, xAI, Together AI, Ollama, LM Studio, any OpenAI-compatible endpoint, or Claude Code) and enter your API key or host. **Claude Code (headless)** runs your installed `claude` CLI with its own login. Its built-in tools stay off and it reaches only Delta's memory tools (served to it over a local MCP endpoint), so it can keep notes and run Memory Maintenance; it cannot read images.
-2. **Assign roles** — map the Assistant role (chat, look-ups, the canvas and expansions) and the Memory Maintenance role to a connection + model. Leaving Memory Maintenance unassigned disables automatic learning.
+2. **Assign roles** — the first connection becomes the Assistant's (chat, look-ups, the canvas and expansions) by itself; change its connection or model here, and pick one for Memory Maintenance. Leaving Memory Maintenance unassigned disables automatic learning.
 
 Configuration files live in `{userData}/config/`:
 

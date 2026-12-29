@@ -1079,11 +1079,14 @@ A[3]` exchanges the two shapes and their names, so an index always names what st
   `useComposers`, the free board's through `useKeepComposer`, those of expansions standing on the board
   through `keepFor`), so neither another view nor another conversation loses one; Esc or sending it does. The keys that change the view take focus off the
   field first, as a click would, which is what saves a note. The window opens on the
-  Chat tab with a new, empty chat on the linear board (`useCanvas(…, { startFresh: true })`), never the last one. The Home view lists the
+  Chat tab with a new, empty chat on the linear board (`useCanvas(…, { startFresh: true })`), never the last one,
+  and its question field open and focused, as an empty chat always has it. The Home view lists the
   five most recent conversations (`conversation-list`), with "See all conversations" under them
   opening the same Ctrl/Cmd+K list, which shows every conversation on an empty query. On startup, a config with no connection
   (`hasNoConnections` in `shared/models.ts`) opens Settings on the Models tab instead of Home, unless
-  the user has already left Home. Deleting the open conversation goes through
+  the user has already left Home. Connections come first there, and the first one added becomes the
+  Assistant's (`handleAdd` in `ModelsTab.tsx`) on the model `startingModel` names, since the demo model stops
+  answering then; Memory Maintenance stays unassigned until the user picks a model for it. Deleting the open conversation goes through
   its own toolbar (`deleteConversation` in the hook detaches the meta first so no autosave follows).
 - **Find in conversation never touches the DOM.** Ctrl/Cmd+F opens `FindBar` in the chat view. It reads
   the text nodes under `.chat-scroll` (formulas and editors skipped), matches across node boundaries

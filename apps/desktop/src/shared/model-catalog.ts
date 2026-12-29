@@ -1,4 +1,5 @@
 import type { ProviderType } from './models'
+import { providerRegistry } from './models'
 
 /**
  * models.dev provider ids for every provider type we can enumerate from the
@@ -144,6 +145,23 @@ export function findCatalogModel(
   modelId: string
 ): CatalogModel | undefined {
   return catalogModelsForType(catalog, providerType).find((m) => m.id === modelId)
+}
+
+/**
+ * The model a role starts with on a connection: the first of the app's own short list that the
+ * catalog still offers. The catalog is in alphabetical order, so its first model may be a research
+ * agent or one without tools; it is only used, tools first, where the short list has gone stale.
+ */
+export function startingModel(
+  catalog: ModelCatalog | null,
+  providerType: ProviderType | undefined
+): string {
+  if (!providerType) return ''
+  const listed = catalogModelsForType(catalog, providerType)
+  const known = providerRegistry[providerType].knownModels ?? []
+  if (listed.length === 0) return known[0] ?? ''
+  const current = known.find((id) => listed.some((model) => model.id === id))
+  return current ?? (listed.find((model) => model.toolCall) ?? listed[0]).id
 }
 
 export function isCatalogFresh(catalog: ModelCatalog, now = Date.now()): boolean {
