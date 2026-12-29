@@ -11,7 +11,8 @@ function actionsWith(selected: string[] = []): CanvasKeyboardActions {
     cancelDrag: null,
     closeTree: null,
     cancelPicking: null,
-    cancelDraft: null
+    cancelDraft: null,
+    startTyping: null
   }
   return new Proxy(refs as unknown as CanvasKeyboardActions, {
     get: (target, name, receiver) => {
@@ -147,6 +148,47 @@ describe('canvas keys', () => {
     press('ArrowLeft', actions, { shiftKey: true })
     expect(actions.moveBeside).toHaveBeenCalledWith(-1)
     expect(actions.switchBranch).not.toHaveBeenCalled()
+  })
+
+  it.each(['w', 'W', '3', '0', '+', '"', 'é', '你'])(
+    'opens the question field on an empty board for %s, and leaves the character to it',
+    (key) => {
+      const startTyping = vi.fn()
+      const actions = Object.assign(actionsWith(), { startTyping })
+      const e = press(key, actions)
+      expect(startTyping).toHaveBeenCalledOnce()
+      expect(e.preventDefault).not.toHaveBeenCalled()
+      expect(actions.openExpansion).not.toHaveBeenCalled()
+      expect(actions.recentre).not.toHaveBeenCalled()
+    }
+  )
+
+  it.each([
+    ['?', 'toggleHelp'],
+    ['o', 'toggleOutline'],
+    ['N', 'newSession'],
+    ['t', 'addNote'],
+    ['-', 'openTree'],
+    ['Enter', 'compose']
+  ] as const)('keeps %s a shortcut on an empty board', (key, action) => {
+    const startTyping = vi.fn()
+    const actions = Object.assign(actionsWith(), { startTyping })
+    press(key, actions)
+    expect(startTyping).not.toHaveBeenCalled()
+    expect(actions[action]).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    [' ', {}],
+    ['Tab', {}],
+    ['F5', {}],
+    ['ArrowDown', {}],
+    ['c', { ctrlKey: true }],
+    ['x', { altKey: true }]
+  ])('does not take %j for the start of a question', (key, modifiers) => {
+    const startTyping = vi.fn()
+    press(key, Object.assign(actionsWith(), { startTyping }), modifiers)
+    expect(startTyping).not.toHaveBeenCalled()
   })
 
   it('leaves Escape to the IME while text is being composed', () => {

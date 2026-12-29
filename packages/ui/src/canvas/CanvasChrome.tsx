@@ -134,7 +134,7 @@ export function CanvasEmpty(): React.JSX.Element {
       </p>
       <ul className="canvas-empty-keys">
         <li>
-          <kbd>Enter</kbd> type a question
+          Start typing, or press <kbd>Enter</kbd>
         </li>
         <li>
           <kbd>?</kbd> every shortcut

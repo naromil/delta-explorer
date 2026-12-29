@@ -41,6 +41,11 @@ export interface CanvasKeyboardActions {
   deleteSelection: () => void
   editLinkLabel: (id: string) => void
   compose: () => void
+  /**
+   * On a board with no cards, a character that is no shortcut there opens the question field and is
+   * typed into it. The field must have the focus when this returns. Null once there are cards.
+   */
+  startTyping?: (() => void) | null
   /** Ctrl+↑/↓: the card before or after the main card on the thread; Home/End its ends. */
   stepThread: (direction: -1 | 1, far: boolean) => void
   /** ←/→: the older or newer branch at a fork. */
@@ -153,7 +158,22 @@ export function handleReadingKey(
   return true
 }
 
+/** The shortcuts that do something on a board with no cards; the others have nothing to act on. */
+const EMPTY_BOARD_SHORTCUTS = ['?', 'o', 'n', 't', '-']
+
+/** Whether a key on an empty board begins a question. A menu or dialog over the board keeps its keys. */
+function beginsQuestion(e: KeyboardEvent): boolean {
+  if (e.key.length !== 1 || e.key === ' ') return false
+  if (EMPTY_BOARD_SHORTCUTS.includes(e.key.toLowerCase())) return false
+  return !(e.target instanceof Element && e.target.closest('[role="menu"], [role="dialog"]'))
+}
+
 function handlePlainKey(e: KeyboardEvent, actions: CanvasKeyboardActions): void {
+  if (actions.startTyping && beginsQuestion(e)) {
+    // Its default is left alone: the character goes into the field that now has the focus.
+    actions.startTyping()
+    return
+  }
   const key = e.key.toLowerCase()
   const hasSelection = actions.selectedRef.current.size > 0
   if (e.key === '?') {

@@ -59,8 +59,6 @@ interface CanvasDraftProps {
   /** Brings the pictures dropped or pasted elsewhere on the board (T147). */
   pictures: DraftPictures
   picturesRefused: () => string | null
-  /** What the empty field says. */
-  placeholder?: string
   /** Beside the buttons while nothing is being linked. */
   hint?: string
   /** The free board sizes a draft by a corner: where the handle sits, and the press on it. */
@@ -162,7 +160,6 @@ function CanvasDraft({
   wordsHeld,
   pictures,
   picturesRefused,
-  placeholder = 'What should go here?',
   hint = '',
   resize,
   held,
@@ -312,7 +309,9 @@ function CanvasDraft({
           ref={inputRef}
           className="canvas-draft-input"
           aria-label="Question"
-          placeholder={onPage ? 'Ask about this page, or press Enter to summarize it' : placeholder}
+          placeholder={
+            onPage ? 'Ask about this page, or press Enter to summarize it' : 'What should go here?'
+          }
           value={question}
           title={sized ? CARD_LENGTH_KEYS_HINT : ANSWER_LENGTH_KEYS_HINT}
           onChange={(e) => {

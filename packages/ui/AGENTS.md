@@ -261,10 +261,10 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   Like chat it drops what came after: every card in `cascadeCardIds`. Anything that takes other cards
   along, delete included, confirms once (`askConfirm` + `cascadeConfirmation`, shown by
   `ConfirmDialog`); a card nothing depends on deletes at once.
-- **An empty board opens with its composer ready** (_Critique on Sensecape_: people "are used to talking
-  with a chatbot linearly"), focused and in place from the first frame. Esc closes it, which leaves the
-  welcome (`CanvasEmpty`) and the board's keys; a board emptied by hand stays bare. Blank, it is dropped like
-  any other, so a file dropped on it is still read at once.
+- **An empty board waits, and the first key typed starts the question.** Nothing opens before the user acts
+  (user, 2026-12-28: a field already open "is actually counterintuitive"). A character that is no shortcut
+  there opens the composer and lands in it (`startTyping` in `useCanvasKeyboard`); `?`, O, N, T and −
+  keep their meaning, and Enter opens it blank. The welcome (`CanvasEmpty`) says so.
 - **The draft is the canvas's composer, and stands in the thread.** Enter (or the `+` under the main
   card, or a double click on the plane) opens it after the card being read, as wide as that card (a
   branch inherits its width, T87); N opens one alone, a new session; T opens a note draft
