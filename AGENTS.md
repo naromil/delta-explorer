@@ -1171,7 +1171,7 @@ A[3]` exchanges the two shapes and their names, so an index always names what st
 - **Image attachments live inline on the user turn** (`Turn.attachments`, base64 in `{id}.json`, never
   in the sidecar). The chat composer, `ExpandPrompt`, both boards' composer (`CanvasDraft`) and a card's question
   editor take them by paste or drop (the first two by picker too; T147). On a board, a picture pasted or dropped anywhere goes to
-  the open composer, or opens one (`useDraftPictures`); it stays with the card's question for all that continues it,
+  the question being written (composer, expansion or edited question), or opens a composer (`useDraftPictures`); it stays with the card's question for all that continues it,
   shows under the question (`CardPictures`), and one sent with no words asks `imagesQuestion`. And
   an expansion keeps its images on `ExpansionNode.attachments`; the lookup popup's paste still means OCR. The renderer re-encodes to a JPEG under 1568px, which also strips EXIF, and
   `ProviderMessage.images` carries them to `provider.ts`, where they become SDK `file` parts on the one

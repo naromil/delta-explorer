@@ -145,7 +145,8 @@ import { besidePictures, estimateWords } from '@delta/core/card-words'
 import { cardText } from '../../lib/card-text'
 import { useMaterialsDrop } from '../../lib/materials-drop'
 import type { DropPoint } from '../../lib/materials-drop'
-import { useDraftPictures } from '../draft-pictures'
+import type { BoardFiles } from '../../lib/draft-pictures'
+import { useDraftPictures } from '../../lib/draft-pictures'
 import MaterialChips from '../../conversation/MaterialChips'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
@@ -235,11 +236,11 @@ function FreeBoard({
    * point starts reading them at once, with no step after the drop (T77, #144-#146).
    */
   const materialsDroppedRef = useRef<
-    (items: MaterialRef[], point: DropPoint, withPictures: boolean) => void
+    (items: MaterialRef[], point: DropPoint, joining: boolean) => void
   >(() => {})
   const onMaterialsDropped = useCallback(
-    (items: MaterialRef[], point: DropPoint, withPictures: boolean): void =>
-      materialsDroppedRef.current(items, point, withPictures),
+    (items: MaterialRef[], point: DropPoint, joining: boolean): void =>
+      materialsDroppedRef.current(items, point, joining),
     []
   )
   /* Pictures go with the question being written, or start one there (T147). */
@@ -250,6 +251,14 @@ function FreeBoard({
     []
   )
   const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice, onPicturesDropped)
+  const { onFiles } = materialsDrop
+  const boardFiles = useMemo(
+    (): BoardFiles => ({
+      pictures: draftPictures,
+      ...(host.dropMaterials ? { take: (files, point) => onFiles(files, point, true) } : {})
+    }),
+    [draftPictures, host, onFiles]
+  )
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [noteDraft, setNoteDraft] = useState<{ key: number; rect: CanvasRect } | null>(null)
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
@@ -583,6 +592,7 @@ function FreeBoard({
     onLinkSelection: linkPassage,
     allowImages: true,
     imagesRefused: canvas.picturesRefused,
+    boardFiles,
     // A selection may hold terms already expanded, drawn inside the new term (T120).
     nestExpansions: true
   })
@@ -1504,10 +1514,10 @@ function FreeBoard({
   )
 
   useEffect(() => {
-    materialsDroppedRef.current = (items, point, withPictures) => {
+    materialsDroppedRef.current = (items, point, joining) => {
       canvas.addMaterials(items)
-      // Every request names them, so the question the pictures are for takes them along by itself.
-      if (withPictures) return
+      // Every request names them, so the question they join takes them along by itself.
+      if (joining) return
       const rect = rectClearOf(
         rectCenteredAt(pointerInWorld(point), FREE_MESSAGE_SIZE),
         cardRects(cardsRef.current),
@@ -2569,6 +2579,7 @@ function FreeBoard({
       onRegenerate: handleRegenerate,
       onEdit: handleEdit,
       picturesRefused: canvas.picturesRefused,
+      draftPictures,
       onDelete: handleDelete,
       onContinue: handleContinue,
       onContinueStart: handleContinueStart,
@@ -2583,7 +2594,9 @@ function FreeBoard({
       onGuidance: handleGuidance
     }),
     [
+      canvas.picturesRefused,
       canvas.requestFit,
+      draftPictures,
       handleGuidance,
       goToSource,
       handleCardClick,

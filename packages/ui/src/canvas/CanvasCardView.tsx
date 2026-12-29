@@ -6,6 +6,7 @@ import type {
   CanvasRect
 } from '@delta/core/canvas'
 import type { ImageAttachment } from '@delta/core/attachments'
+import type { DraftPictures } from '../lib/draft-pictures'
 import type { LinearRole, SquareEdges } from '@delta/core/linear-canvas'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { HighlightNotes } from './HighlightNotes'
@@ -39,6 +40,8 @@ export interface CanvasCardActions {
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
   onEdit: (id: string, question: string, pictures: ImageAttachment[]) => boolean | Promise<boolean>
   picturesRefused: () => string | null
+  /** Brings pictures dropped or pasted on the board to a question being edited. */
+  draftPictures: DraftPictures
   onDelete: (id: string) => void
   /** The `+` under a card of the thread: the composer continues it (Enter does the same). */
   onContinue: (id: string) => void
@@ -141,7 +144,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
     failure,
     rewriting
   } = props
-  const { marks, title, onGuidance, pictures, picturesRefused } = props
+  const { marks, title, onGuidance, pictures, picturesRefused, draftPictures } = props
   const {
     face,
     drawAhead,
@@ -491,6 +494,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               }
               onCancel={finishEditing}
               pictures={pictures}
+              draftPictures={draftPictures}
               picturesRefused={picturesRefused}
               onSubmit={(question, pictures) => {
                 void Promise.resolve(onEdit(card.id, question, pictures)).then((edited) => {

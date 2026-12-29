@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { BoardFiles } from '../lib/draft-pictures'
 import type { AnswerLength } from '@delta/core/answer-length'
 import type { ImageAttachment } from '@delta/core/attachments'
 import type { Turn } from '@delta/core/conversation'
@@ -104,6 +105,8 @@ interface UseExpansionContextMenuOptions {
   allowImages?: boolean
   /** Why the questions here take no pictures after all, asked as one is added. */
   imagesRefused?: () => string | null
+  /** The board that also takes the files of its fields (T147). */
+  boardFiles?: BoardFiles
   /** Which turns hold expandable text; answers by default, and a canvas adds its pages. */
   canExpandTurn?: (turn: Turn) => boolean
   /** Offers Highlight on the selection bar. */
@@ -678,6 +681,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
   const {
     allowImages = false,
     imagesRefused,
+    boardFiles,
     canExpandTurn = isAnswer,
     onHighlight,
     onTransform,
@@ -819,6 +823,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
         about: selection,
         allowImages,
         imagesRefused,
+        ...(boardFiles ? { board: boardFiles } : {}),
         ...(defaultAnswerLength ? { initialAnswerLength: defaultAnswerLength } : {}),
         ...(under ? { under } : {}),
         ...(taken ? { typed: taken.typed } : {}),
@@ -832,6 +837,7 @@ export function useExpansionContextMenu(options: UseExpansionContextMenuOptions)
     },
     [
       allowImages,
+      boardFiles,
       imagesRefused,
       defaultAnswerLength,
       keepBegun,

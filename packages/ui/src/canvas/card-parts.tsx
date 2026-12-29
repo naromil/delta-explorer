@@ -7,6 +7,8 @@ import { useImageAttachments } from '../conversation/useImageAttachments'
 import { selectingIn } from '../lib/editable'
 import { attachmentSrc } from '../lib/image-attachments'
 import { pastedFiles, splitPictures } from '../lib/materials-drop'
+import type { DraftPictures } from '../lib/draft-pictures'
+import { useTakesPictures } from '../lib/draft-pictures'
 
 const NO_PICTURES: ImageAttachment[] = []
 
@@ -45,6 +47,7 @@ export function ActionIcon({ children }: { children: React.ReactNode }): React.J
 export function CardQuestionEditor({
   question,
   pictures = NO_PICTURES,
+  draftPictures,
   picturesRefused,
   placeholder,
   optional,
@@ -54,6 +57,8 @@ export function CardQuestionEditor({
   question: string
   /** The pictures sent with it, which can be taken off here or joined by more (T147). */
   pictures?: ImageAttachment[]
+  /** Brings the pictures dropped or pasted elsewhere on the board. */
+  draftPictures: DraftPictures
   picturesRefused: () => string | null
   placeholder: string
   /** An expansion may ask nothing in particular, which explains its term. */
@@ -65,6 +70,10 @@ export function CardQuestionEditor({
   const [images, setImages] = useState(pictures)
   const { notice, busy, addFiles } = useImageAttachments(images, setImages, picturesRefused)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const takesPictures = useTakesPictures(draftPictures, (files) => {
+    void addFiles(files)
+    inputRef.current?.focus({ preventScroll: true })
+  })
   // An expansion explains its term with no words of its own; a message has to ask something.
   const asked =
     draft.trim() || (optional || images.length === 0 ? '' : imagesQuestion(images.length))
@@ -77,6 +86,7 @@ export function CardQuestionEditor({
   return (
     <form
       className="canvas-card-edit"
+      {...takesPictures}
       onSubmit={(e) => {
         e.preventDefault()
         if (ready) onSubmit(asked, images)

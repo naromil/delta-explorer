@@ -17,7 +17,8 @@ import {
   handleAnswerLengthKey,
   handleLengthStepKey
 } from '../lib/answer-length'
-import type { DraftPictures } from './draft-pictures'
+import type { DraftPictures } from '../lib/draft-pictures'
+import { useTakesPictures } from '../lib/draft-pictures'
 import type { TypedQuestion } from './kept-drafts'
 
 export interface CanvasDraftSession {
@@ -211,13 +212,10 @@ function CanvasDraft({
     })
   }, [answerLength, draftKey, images, onTyped, question])
 
-  useEffect(() => {
-    pictures.receive((files) => {
-      void addFiles(files)
-      inputRef.current?.focus({ preventScroll: true })
-    })
-    return () => pictures.receive(null)
-  }, [addFiles, pictures])
+  const takesPictures = useTakesPictures(pictures, (files) => {
+    void addFiles(files)
+    inputRef.current?.focus({ preventScroll: true })
+  })
 
   const submit = (): void => {
     if (canSend) onSubmit(asked, answerLength, images)
@@ -259,6 +257,7 @@ function CanvasDraft({
       }${joinClasses(square)}`}
       data-canvas-draft=""
       style={{ transform: `translate(${rect.x}px, ${rect.y}px)`, width: rect.w, height: rect.h }}
+      {...takesPictures}
     >
       <form
         className="canvas-card-surface canvas-draft"

@@ -42,7 +42,7 @@ export interface MaterialsDropTarget {
   /** Hands the dropped files over; `files` overrides the event's when a caller kept some. */
   onDrop: (event: DragEvent, files?: File[]) => void
   /** Files that came another way, such as pasted ones (T117), taken as a drop at `point`. */
-  onFiles: (files: File[], point: DropPoint) => void
+  onFiles: (files: File[], point: DropPoint, joining?: boolean) => void
 }
 
 /** What the browser calls a picture on the clipboard that is no file. */
@@ -79,12 +79,13 @@ export function dropFailureNotice(errors: readonly string[], kept: number): stri
 
 /**
  * Drop handlers for a surface. `added` hears the items the host kept, in drop order, with the
- * drop's point, and whether pictures came with them; `report` shows a failure where the surface
+ * drop's point, and whether they join a question (pictures came with them, or they were dropped on
+ * its field) instead of being asked about by themselves; `report` shows a failure where the surface
  * shows notices. `pictures` takes the images of a drop for the question being written; without it
  * they are items like any file.
  */
 export function useMaterialsDrop(
-  added: (items: MaterialRef[], point: DropPoint, withPictures: boolean) => void,
+  added: (items: MaterialRef[], point: DropPoint, joining: boolean) => void,
   report: (text: string) => void,
   pictures?: (files: File[], point: DropPoint) => void
 ): MaterialsDropTarget {
@@ -104,7 +105,7 @@ export function useMaterialsDrop(
   )
 
   const onFiles = useCallback(
-    (dropped: File[], point: DropPoint): void => {
+    (dropped: File[], point: DropPoint, joining = false): void => {
       const split = pictures ? splitPictures(dropped) : { pictures: [], others: dropped }
       if (split.pictures.length > 0) pictures?.(split.pictures, point)
       if (!drop || split.others.length === 0) return
@@ -120,7 +121,7 @@ export function useMaterialsDrop(
         const errors = results.flatMap((result) => (result.ok ? [] : [result.error]))
         const failure = dropFailureNotice(errors, items.length)
         if (failure) report(failure)
-        if (items.length > 0) added(items, point, split.pictures.length > 0)
+        if (items.length > 0) added(items, point, joining || split.pictures.length > 0)
       })
     },
     [added, drop, pictures, report]

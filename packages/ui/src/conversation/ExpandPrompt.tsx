@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { pastedFiles } from '../lib/materials-drop'
+import { pastedFiles, splitPictures } from '../lib/materials-drop'
+import type { BoardFiles } from '../lib/draft-pictures'
+import { useTakesPictures } from '../lib/draft-pictures'
 import type { ImageAttachment } from '@delta/core/attachments'
 import { MAX_ATTACHMENTS_PER_MESSAGE } from '@delta/core/attachments'
 import type { AnswerLength } from '@delta/core/answer-length'
@@ -63,6 +65,8 @@ export interface ExpandPromptState {
   /** Offers the same image input as the composer. */
   allowImages?: boolean
   imagesRefused?: () => string | null
+  /** The board it stands on, which shares out the files dropped or pasted there (T147). */
+  board?: BoardFiles
   /** The field asks how to rewrite the selection (T90) rather than what to expand. */
   mode?: 'expand' | 'transform'
   /** What was in it before its board left the screen; it goes on from there. */
@@ -107,6 +111,16 @@ function ExpandPromptPanel({
     attachments,
     allowImages ? setAttachments : undefined,
     state.imagesRefused
+  )
+
+  const { board } = state
+  const takesPictures = useTakesPictures(
+    board?.pictures,
+    (files) => {
+      void addFiles(files)
+      inputRef.current?.focus({ preventScroll: true })
+    },
+    state.resumed
   )
 
   const attachedRef = useRef(attachments.length)
@@ -193,19 +207,21 @@ function ExpandPromptPanel({
 
   const handlePaste = (e: React.ClipboardEvent): void => {
     if (!allowImages) return
-    const images = pastedFiles(e).filter((f) => f.type.startsWith('image/'))
-    if (images.length === 0) return
+    const { pictures, others } = splitPictures(pastedFiles(e))
+    // With other files, the board takes the paste: it keeps those and gives this field the pictures.
+    if (pictures.length === 0 || (others.length > 0 && board?.take)) return
     e.preventDefault()
-    void addFiles(images)
+    void addFiles(pictures)
   }
 
   const handleDrop = (e: React.DragEvent): void => {
     if (!allowImages) return
     e.preventDefault()
+    e.stopPropagation()
     const files = Array.from(e.dataTransfer.files)
-    // Images are the question's; anything else is for the board under it, which takes any file.
-    if (files.every((f) => f.type.startsWith('image/'))) e.stopPropagation()
-    void addFiles(files)
+    // The board keeps what is no picture, and gives the pictures to this field.
+    if (board?.take) board.take(files, { clientX: e.clientX, clientY: e.clientY })
+    else void addFiles(files)
   }
 
   const field = {
@@ -284,7 +300,8 @@ function ExpandPromptPanel({
   ) : null
   const dropProps = {
     onDragOver: allowImages ? (e: React.DragEvent) => e.preventDefault() : undefined,
-    onDrop: handleDrop
+    onDrop: handleDrop,
+    ...takesPictures
   }
 
   if (inPlace) {

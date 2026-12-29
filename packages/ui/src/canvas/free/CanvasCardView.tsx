@@ -7,6 +7,7 @@ import type {
   CanvasSide
 } from '@delta/core/canvas'
 import type { ImageAttachment } from '@delta/core/attachments'
+import type { DraftPictures } from '../../lib/draft-pictures'
 import type { ExpansionNode, GuidanceMark, TextHighlight } from '@delta/core/rich-text'
 import { flattenMarkdown } from '@delta/core/rich-text'
 import Markdown from '../../conversation/Markdown'
@@ -42,6 +43,8 @@ export interface CanvasCardActions {
   /** Returns `false` when the edit was not sent (the user declined a confirm). */
   onEdit: (id: string, question: string, pictures: ImageAttachment[]) => boolean | Promise<boolean>
   picturesRefused: () => string | null
+  /** Brings pictures dropped or pasted on the board to a question being edited. */
+  draftPictures: DraftPictures
   onDelete: (id: string) => void
   /** The keyboard's way to the `+`; a pointer goes through `onContinueStart`. */
   onContinue: (id: string, side: CanvasSide) => void
@@ -108,7 +111,7 @@ const COPIED_MS = 1500
 
 function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
   const { card, rect, caption, question, answer, expansions, highlights, status, failure } = props
-  const { marks, title, rewriting, onGuidance, pictures, picturesRefused } = props
+  const { marks, title, rewriting, onGuidance, pictures, picturesRefused, draftPictures } = props
   const { dragging, handleRight, handleBottom, stackLevel, pulsing, dimmed, selected, onPath } =
     props
   const { continued, pulseTermId, onCardClick, onCardMenu, onToggleCollapse } = props
@@ -461,6 +464,7 @@ function CanvasCardView(props: CanvasCardViewProps): React.JSX.Element {
               }
               onCancel={finishEditing}
               pictures={pictures}
+              draftPictures={draftPictures}
               picturesRefused={picturesRefused}
               onSubmit={(question, pictures) => {
                 void Promise.resolve(onEdit(card.id, question, pictures)).then((edited) => {

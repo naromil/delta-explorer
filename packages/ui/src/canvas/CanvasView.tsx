@@ -112,7 +112,8 @@ import { useBoardPreferences } from '../lib/board-preferences'
 import { startingAnswerLength } from '@delta/core/board-preferences'
 import { useMaterialsDrop } from '../lib/materials-drop'
 import type { DropPoint } from '../lib/materials-drop'
-import { useDraftPictures } from './draft-pictures'
+import type { BoardFiles } from '../lib/draft-pictures'
+import { useDraftPictures } from '../lib/draft-pictures'
 import MaterialChips from '../conversation/MaterialChips'
 import type { MaterialRef } from '@delta/core/materials'
 import { dropQuestion } from '@delta/core/materials'
@@ -241,12 +242,10 @@ function CanvasBoard({
    * Files and folders dragged in from the desktop belong to this canvas, and a card starts
    * reading them at once, with no step after the drop (T77, #144-#146).
    */
-  const materialsDroppedRef = useRef<(items: MaterialRef[], withPictures: boolean) => void>(
-    () => {}
-  )
+  const materialsDroppedRef = useRef<(items: MaterialRef[], joining: boolean) => void>(() => {})
   const onMaterialsDropped = useCallback(
-    (items: MaterialRef[], _point: DropPoint, withPictures: boolean): void =>
-      materialsDroppedRef.current(items, withPictures),
+    (items: MaterialRef[], _point: DropPoint, joining: boolean): void =>
+      materialsDroppedRef.current(items, joining),
     []
   )
   /* Pictures go with the question being written, or start one (T147). */
@@ -257,6 +256,14 @@ function CanvasBoard({
     []
   )
   const materialsDrop = useMaterialsDrop(onMaterialsDropped, showNotice, onPicturesDropped)
+  const { onFiles } = materialsDrop
+  const boardFiles = useMemo(
+    (): BoardFiles => ({
+      pictures: draftPictures,
+      ...(host.dropMaterials ? { take: (files, point) => onFiles(files, point, true) } : {})
+    }),
+    [draftPictures, host, onFiles]
+  )
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set())
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null)
   const [editingLinkId, setEditingLinkId] = useState<string | null>(null)
@@ -1158,6 +1165,7 @@ function CanvasBoard({
     keepFor: canvas.canvasId,
     allowImages: true,
     imagesRefused: canvas.picturesRefused,
+    boardFiles,
     // A selection may hold terms already expanded, drawn inside the new term (T120).
     nestExpansions: true
   })
@@ -1535,10 +1543,10 @@ function CanvasBoard({
   }, [clearOpening, continueCard, newSession, opening, showNotice])
 
   useEffect(() => {
-    materialsDroppedRef.current = (items, withPictures) => {
+    materialsDroppedRef.current = (items, joining) => {
       canvas.addMaterials(items)
       // Every request names them, so a question being written takes them along by itself.
-      if (withPictures || hasDraftText() || selection.expansionBegun()) return
+      if (joining || hasDraftText() || selection.expansionBegun()) return
       const id = canvas.ask(
         { x: 0, y: 0, ...DEFAULT_MESSAGE_SIZE },
         dropQuestion(items),
@@ -2233,6 +2241,7 @@ function CanvasBoard({
     onRetry: handleRetry,
     onEdit: handleEdit,
     picturesRefused: canvas.picturesRefused,
+    draftPictures,
     onDelete: handleDelete,
     onContinue: continueCard,
     onContextMenu: selection.handleContextMenu,
@@ -2254,6 +2263,7 @@ function CanvasBoard({
       onRetry: (...args) => actionsRef.current.onRetry(...args),
       onEdit: (...args) => actionsRef.current.onEdit(...args),
       picturesRefused: () => actionsRef.current.picturesRefused(),
+      draftPictures,
       onDelete: (...args) => actionsRef.current.onDelete(...args),
       onContinue: (...args) => actionsRef.current.onContinue(...args),
       onContextMenu: (...args) => actionsRef.current.onContextMenu(...args),
@@ -2265,7 +2275,7 @@ function CanvasBoard({
       onDragStart: (...args) => actionsRef.current.onDragStart(...args),
       onGuidance: (...args) => actionsRef.current.onGuidance(...args)
     }),
-    []
+    [draftPictures]
   )
 
   // What the open outline covers, which the chrome centred on the board has to clear.
