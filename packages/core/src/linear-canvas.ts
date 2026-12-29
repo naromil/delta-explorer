@@ -531,7 +531,8 @@ export function numberedSides(
  * its term: the one where it has to move down less, past the titles and branches already standing
  * there, wins; when both are about as clear, the term's half of the card decides, so a word on the
  * left of its line opens on the left. In a view with no `room` for a title across from a visual shown
- * whole, it stands on the visual's side, where it is on screen.
+ * whole, it stands on the visual's side, where it is on screen. A view that has no room for a title on
+ * either side decides nothing: the side is kept, and the window may be maximized next.
  */
 export function openingSide(
   items: ReadonlyMap<string, LinearItem>,
@@ -541,8 +542,9 @@ export function openingSide(
 ): CanvasExpansionSide {
   const host = items.get(hostId)
   if (!host) return 'right'
-  const across = host.rect.w + 2 * EXPANSION_GAP + MIN_VISUAL_WIDTH + MIN_TITLE_WIDTH
-  const shown = across > room ? visualSide(items) : null
+  const oneSide = host.rect.w + EXPANSION_GAP + MIN_TITLE_WIDTH
+  const bothSides = oneSide + EXPANSION_GAP + MIN_VISUAL_WIDTH
+  const shown = oneSide <= room && room < bothSides ? visualSide(items) : null
   if (shown !== null) return shown
   const middle = host.rect.x + host.rect.w / 2
   const byPosition: CanvasExpansionSide = term.x < middle ? 'left' : 'right'

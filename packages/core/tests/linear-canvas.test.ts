@@ -760,6 +760,17 @@ describe('the side a new expansion opens on (T119)', () => {
     expect(openingSide(items, 'h', { x: 100, y: 200 })).toBe('right')
   })
 
+  it('opens as usual in a view too narrow for a title on either side of its card', () => {
+    const visual = { ...item(-508, 0, 480, 400, 'visual'), face: 'full' as const }
+    const items = new Map([
+      ['h', host],
+      ['v', visual]
+    ])
+    const oneSide = host.rect.w + EXPANSION_GAP + MIN_TITLE_WIDTH
+    expect(openingSide(items, 'h', { x: 100, y: 200 }, oneSide)).toBe('left')
+    expect(openingSide(items, 'h', { x: 100, y: 200 }, oneSide - 1)).toBe('right')
+  })
+
   it('opens on the right for a card it cannot find', () => {
     expect(openingSide(new Map(), 'h', { x: -100, y: 0 })).toBe('right')
   })

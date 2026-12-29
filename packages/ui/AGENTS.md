@@ -241,7 +241,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   160 px (`room` in `linearLayout`) so a full-width card keeps them on screen. A visual shown whole gives
   way too, down to 320 px (`MIN_VISUAL_WIDTH`), and shares the room with the titles across from it; the
   stored width stays, and its height is fitted to the width it is shown at. Where there is no room for a
-  title across from it, a new expansion opens on its side (`openingSide`).
+  title across from it, a new expansion opens on its side (`openingSide`), unless no title fits there either
+  (the first window, 960 px): the side is kept, and a window is often maximized next.
 - **What lies over what is the layout's, not the pile's.** `layout.stack` is still kept and saved,
   but the linear canvas ranks cards itself: an expansion lying over its host above it, the main card
   above the titles beside it (`stackRanks` in `CanvasView`). `layout.cards` keeps its order, which
