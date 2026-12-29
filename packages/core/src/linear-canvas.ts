@@ -220,7 +220,50 @@ function settle(
   return cursor
 }
 
+/** How wide what stands beside the thread may be. */
+interface BesideWidths {
+  title: Record<CanvasExpansionSide, number>
+  visual: number
+}
+
+const titleWithin = (width: number): number =>
+  Math.min(TITLE_WIDTH, Math.max(MIN_TITLE_WIDTH, width))
+
+/** The side the visuals shown whole beside the main card stand on; null when none or both do. */
+function visualSide(items: ReadonlyMap<string, LinearItem>): CanvasExpansionSide | null {
+  const sides = new Set(
+    [...items.values()]
+      .filter((item) => item.role === 'visual' && item.face === 'full' && !item.behind)
+      .map((item): CanvasExpansionSide => (item.rect.x < 0 ? 'left' : 'right'))
+  )
+  return sides.size === 1 ? [...sides][0] : null
+}
+
 export function linearLayout(input: LinearInput): LinearLayout {
+  const layout = layOut(input)
+  if (input.room === undefined) return layout
+  /* A visual on one side takes the room it needs there, and what stands on the other would be off
+     screen; where both can be on it, they share the room, the visual first. */
+  const side = visualSide(layout.items)
+  if (side === null) return layout
+  const standing = [...layout.items.values()]
+  const other = standing.some(
+    (item) => item.face === 'title' && !item.behind && item.rect.x < 0 !== (side === 'left')
+  )
+  const inColumn = standing.filter((item) => item.role === 'main' || item.role === 'thread')
+  const widest = Math.max(layout.draft?.w ?? 0, ...inColumn.map((item) => item.rect.w))
+  const spare = Math.floor(input.room - widest) - 2 * EXPANSION_GAP
+  if (!other || spare < MIN_VISUAL_WIDTH + MIN_TITLE_WIDTH) return layout
+  const visuals = standing.filter((item) => item.role === 'visual' && item.face === 'full')
+  const visual = Math.min(spare - MIN_TITLE_WIDTH, Math.max(...visuals.map((item) => item.rect.w)))
+  const [near, far] = [titleWithin(visual), titleWithin(spare - visual)]
+  return layOut(input, {
+    visual,
+    title: side === 'left' ? { left: near, right: far } : { left: far, right: near }
+  })
+}
+
+function layOut(input: LinearInput, widths?: BesideWidths): LinearLayout {
   const { cards, anchors, opened, closed } = input
   const byId = new Map(cards.map((card) => [card.id, card]))
   const children = canvasChildren(cards)
@@ -280,7 +323,7 @@ export function linearLayout(input: LinearInput): LinearLayout {
 
   const widest = Math.max(0, ...flows.flat().map(({ rect }) => rect.w))
   const beside = Math.floor(((input.room ?? Infinity) - widest) / 2) - EXPANSION_GAP
-  const titleWidth = Math.min(TITLE_WIDTH, Math.max(MIN_TITLE_WIDTH, beside))
+  const titleWidth = widths?.title ?? { left: titleWithin(beside), right: titleWithin(beside) }
   /* The column moves aside for a visual, which has all the room there is unless both sides hold one. */
   const besideOne = Math.floor((input.room ?? Infinity) - widest) - EXPANSION_GAP
 
@@ -290,16 +333,22 @@ export function linearLayout(input: LinearInput): LinearLayout {
     read: string | null,
     behind: number
   ): void => {
-    const sized = (id: string, y: number, role: LinearRole, whole = false): Beside => {
+    const sized = (
+      id: string,
+      side: CanvasExpansionSide,
+      y: number,
+      role: LinearRole,
+      whole = false
+    ): Beside => {
       const face = whole || opened.has(id) ? 'full' : 'title'
-      const size = face === 'full' ? sizeOf(id) : { w: titleWidth, h: TITLE_HEIGHT }
+      const size = face === 'full' ? sizeOf(id) : { w: titleWidth[side], h: TITLE_HEIGHT }
       return { id, face, ...size, y, role }
     }
     /** Visuals shown whole, narrowed to the room their side has. */
     const fitVisuals = (wanted: Record<CanvasExpansionSide, Beside[]>): void => {
       const isWhole = (item: Beside): boolean => item.role === 'visual' && item.face === 'full'
       const both = wanted.left.some(isWhole) && wanted.right.some(isWhole)
-      const most = Math.max(MIN_VISUAL_WIDTH, both ? beside : besideOne)
+      const most = widths?.visual ?? Math.max(MIN_VISUAL_WIDTH, both ? beside : besideOne)
       for (const item of [...wanted.left, ...wanted.right]) {
         if (isWhole(item)) item.w = Math.min(item.w, most)
       }
@@ -341,7 +390,7 @@ export function linearLayout(input: LinearInput): LinearLayout {
       let y = Math.max(top, blocks[side].at(-1)?.bottom ?? -Infinity)
       const from = y
       const rects = ids.map((id) => {
-        const item = sized(id, y, 'branch')
+        const item = sized(id, side, y, 'branch')
         y += item.h + TITLE_GAP
         return put(item, side, BRANCH_GAP, half)
       })
@@ -407,14 +456,15 @@ export function linearLayout(input: LinearInput): LinearLayout {
         )
       const wanted: Record<CanvasExpansionSide, Beside[]> = { left: [], right: [] }
       for (const { id, top } of sides) {
-        const side = byId.get(id)
-        if (!side) continue
-        const visual = side.kind === 'message' || (input.visuals?.has(id) ?? false)
+        const beside = byId.get(id)
+        if (!beside) continue
+        const visual = beside.kind === 'message' || (input.visuals?.has(id) ?? false)
         // "Visual cards … can be displayed in full and closer to the main card instead of in
         // titles."
         const whole = visual && row.id === read && !closed.has(id)
-        wanted[expansionSide(side, card)].push(
-          sized(id, row.rect.y + (top ?? 0), visual ? 'visual' : 'expansion', whole)
+        const side = expansionSide(beside, card)
+        wanted[side].push(
+          sized(id, side, row.rect.y + (top ?? 0), visual ? 'visual' : 'expansion', whole)
         )
       }
       fitVisuals(wanted)
@@ -480,15 +530,20 @@ export function numberedSides(
  * current layout ('traffic') instead of a fixed side"). Each side is tried with a title level with
  * its term: the one where it has to move down less, past the titles and branches already standing
  * there, wins; when both are about as clear, the term's half of the card decides, so a word on the
- * left of its line opens on the left.
+ * left of its line opens on the left. In a view with no `room` for a title across from a visual shown
+ * whole, it stands on the visual's side, where it is on screen.
  */
 export function openingSide(
   items: ReadonlyMap<string, LinearItem>,
   hostId: string,
-  term: { x: number; y: number }
+  term: { x: number; y: number },
+  room = Infinity
 ): CanvasExpansionSide {
   const host = items.get(hostId)
   if (!host) return 'right'
+  const across = host.rect.w + 2 * EXPANSION_GAP + MIN_VISUAL_WIDTH + MIN_TITLE_WIDTH
+  const shown = across > room ? visualSide(items) : null
+  if (shown !== null) return shown
   const middle = host.rect.x + host.rect.w / 2
   const byPosition: CanvasExpansionSide = term.x < middle ? 'left' : 'right'
   const beside = [...items]

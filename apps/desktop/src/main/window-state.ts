@@ -19,10 +19,10 @@ export interface WindowState {
 }
 
 /**
- * The first launch: wide enough for a full-width card with a visual whole beside it, next to the
- * sidebar. A smaller display holds it to its work area.
+ * The first launch: wide enough for a full-width card with a visual on one side of it and titles on
+ * the other, next to the sidebar. A smaller display holds it to its work area.
  */
-export const DEFAULT_WINDOW_STATE: WindowState = { width: 1520, height: 960, maximized: false }
+export const DEFAULT_WINDOW_STATE: WindowState = { width: 1600, height: 1000, maximized: false }
 
 const MIN_WIDTH = 480
 const MIN_HEIGHT = 360

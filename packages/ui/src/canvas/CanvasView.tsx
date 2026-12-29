@@ -362,7 +362,9 @@ function CanvasBoard({
   const selectedRef = useRef(selectedIds)
   const mainRef = useRef(mainId)
   const layoutRef = useRef(layout)
+  const roomRef = useRef(room)
   useLayoutEffect(() => {
+    roomRef.current = room
     cardsRef.current = cards
     viewCardsRef.current = viewCards
     linksRef.current = links
@@ -905,7 +907,7 @@ function CanvasBoard({
     const { items } = layoutRef.current
     const host = items.get(hostId)?.rect
     if (!host || !term) return 'right'
-    return openingSide(items, hostId, { x: host.x + term.x, y: host.y + term.y })
+    return openingSide(items, hostId, { x: host.x + term.x, y: host.y + term.y }, roomRef.current)
   }, [])
 
   /**

@@ -239,8 +239,9 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   click or Enter (`CardQuestion`), so nothing is pushed down when the title arrives. Until then the
   title bar holds one line of it (`is-untitled`). Titles beside the thread narrow from 280 down to
   160 px (`room` in `linearLayout`) so a full-width card keeps them on screen. A visual shown whole gives
-  way too, down to 320 px (`MIN_VISUAL_WIDTH`); the stored width stays, and its height is fitted to the
-  width it is shown at.
+  way too, down to 320 px (`MIN_VISUAL_WIDTH`), and shares the room with the titles across from it; the
+  stored width stays, and its height is fitted to the width it is shown at. Where there is no room for a
+  title across from it, a new expansion opens on its side (`openingSide`).
 - **What lies over what is the layout's, not the pile's.** `layout.stack` is still kept and saved,
   but the linear canvas ranks cards itself: an expansion lying over its host above it, the main card
   above the titles beside it (`stackRanks` in `CanvasView`). `layout.cards` keeps its order, which

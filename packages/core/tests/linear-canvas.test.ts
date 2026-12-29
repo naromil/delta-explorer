@@ -114,6 +114,21 @@ describe('the linear layout', () => {
     expect(visualAt(560 + 2 * (EXPANSION_GAP + 350), [other])).toBe(350)
   })
 
+  it('shares the room between a visual and the titles across from it, where both can be seen', () => {
+    const across = expansion('cx', 'c', { side: 'right' })
+    const widthsAt = (room: number): Array<number | undefined> => {
+      const all = [...cards, across]
+      const { items } = linearLayout(input({ cards: all, mainId: 'c', choices: { b: 'c' }, room }))
+      return [items.get('cv')?.rect.w, items.get('cx')?.rect.w]
+    }
+    const taken = 560 + 2 * EXPANSION_GAP
+    expect(widthsAt(taken + 400 + 280)).toEqual([400, 280])
+    expect(widthsAt(taken + 400 + 200)).toEqual([400, 200])
+    expect(widthsAt(taken + 350 + MIN_TITLE_WIDTH)).toEqual([350, MIN_TITLE_WIDTH])
+    // No room for both: the visual has all it wants, as if nothing stood across from it.
+    expect(widthsAt(taken + 300 + MIN_TITLE_WIDTH)[0]).toBe(400)
+  })
+
   it('stacks the thread in one centred column, whatever the stored places', () => {
     const { items, thread } = linearLayout(input())
     expect(thread).toEqual(['a', 'b', 'd'])
@@ -731,6 +746,18 @@ describe('the side a new expansion opens on (T119)', () => {
     expect(openingSide(items, 'h', { x: 100, y: 200 })).toBe('left')
     // Far below the crowd the term decides again.
     expect(openingSide(items, 'h', { x: 100, y: 600 })).toBe('right')
+  })
+
+  it("stands on a visual's side where a title across from it would be off screen", () => {
+    const visual = { ...item(-508, 0, 480, 400, 'visual'), face: 'full' as const }
+    const items = new Map([
+      ['h', host],
+      ['v', visual]
+    ])
+    const across = host.rect.w + 2 * EXPANSION_GAP + MIN_VISUAL_WIDTH + MIN_TITLE_WIDTH
+    expect(openingSide(items, 'h', { x: 100, y: 200 }, across)).toBe('right')
+    expect(openingSide(items, 'h', { x: 100, y: 200 }, across - 1)).toBe('left')
+    expect(openingSide(items, 'h', { x: 100, y: 200 })).toBe('right')
   })
 
   it('opens on the right for a card it cannot find', () => {
