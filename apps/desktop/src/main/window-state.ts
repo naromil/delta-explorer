@@ -18,11 +18,8 @@ export interface WindowState {
   maximized: boolean
 }
 
-/**
- * The first launch: wide enough for a full-width card with a visual on one side of it and titles on
- * the other, next to the sidebar. A smaller display holds it to its work area.
- */
-export const DEFAULT_WINDOW_STATE: WindowState = { width: 1600, height: 1000, maximized: false }
+/** The first launch, at a standard size on purpose (user, 2026-12-28): not fitted to what a board shows. */
+export const DEFAULT_WINDOW_STATE: WindowState = { width: 960, height: 640, maximized: false }
 
 const MIN_WIDTH = 480
 const MIN_HEIGHT = 360
