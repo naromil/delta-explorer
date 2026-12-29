@@ -82,6 +82,17 @@ describe('the size an answer is asked for', () => {
     expect(answerRoom(expansion).h).toBe(DEFAULT_EXPANSION_SIZE.h)
   })
 
+  it('stays when a card is made wider and its height moved by a pixel or two on the way', () => {
+    const short = message(140, { drawnHeight: 440 })
+    const resizedTo = (h: number): unknown => {
+      const [card] = withUserMoves([short], [{ id: 'a', rect: { x: 0, y: 0, w: 700, h } }])
+      return card.kind === 'message' ? [card.rect.h, card.drawnHeight] : null
+    }
+    expect(resizedTo(142)).toEqual([142, 440])
+    expect(resizedTo(137)).toEqual([137, 440])
+    expect(resizedTo(200)).toEqual([200, 200])
+  })
+
   it('gives a follow-up beside a short answer the room its card was given', () => {
     const short = message(140, { drawnHeight: 440 })
     expect(successorSize(answerRoom(short), 'right')).toEqual({ w: 560, h: 440 })

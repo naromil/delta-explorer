@@ -1331,6 +1331,12 @@ export function unfixedAfterResize(
 }
 
 /**
+ * The least change of height that asks for another length: well under a line of text. A corner
+ * dragged sideways always strays a pixel or two, which is no wish for an answer as short as this one.
+ */
+const GIVEN_HEIGHT_CHANGE = 8
+
+/**
  * Applies moves the user made. A card whose size they changed keeps that size on the
  * dimensions they changed, so its answer will not size them again; a height they gave it is the
  * one its next answer is asked for (`drawnHeight`).
@@ -1341,7 +1347,8 @@ export function withUserMoves(cards: CanvasCard[], updates: CanvasMoveUpdate[]):
     const rect = rects.get(card.id)
     if (!rect) return card
     if (card.kind === 'note' || card.kind === 'page') return { ...card, rect }
-    const moved = { ...card, rect, ...(rect.h === card.rect.h ? {} : { drawnHeight: rect.h }) }
+    const given = Math.abs(rect.h - card.rect.h) >= GIVEN_HEIGHT_CHANGE
+    const moved = { ...card, rect, ...(given ? { drawnHeight: rect.h } : {}) }
     if (!card.unfixed) return moved
     const unfixed = unfixedAfterResize(card.unfixed, card.rect, rect)
     return unfixed ? { ...moved, unfixed } : withoutField(moved, 'unfixed')
