@@ -207,6 +207,23 @@ describe('diagram blocks', () => {
     expect(second.map((cell) => cell.blank ?? false).indexOf(true)).toBe(6)
   })
 
+  it('keep matrices drawn as matrices while a later row streams in, letter by letter', () => {
+    const first = '[Row 1, column 1]\n1* 2* | × | 5* 6 | = | 19 _\n'
+    const rest = '3 4 | × | 7* 8 | = | _ _\n[Row 1, column 2]\n1* 2* | × | 5 6* | = | 19 22'
+    for (let end = 0; end <= rest.length; end += 1) {
+      const visual = parseVisual('trace', first + rest.slice(0, end))
+      if (visual?.kind !== 'trace') throw new Error('not a trace')
+      expect([rest.slice(0, end), visual.parts?.length]).toEqual([rest.slice(0, end), 5])
+      const widths = visual.frames.flatMap(({ rows }) => rows.map((row) => row.length))
+      expect(new Set(widths)).toEqual(new Set([8]))
+    }
+    const visual = parseVisual('trace', `${first}3 4 | × | 7*`)
+    if (visual?.kind !== 'trace') throw new Error('not a trace')
+    expect(visual.frames[0].rows[1].map((cell) => cell.text)).toEqual([
+      ...['3', '4', '×', '7', '', '', '', '']
+    ])
+  })
+
   it('leave the rows under a shorter matrix empty, also when that begins or ends the row', () => {
     const visual = parseVisual(
       'trace',

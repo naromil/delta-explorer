@@ -368,16 +368,21 @@ const TRACE_VALUE = /^[-−]?(?:\d[\d.,/]*|[A-Za-z]{1,2}\d*|[_?–—…-])\**$/
  * `1* 2 | × | 5* 6 | = | 19 _`: matrices side by side, each packed in one column with a sign in a
  * column of its own between them. Such rows are split into the matrices' own cells, so each value
  * can be marked and each matrix is drawn apart. Null for any other table: every column but the
- * signs' must hold values, the same number in each row, and one of them more than one.
+ * signs' must hold values, the same number in each row, and one of them more than one. The last
+ * row may still be streaming in: its last cell may lack values, which are left empty until they
+ * come, or the drawing would turn into a plain table and back at every row.
  */
 function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: TracePart[] } | null {
   const rows = frames.flatMap((frame) => frame.rows)
+  const last = rows[rows.length - 1]
   const width = Math.max(...rows.map((row) => row.length))
   const parts: TracePart[] = []
   const raw = (cell: TraceCell | undefined): string =>
     cell ? `${cell.blank ? '_' : cell.text}${cell.marked ? '*' : ''}` : ''
   for (let column = 0; column < width; column += 1) {
     const texts = rows.map((row) => raw(row[column])).filter((text) => text !== '')
+    // Just a `|` so far.
+    if (texts.length === 0 && column === width - 1 && last.length === width) break
     if (texts.length === 0) return null
     if (texts.every((text) => TRACE_SIGN.test(text))) {
       parts.push({ span: 1, sign: true })
@@ -385,9 +390,14 @@ function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: Tra
     }
     const values = texts.map((text) => text.split(/\s+/))
     const span = values[0].length
-    if (!values.every((row) => row.length === span && row.every((v) => TRACE_VALUE.test(v)))) {
-      return null
-    }
+    const arriving = last.length === column + 1 && raw(last[column]) !== ''
+    const fits = values.every(
+      (row, index) =>
+        (row.length === span ||
+          (arriving && index > 0 && index === values.length - 1 && row.length < span)) &&
+        row.every((v) => TRACE_VALUE.test(v))
+    )
+    if (!fits) return null
     parts.push({ span })
   }
   if (!parts.some((part) => part.sign) || !parts.some((part) => part.span > 1)) return null
@@ -397,7 +407,9 @@ function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: Tra
       if (part.sign) return [{ text, marked: false }]
       // A shorter matrix has no cells in the rows below it.
       if (text === '') return Array.from({ length: part.span }, () => ({ text: '', marked: false }))
-      return text.split(/\s+/).map((value) => {
+      const values = text.split(/\s+/)
+      return Array.from({ length: part.span }, (_, index) => {
+        const value = values[index] ?? ''
         const shown = value.replace(/\*+$/, '')
         const marked = /\*$/.test(value)
         return shown === '_' ? { text: '', marked, blank: true } : { text: shown, marked }
@@ -409,6 +421,15 @@ function splitMatrices(frames: TraceFrame[]): { frames: TraceFrame[]; parts: Tra
   }
 }
 
+/** The frames with a last row that has no `|` read as the first cell of one still streaming in. */
+function withLastRowInOneCell(frames: TraceFrame[], written: string[]): TraceFrame[] {
+  const line = written[written.length - 1]
+  if (line.includes('|') || FRAME_HEADING.test(line)) return frames
+  const last = frames[frames.length - 1]
+  const cell = { text: line.replace(/`/g, '').trim(), marked: false }
+  return [...frames.slice(0, -1), { ...last, rows: [...last.rows.slice(0, -1), [cell]] }]
+}
+
 /** Each `[What happened]` line starts a frame holding the whole state after it. */
 function parseTrace(source: string): Visual | null {
   let head: string[] | undefined
@@ -416,7 +437,10 @@ function parseTrace(source: string): Visual | null {
   // A markdown table is fenced from its first row on. In any other, a row that starts and ends
   // with `|` begins and ends with an empty cell, as one below a shorter matrix does.
   let markdown: boolean | undefined
-  for (const line of lines(source)) {
+  const written = lines(source)
+  // A heading whose `]` has not arrived is no row of the frame before it.
+  if (/^\s*\[[^\]]*$/.test(written[written.length - 1] ?? '')) written.pop()
+  for (const line of written) {
     const heading = FRAME_HEADING.exec(line)
     const headLine = /^\s*head\s*:\s*(.+)$/i.exec(line)
     if (heading) {
@@ -435,7 +459,8 @@ function parseTrace(source: string): Visual | null {
   if (drawn.length === 0) return null
   return {
     kind: 'trace',
-    ...(splitMatrices(drawn) ?? { frames: drawn }),
+    ...(splitMatrices(drawn) ??
+      splitMatrices(withLastRowInOneCell(drawn, written)) ?? { frames: drawn }),
     ...(head ? { head } : {})
   }
 }
