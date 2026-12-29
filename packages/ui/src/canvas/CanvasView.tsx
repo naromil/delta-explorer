@@ -488,24 +488,35 @@ function CanvasBoard({
       }
     }
     const whole = items.filter((item) => item.face === 'full' && !item.behind)
-    return [reach(items.map((item) => item.rect)), reach(whole.map((item) => item.rect))]
+    const column = whole.filter((item) => item.role === 'main' || item.role === 'thread')
+    return {
+      all: reach(items.map((item) => item.rect)),
+      whole: reach(whole.map((item) => item.rect)),
+      column: reach(column.map((item) => item.rect))
+    }
   }, [layout])
 
   /**
    * Where the column's middle stands across the view: the middle of what the outline leaves open,
    * moved only as far as it takes to show the titles beside the thread when the view is narrow.
+   * Where even a visual shown whole on one side does not fit, the column gives it all the room
+   * the cards being read leave.
    */
   const columnCentre = useCallback((): number => {
     const { width } = surfaceSize()
     const left = outlineOpenRef.current ? OUTLINE_WIDTH : 0
     const centre = left + (width - left) / 2
-    const extent = extents.find(
+    const { all, whole, column } = extents
+    const extent = [all, whole].find(
       (item) => item !== null && item.right - item.left <= width - left - SIDE_EDGE * 2
     )
-    if (!extent) return centre
-    const lowest = left + SIDE_EDGE - extent.left
-    const highest = width - SIDE_EDGE - extent.right
-    return Math.min(Math.max(centre, lowest), highest)
+    const lowest = left + SIDE_EDGE - ((extent ?? whole)?.left ?? 0)
+    const highest = width - SIDE_EDGE - ((extent ?? whole)?.right ?? 0)
+    if (extent) return Math.min(Math.max(centre, lowest), highest)
+    if (!whole || !column) return centre
+    if (whole.left < column.left && whole.right === column.right) return Math.max(centre, highest)
+    if (whole.right > column.right && whole.left === column.left) return Math.min(centre, lowest)
+    return centre
   }, [extents, surfaceSize])
 
   /** The smallest move up or down that brings a rectangle on screen; none when it is. */
@@ -867,8 +878,11 @@ function CanvasBoard({
     const surface = surfaceRef.current
     if (!surface || fitCardIds.size === 0) return
     for (const id of fitCardIds) {
-      if (layout.items.get(id)?.face !== 'full') continue
-      fitCard(id, cardHeightAt(surface, id))
+      const item = layout.items.get(id)
+      if (item?.face !== 'full') continue
+      const measure = cardHeightAt(surface, id)
+      // A visual that gave way to a narrow view is as tall as it needs at the width it is shown.
+      fitCard(id, measure && ((width) => measure(Math.min(width, item.rect.w))))
     }
   }, [fitCard, fitCardIds, layout])
 

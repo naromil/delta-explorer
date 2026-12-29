@@ -83,7 +83,8 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
   through expansions too, then the switched-on successor of each card after it: the one chosen, else
   the newest the user asked. A branch the model added (`spawned`) waits beside the card until it is
   switched on (#170). The thread runs down one centred column (`THREAD_GAP`). A narrow view shifts the column
-  only as far as it takes to show the titles beside it. When the main card goes (deleted, or its
+  only as far as it takes to show the titles beside it, or, where even a visual shown whole does not fit,
+  as far as the card being read leaves room (`columnCentre`). When the main card goes (deleted, or its
   asking undone), the nearest card above it that is left is read.
 - **The view never moves under the reader (T96).** The thread is one page with one beginning, so
   nothing recentres on a card's start except a jump the user made. `reading-position.ts` holds every
@@ -237,7 +238,9 @@ the desktop's Canvas, with its own guide in `src/canvas/free/AGENTS.md`.
 - **The question opens the card's body from the start** (T98), two lines at most with the rest on a
   click or Enter (`CardQuestion`), so nothing is pushed down when the title arrives. Until then the
   title bar holds one line of it (`is-untitled`). Titles beside the thread narrow from 280 down to
-  160 px (`room` in `linearLayout`) so a full-width card keeps them on screen.
+  160 px (`room` in `linearLayout`) so a full-width card keeps them on screen. A visual shown whole gives
+  way too, down to 320 px (`MIN_VISUAL_WIDTH`); the stored width stays, and its height is fitted to the
+  width it is shown at.
 - **What lies over what is the layout's, not the pile's.** `layout.stack` is still kept and saved,
   but the linear canvas ranks cards itself: an expansion lying over its host above it, the main card
   above the titles beside it (`stackRanks` in `CanvasView`). `layout.cards` keeps its order, which

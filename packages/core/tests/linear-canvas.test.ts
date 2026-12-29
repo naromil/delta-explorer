@@ -7,6 +7,7 @@ import {
   LINEAR_DRAFT_ID,
   TITLE_HEIGHT,
   MIN_TITLE_WIDTH,
+  MIN_VISUAL_WIDTH,
   TITLE_WIDTH,
   TREE_NODE_WIDTH,
   TREE_ROW,
@@ -93,6 +94,24 @@ describe('the linear layout', () => {
     expect(titleAt(2000)).toBe(TITLE_WIDTH)
     expect(titleAt(560 + 2 * (EXPANSION_GAP + 200))).toBe(200)
     expect(titleAt(600)).toBe(MIN_TITLE_WIDTH)
+  })
+
+  it('narrows a visual shown whole to the room beside the thread, down to a floor', () => {
+    const visualAt = (room?: number, more: CanvasCard[] = []): number | undefined =>
+      linearLayout(
+        input({ cards: [...cards, ...more], mainId: 'c', choices: { b: 'c' }, room })
+      ).items.get('cv')?.rect.w
+    expect(visualAt()).toBe(400)
+    expect(visualAt(560 + EXPANSION_GAP + 400)).toBe(400)
+    expect(visualAt(560 + EXPANSION_GAP + 350)).toBe(350)
+    expect(visualAt(600)).toBe(MIN_VISUAL_WIDTH)
+    // One on the other side as well: the column cannot move aside for both.
+    const other = message(
+      'cw',
+      { parentId: 'c', spawned: true, visual: true, side: 'right' },
+      rect(0, 0, 400, 300)
+    )
+    expect(visualAt(560 + 2 * (EXPANSION_GAP + 350), [other])).toBe(350)
   })
 
   it('stacks the thread in one centred column, whatever the stored places', () => {

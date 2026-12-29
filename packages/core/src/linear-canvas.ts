@@ -32,6 +32,8 @@ export const EXPANSION_GAP = 28
 export const TITLE_WIDTH = 280
 /** How far a title gives way so that a full-width card keeps its titles on screen (T98). */
 export const MIN_TITLE_WIDTH = 160
+/** How far a visual shown whole beside the thread gives way to stay on screen, as titles do. */
+export const MIN_VISUAL_WIDTH = 320
 export const TITLE_HEIGHT = COLLAPSED_CARD_HEIGHT
 /** Between titles in one column. */
 const TITLE_GAP = 8
@@ -86,7 +88,7 @@ export interface LinearInput {
   anchors: ReadonlyMap<string, { top: number; bottom: number }>
   /** The composer, which stands in the thread after the card it continues. */
   draft?: { parentId?: string; w: number; h: number } | null
-  /** How wide the view is; titles narrow to fit beside the widest card in it. Unset, they do not. */
+  /** How wide the view is; titles and visuals narrow to fit beside the widest card in it. Unset, they do not. */
   room?: number
 }
 
@@ -279,6 +281,8 @@ export function linearLayout(input: LinearInput): LinearLayout {
   const widest = Math.max(0, ...flows.flat().map(({ rect }) => rect.w))
   const beside = Math.floor(((input.room ?? Infinity) - widest) / 2) - EXPANSION_GAP
   const titleWidth = Math.min(TITLE_WIDTH, Math.max(MIN_TITLE_WIDTH, beside))
+  /* The column moves aside for a visual, which has all the room there is unless both sides hold one. */
+  const besideOne = Math.floor((input.room ?? Infinity) - widest) - EXPANSION_GAP
 
   /* Beside each card of a flow: its fork's other branches and its own expansions. */
   const placeBeside = (
@@ -290,6 +294,15 @@ export function linearLayout(input: LinearInput): LinearLayout {
       const face = whole || opened.has(id) ? 'full' : 'title'
       const size = face === 'full' ? sizeOf(id) : { w: titleWidth, h: TITLE_HEIGHT }
       return { id, face, ...size, y, role }
+    }
+    /** Visuals shown whole, narrowed to the room their side has. */
+    const fitVisuals = (wanted: Record<CanvasExpansionSide, Beside[]>): void => {
+      const isWhole = (item: Beside): boolean => item.role === 'visual' && item.face === 'full'
+      const both = wanted.left.some(isWhole) && wanted.right.some(isWhole)
+      const most = Math.max(MIN_VISUAL_WIDTH, both ? beside : besideOne)
+      for (const item of [...wanted.left, ...wanted.right]) {
+        if (isWhole(item)) item.w = Math.min(item.w, most)
+      }
     }
     /** Clear of every card of the flow it stands beside, however wide the ones it passes are. */
     const put = (
@@ -404,6 +417,7 @@ export function linearLayout(input: LinearInput): LinearLayout {
           sized(id, row.rect.y + (top ?? 0), visual ? 'visual' : 'expansion', whole)
         )
       }
+      fitVisuals(wanted)
       for (const side of ['left', 'right'] as const) {
         cursors[side] = settle(wanted[side], cursors[side], row.rect.y, blocks[side])
         for (const item of wanted[side]) put(item, side, EXPANSION_GAP, 0)

@@ -13,6 +13,11 @@ describe('fitWindowState', () => {
     expect(fitWindowState({ width: 'wide', height: NaN }, [laptop])).toEqual(DEFAULT_WINDOW_STATE)
   })
 
+  it('opens no larger than a small display the first time', () => {
+    const small = { x: 0, y: 0, width: 1366, height: 728 }
+    expect(fitWindowState(null, [small])).toEqual({ width: 1366, height: 728, maximized: false })
+  })
+
   it('keeps a stored size, position and maximized flag that fit a display', () => {
     const stored = { width: 1200, height: 800, x: 2100, y: 120, maximized: true }
     expect(fitWindowState(stored, [laptop, second])).toEqual(stored)
