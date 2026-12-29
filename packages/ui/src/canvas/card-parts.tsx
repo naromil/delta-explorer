@@ -81,7 +81,9 @@ export function CardQuestionEditor({
 
   // Not autoFocus: that scrolls the clipped plane, which only the viewport may move.
   useEffect(() => {
-    inputRef.current?.focus({ preventScroll: true })
+    const input = inputRef.current
+    input?.focus({ preventScroll: true })
+    input?.setSelectionRange(input.value.length, input.value.length)
   }, [])
   return (
     <form
