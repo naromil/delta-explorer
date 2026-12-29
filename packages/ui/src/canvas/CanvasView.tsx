@@ -159,6 +159,8 @@ const LINE_STEP = 56
 const TREE_TITLE_LIMIT = 24
 /** The line of an expansion's term, just above where the expansion starts. */
 const TERM_LINE = 60
+/** Beside the buttons of an empty board's composer: the one thing a plain chat does not do. */
+const FIRST_QUESTION_HINT = 'Select words in an answer and press Ctrl+E to expand them.'
 /** The keys 1 to 9 each open one expansion; later ones are reached with Tab. */
 const EXPANSION_KEYS = 9
 /** How long the tree view takes to ease out (`.canvas-tree` in `canvas.css`). */
@@ -1521,6 +1523,19 @@ function CanvasBoard({
     openDraft({ rect: { x: 0, y: 0, w: DEFAULT_MESSAGE_SIZE.w, h: DRAFT_HEIGHT }, sessions: [] })
   }, [openDraft])
 
+  /*
+   * An empty board is ready for its question from the first frame, as any chat is (_Critique on
+   * Sensecape_: "many people are used to talking with a chatbot linearly"). Once, as it opens: Esc
+   * leaves the bare board and its keys. It waits for the board's size, so nothing moves into place.
+   */
+  const measured = surfaceBox.width > 0
+  const readyRef = useRef(false)
+  useLayoutEffect(() => {
+    if (!measured || readyRef.current) return
+    readyRef.current = true
+    if (cardsRef.current.length === 0 && draftRef.current === null) newSession()
+  }, [draftRef, measured, newSession])
+
   /** T: a note after the main card, typed where it stands. */
   const startNote = useCallback(
     (after?: string): void => {
@@ -2304,7 +2319,7 @@ function CanvasBoard({
   ]
     .filter(Boolean)
     .join(' ')
-  const showEmpty = cards.length === 0 && !draft
+  const showEmpty = measured && cards.length === 0 && !draft
   const message: CanvasNotice | null =
     notice ?? (selection.notice ? { text: selection.notice } : null)
   const threadIds = useMemo(() => new Set(layout.thread), [layout.thread])
@@ -2461,6 +2476,8 @@ function CanvasBoard({
                   }}
                   pictures={draftPictures}
                   picturesRefused={canvas.picturesRefused}
+                  placeholder="Ask a question"
+                  hint={cards.length === 0 ? FIRST_QUESTION_HINT : undefined}
                   held={false}
                   sessions={draftSessions}
                   parentId={draftParent?.id}
