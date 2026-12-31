@@ -17,7 +17,16 @@ import type {
   VisualTreeNode
 } from '../lib/visuals'
 import { parseVisual, startValues } from '../lib/visuals'
-import { constant, parameterCorners } from '../lib/sliders'
+import type { Playing } from '../lib/sliders'
+import {
+  buttonsOnly,
+  constant,
+  easeInOut,
+  hasArrived,
+  parameterCorners,
+  playedTo,
+  pressed
+} from '../lib/sliders'
 import { renderMath } from '../lib/math'
 import type { DrawnShape, SceneEnd, SceneVisual } from '../lib/scene'
 import { drawScene, firstSceneStep, sceneView, shapeBetween, shapeShift } from '../lib/scene'
@@ -792,38 +801,15 @@ function graphView(graph: Graph): { xs: number[]; x: [number, number]; y: [numbe
   return { xs, x, y: yDomain(graph, xs, corners) }
 }
 
-/** One sweep of a playing slider from end to end. */
-const SWEEP_MS = 3500
-/** A button's change from one end to the other. */
-const PRESS_MS = 700
-
 /** The reader's own setting, or a page that only takes a picture (`data-still` on its root). */
 const reducedMotion = (): boolean =>
   document.documentElement.hasAttribute('data-still') ||
   (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches)
 
-/** Eased at both ends, as a hand would carry it. */
-function easeInOut(time: number): number {
-  return time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
-}
-
-/** 0 → 1 → 0 as `phase` goes 0 → 1 → 2, and round again. */
-function triangle(phase: number): number {
-  const turn = ((phase % 2) + 2) % 2
-  return turn <= 1 ? turn : 2 - turn
-}
-
-interface Playing {
-  name: string
-  /** Where on the way up the slider stood when play was pressed, from 0 to 1. */
-  from: number
-  /** The end a button sends it to, where it stops; a slider goes back and forth. */
-  to?: 0 | 1
-}
-
 /** The sliders' values: where the reader left each, or where it starts. */
 function useParameters(params: GraphParam[]): {
   values: Vars
+  /** The slider going back and forth, if one is. */
   playing: string | null
   set: (name: string, value: number) => void
   togglePlay: (param: GraphParam) => void
@@ -831,7 +817,7 @@ function useParameters(params: GraphParam[]): {
   press: (param: GraphParam) => void
 } {
   const [moved, setMoved] = useState<Vars>({})
-  const [playing, setPlaying] = useState<Playing | null>(null)
+  const [playing, setPlaying] = useState<readonly Playing[]>([])
   const values = useMemo(() => {
     const start = startValues(params)
     return Object.fromEntries(
@@ -843,24 +829,25 @@ function useParameters(params: GraphParam[]): {
   }, [params, moved])
 
   useEffect(() => {
-    const param = playing && params.find((candidate) => candidate.name === playing.name)
-    if (!playing || !param) return
+    const moving = playing.flatMap((item) => {
+      const param = params.find((candidate) => candidate.name === item.name)
+      return param ? [{ item, param }] : []
+    })
+    if (moving.length === 0) return
     let frame = 0
-    let began: number | null = null
     const tick = (now: number): void => {
-      began ??= now
-      const { from, to } = playing
-      const time = to === undefined ? 0 : Math.min(1, (now - began) / PRESS_MS)
-      const along =
-        to === undefined
-          ? triangle(from + (now - began) / SWEEP_MS)
-          : from + (to - from) * easeInOut(time)
       setMoved((current) => ({
         ...current,
-        [param.name]: param.min + along * (param.max - param.min)
+        ...Object.fromEntries(
+          moving.map(({ item, param }) => [
+            param.name,
+            param.min + playedTo(item, now) * (param.max - param.min)
+          ])
+        )
       }))
-      if (time < 1) frame = requestAnimationFrame(tick)
-      else setPlaying(null)
+      if (moving.some(({ item }) => hasArrived(item, now))) {
+        setPlaying((current) => current.filter((item) => !hasArrived(item, now)))
+      } else frame = requestAnimationFrame(tick)
     }
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
@@ -868,25 +855,22 @@ function useParameters(params: GraphParam[]): {
 
   return {
     values,
-    playing: playing?.name ?? null,
+    playing: playing.find((item) => item.to === undefined)?.name ?? null,
     set: (name, value) => {
-      setPlaying(null)
+      setPlaying(buttonsOnly)
       setMoved((current) => ({ ...current, [name]: value }))
     },
     togglePlay: (param) => {
-      if (playing?.name === param.name) return setPlaying(null)
-      // From the top, `triangle` leads back down.
-      setPlaying({
-        name: param.name,
-        from: (values[param.name] - param.min) / (param.max - param.min)
-      })
+      const stops = playing.some((item) => item.name === param.name)
+      if (stops) return setPlaying(buttonsOnly)
+      // From the top, it leads back down.
+      const from = (values[param.name] - param.min) / (param.max - param.min)
+      setPlaying([...buttonsOnly(playing), { name: param.name, from, since: performance.now() }])
     },
     press: (param) => {
-      const from = values[param.name]
-      // Pressed on its way, it turns round.
-      const to = playing?.name === param.name && playing.to === 1 ? 0 : from < 0.5 ? 1 : 0
-      if (!reducedMotion()) return setPlaying({ name: param.name, from, to })
-      setPlaying(null)
+      const next = pressed(playing, param.name, values[param.name], performance.now())
+      if (!reducedMotion()) return setPlaying(next)
+      const to = next.at(-1)?.to ?? 0
       setMoved((current) => ({ ...current, [param.name]: to }))
     }
   }

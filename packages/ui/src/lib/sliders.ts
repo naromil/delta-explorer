@@ -71,3 +71,64 @@ export function parameterCorners(params: GraphParam[]): Vars[] {
     [{}]
   )
 }
+
+/** One sweep of a playing slider from end to end. */
+const SWEEP_MS = 3500
+/** A button's change from one end to the other. */
+const PRESS_MS = 700
+
+/** Something moving a parameter by itself: a slider sent back and forth, or a pressed button. */
+export interface Playing {
+  name: string
+  /** Where on the way up it stood when it was set going, from 0 to 1. */
+  from: number
+  /** The end a button goes to, where it stops; a slider goes back and forth. */
+  to?: 0 | 1
+  /** When it was set going, in ms on the page's clock. */
+  since: number
+}
+
+/** Eased at both ends, as a hand would carry it. */
+export function easeInOut(time: number): number {
+  return time < 0.5 ? 4 * time ** 3 : 1 - (-2 * time + 2) ** 3 / 2
+}
+
+/** 0 → 1 → 0 as `phase` goes 0 → 1 → 2, and round again. */
+function triangle(phase: number): number {
+  const turn = ((phase % 2) + 2) % 2
+  return turn <= 1 ? turn : 2 - turn
+}
+
+/** Where it stands at `now`, from 0 to 1 between the parameter's ends. */
+export function playedTo({ from, to, since }: Playing, now: number): number {
+  // A frame's own time may lie just before the press that it draws.
+  const passed = Math.max(0, now - since)
+  return to === undefined
+    ? triangle(from + passed / SWEEP_MS)
+    : from + (to - from) * easeInOut(Math.min(1, passed / PRESS_MS))
+}
+
+/** Whether a button has reached its end; a slider never does. */
+export function hasArrived({ to, since }: Playing, now: number): boolean {
+  return to !== undefined && now - since >= PRESS_MS
+}
+
+/** What goes on by itself once a slider is taken hold of: only the buttons on their way. */
+export function buttonsOnly(playing: readonly Playing[]): Playing[] {
+  return playing.filter((item) => item.to !== undefined)
+}
+
+/**
+ * `playing` with the button `name`, now at `value`, sent to its other end; pressed on its way, it
+ * turns round. The others keep going, or a change begun would stand half done.
+ */
+export function pressed(
+  playing: readonly Playing[],
+  name: string,
+  value: number,
+  now: number
+): Playing[] {
+  const going = playing.find((item) => item.name === name)
+  const to = going?.to === undefined ? (value < 0.5 ? 1 : 0) : going.to === 1 ? 0 : 1
+  return [...playing.filter((item) => item.name !== name), { name, from: value, to, since: now }]
+}
