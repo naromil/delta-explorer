@@ -599,7 +599,8 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
     `materialIds` names. Dropping the file again replaces the copy.
   - **Reading starts by itself** (#146: fewer operations). A drop on the canvas puts a card centred
     at the drop point asking `dropQuestion` ("What is in ch3.pdf?"); a drop on an empty, idle chat
-    box sends that question. A drop beside a typed draft or images only adds the chips.
+    box sends that question. A drop beside a typed draft or images only adds the chips, on both
+    boards too; beside a blank composer on the free board its card keeps clear of the composer.
   - **Requests name ids, never paths.** `StreamRequest.materials` carries the asking conversation's
     ids (canvas sends and expansions, chat sends and expansions); main resolves them through the
     grants and ignores unknown ones, so a renderer payload cannot aim the tools anywhere the user

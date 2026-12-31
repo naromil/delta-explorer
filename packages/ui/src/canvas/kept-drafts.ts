@@ -32,13 +32,18 @@ export function composerToKeep<D extends { key: number }>(
 }
 
 /**
- * Keeps a board's open composer with what is typed in it while the board is away (`useKept`), and
- * returns what the composer reports its text to. A note needs none of this: clicking away saves it.
+ * Keeps a board's open composer with what is typed in it while the board is away (`useKept`).
+ * A note needs none of this: clicking away saves it.
  */
 export function useKeepComposer<D extends { key: number }>(
   draft: D | null,
   { restored, keep }: Kept<KeptComposer<D>>
-): (typed: TypedQuestion) => void {
+): {
+  /** What the composer reports its text to. */
+  onTyped: (typed: TypedQuestion) => void
+  /** Whether something is typed in it, or a picture waits in it. */
+  hasText: () => boolean
+} {
   const draftRef = useRef(draft)
   const typedRef = useRef(restored?.typed)
 
@@ -51,13 +56,18 @@ export function useKeepComposer<D extends { key: number }>(
     update()
   }, [draft, update])
 
-  return useCallback(
+  const onTyped = useCallback(
     (typed: TypedQuestion): void => {
       typedRef.current = typed
       update()
     },
     [update]
   )
+  const hasText = useCallback(
+    (): boolean => composerToKeep(draftRef.current, typedRef.current) !== null,
+    []
+  )
+  return { onTyped, hasText }
 }
 
 /** Chat's composers: the one open, and those left half written on the cards they continue. */

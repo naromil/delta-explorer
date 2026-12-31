@@ -221,7 +221,7 @@ function FreeBoard({
   const keptComposer = useKept<KeptComposer<Draft>>(`composer:${canvas.canvasId}`)
   const restoredTyped = keptComposer.restored?.typed
   const [draft, setDraft] = useState<Draft | null>(keptComposer.restored?.draft ?? null)
-  const onTyped = useKeepComposer(draft, keptComposer)
+  const { onTyped, hasText: hasDraftText } = useKeepComposer(draft, keptComposer)
   const draftRef = useRef(draft)
   useEffect(() => {
     draftRef.current = draft
@@ -232,7 +232,8 @@ function FreeBoard({
   const { notice, showNotice, clearNotice } = useBoardNotice()
   /*
    * Files and folders dragged in from the desktop belong to this canvas, and a card at the drop
-   * point starts reading them at once, with no step after the drop (T77, #144-#146).
+   * point starts reading them at once, with no step after the drop (T77, #144-#146), unless a
+   * question is being written: they go with that one.
    */
   const materialsDroppedRef = useRef<
     (items: MaterialRef[], point: DropPoint, joining: boolean) => void
@@ -1515,30 +1516,6 @@ function FreeBoard({
   )
 
   useEffect(() => {
-    materialsDroppedRef.current = (items, point, joining) => {
-      canvas.addMaterials(items)
-      // Every request names them, so the question they join takes them along by itself.
-      if (joining) return
-      const rect = rectClearOf(
-        rectCenteredAt(pointerInWorld(point), FREE_MESSAGE_SIZE),
-        cardRects(cardsRef.current),
-        NEW_SESSION_GAP / 2
-      )
-      currentIdRef.current = canvas.ask(
-        rect,
-        dropQuestion(items),
-        undefined,
-        [],
-        [],
-        {},
-        BOTH_AXES,
-        true
-      )
-      select([])
-    }
-  }, [canvas, pointerInWorld, select])
-
-  useEffect(() => {
     picturesDroppedRef.current = (files, point) => {
       const refused = canvas.picturesRefused()
       if (refused) showNotice(refused)
@@ -2309,6 +2286,32 @@ function FreeBoard({
       ? rectAgainst(draftParent.rect, draft.side, draft.rect)
       : draft.rect
   }, [draft, draftParent, resizedDraft])
+
+  /** A passage's question is being written in the field over it. */
+  const askingPassage = selection.expandPrompt !== null
+  useEffect(() => {
+    materialsDroppedRef.current = (items, point, joining) => {
+      canvas.addMaterials(items)
+      // Every request names them, so a question being written takes them along by itself.
+      if (joining || hasDraftText() || askingPassage) return
+      const rect = rectClearOf(
+        rectCenteredAt(pointerInWorld(point), FREE_MESSAGE_SIZE),
+        [...cardRects(cardsRef.current), ...(draftRect ? [draftRect] : [])],
+        NEW_SESSION_GAP / 2
+      )
+      currentIdRef.current = canvas.ask(
+        rect,
+        dropQuestion(items),
+        undefined,
+        [],
+        [],
+        {},
+        BOTH_AXES,
+        true
+      )
+      select([])
+    }
+  }, [askingPassage, canvas, draftRect, hasDraftText, pointerInWorld, select])
 
   // Held over the composer, a card or a `+` links rather than moves.
   const overDraft =
