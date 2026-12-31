@@ -607,6 +607,13 @@ describe('what the answer read, for the guidance pass', () => {
     }
   })
 
+  it('starts a passage at a sentence in Chinese too, after the quotation it closes', () => {
+    const long = Array.from({ length: 200 }, (_, n) => `“第${n}句说了一件事。”`).join('')
+    for (const piece of readingExcerpt([long], 400).split('[…]')) {
+      expect(piece.trim()).toMatch(/^“第\d+句说/)
+    }
+  })
+
   it('goes in the instruction only when something was read', () => {
     const plain = buildGuidanceInstruction(2, [])
     expect(buildGuidanceInstruction(2, [], '', {}, '')).toBe(plain)

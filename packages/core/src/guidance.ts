@@ -78,7 +78,9 @@ function spreadExcerpt(text: string, room: number): string {
     const at = Math.round((index * (text.length - size)) / (READING_WINDOWS - 1))
     // From the start of a paragraph or a sentence where one is near, so a passage reads as one.
     const near = text.slice(at, at + Math.floor(size / 4))
-    const start = index === 0 ? 0 : (/\n\n|[.!?。！？]\s/.exec(near)?.index ?? -1) + 1
+    // Chinese and Japanese put no space after a sentence, but may close a quotation there.
+    const end = /\n\n|[.!?]\s|[。！？][”’」』）]*/.exec(near)
+    const start = index === 0 || !end ? 0 : end.index + end[0].length
     pieces.push(text.slice(at + start, at + size).trim())
   }
   return pieces.join(`\n\n${CUT}\n\n`)
