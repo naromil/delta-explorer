@@ -28,8 +28,15 @@ import {
   pressed
 } from '../lib/sliders'
 import { renderMath } from '../lib/math'
-import type { DrawnShape, SceneEnd, SceneVisual } from '../lib/scene'
-import { drawScene, firstSceneStep, sceneView, shapeBetween, shapeShift } from '../lib/scene'
+import type { DrawnShape, Glide, SceneEnd, SceneVisual } from '../lib/scene'
+import {
+  drawScene,
+  firstSceneStep,
+  glideStart,
+  sceneView,
+  shapeBetween,
+  shapeShift
+} from '../lib/scene'
 import type {
   LabelAnchor,
   LabelObstacle,
@@ -2213,10 +2220,12 @@ function sceneStretch(
  * How far the picture is on its way from the stage it left to the one shown: 1 once it is there.
  * Only a change of stage starts it; a slider or a play button already moves things itself.
  */
-function useGlide(stage: number, ms: number): { from: number; along: number } {
-  const [glide, setGlide] = useState({ from: stage, to: stage, along: 1 })
+function useGlide(stage: number, ms: number): Glide {
+  const [glide, setGlide] = useState<Glide>({ from: stage, to: stage, along: 1 })
   if (glide.to !== stage) {
-    setGlide({ from: glide.to, to: stage, along: reducedMotion() ? 1 : 0 })
+    // Sent on before it is there, it goes on from where it is instead of jumping there first.
+    const from = glide.along < 1 ? glide : glide.to
+    setGlide({ from, to: stage, along: reducedMotion() ? 1 : 0 })
   }
   const { from, to } = glide
   useEffect(() => {
@@ -2233,7 +2242,7 @@ function useGlide(stage: number, ms: number): { from: number; along: number } {
     frame = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(frame)
   }, [from, to, ms])
-  return glide.to === stage ? glide : { from: stage, along: 1 }
+  return glide.to === stage ? glide : { from: stage, to: stage, along: 1 }
 }
 
 /** The plane as one stage shows it, what moved since the last one gliding to its place. */
@@ -2268,11 +2277,9 @@ function SceneStage({
   const shapes = wrapBoxes(drawScene(scene, values, view.x, stage), toPixel, k)
   const { spots, extent } = placeSceneLabels(shapes, toPixel, scale, k, { width, height })
   const gliding = stage !== undefined && glide.along < 1
-  const before = new Map(
-    gliding
-      ? drawScene(scene, values, view.x, glide.from).map((shape) => [shape.id, shape] as const)
-      : []
-  )
+  const before = gliding
+    ? glideStart(glide.from, (from) => drawScene(scene, values, view.x, from))
+    : new Map<string, DrawnShape>()
   const partClass = (shape: DrawnShape): string =>
     `md-scene-part${shape.ahead ? ' is-ahead' : ''}${shape.current ? ' is-current' : ''}`
   /** How far a shape on its way still is from its place, in pixels: its words go with it. */

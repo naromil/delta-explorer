@@ -7,6 +7,7 @@ import {
   firstSceneStep,
   sceneValues,
   sceneView,
+  glideStart,
   shapeBetween,
   shapeShift
 } from '../src/lib/scene'
@@ -594,6 +595,18 @@ describe('arrays in a scene', () => {
     expect(shapeShift(five, was)).toEqual([3, 0])
     expect(shapeBetween(five, was, 0.5)).toMatchObject({ at: [1.5, 0] })
     expect(shapeShift(cell(after, 'A[0,1]'), cell(before, 'A[0,1]'))).toBeNull()
+  })
+
+  it('sent on before they are there, go on from where they are', () => {
+    const source =
+      'A = node (0, 0)\n[Right]\nmove A to (4, 0)\n[Up]\nmove A to (4, 2)\n[Back]\nmove A to (0, 0)'
+    const at = (from: Parameters<typeof glideStart>[0]): DrawnShape =>
+      cell([...glideStart(from, (stage) => stageOf(source, stage)).values()], 'A')
+    expect(at(1)).toMatchObject({ at: [4, 0] })
+    const right = { from: 0, to: 1, along: 0.25 }
+    expect(at(right)).toMatchObject({ at: [1, 0] })
+    expect(at({ from: right, to: 2, along: 0 })).toMatchObject({ at: [1, 0] })
+    expect(at({ from: right, to: 2, along: 0.5 })).toMatchObject({ at: [2.5, 1] })
   })
 
   it('change without any stage too: lines before a heading are how the scene starts', () => {

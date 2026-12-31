@@ -2037,3 +2037,23 @@ export function shapeBetween(
   }
   return { ...shape, at: between(from[0], shape.at, t) }
 }
+
+/** A picture on its way to the stage `to`: from another stage, or from where it was when sent on. */
+export interface Glide {
+  from: number | Glide
+  to: number
+  /** How far it is, from 0 to 1. */
+  along: number
+}
+
+/** The shapes a glide starts from; `draw` gives those of a stage. */
+export function glideStart(
+  from: Glide['from'],
+  draw: (stage: number) => DrawnShape[]
+): Map<string, DrawnShape> {
+  if (typeof from === 'number') return new Map(draw(from).map((shape) => [shape.id, shape]))
+  const before = glideStart(from.from, draw)
+  return new Map(
+    draw(from.to).map((shape) => [shape.id, shapeBetween(shape, before.get(shape.id), from.along)])
+  )
+}
