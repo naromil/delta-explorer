@@ -34,7 +34,7 @@ const SHORTCUTS: readonly ShortcutGroup[] = [
       },
       {
         keys: ['Shift', 'R'],
-        what: 'Regenerate the focused answer; asks first if later cards would go'
+        what: 'Regenerate the focused answer; asks first'
       },
       { keys: ['Esc'], what: 'Stop the focused answer while it is written' },
       { keys: ['Double-click'], what: 'On empty space: ask here. On a title: zoom to it' },
