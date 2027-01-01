@@ -77,7 +77,8 @@ the full chat.
   LM Studio, any OpenAI-compatible endpoint, or your Claude Code login. Before you set one up, a demo
   model answers with a few fixed texts, so you can try the app right away.
 - **Private by default.** Conversations and notes live on your disk, API keys are encrypted with
-  the OS keychain, and there is no account or telemetry.
+  the OS keychain, and there is no account or telemetry. About once a day the app looks on GitHub for
+  a newer version and says so in the sidebar; Settings → About switches that off.
 - **In the browser too.** The [extension](apps/extension) brings inline expansions, look-ups,
   chat and the canvas to any web page, and can turn the page itself into a canvas.
 

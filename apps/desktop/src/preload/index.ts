@@ -37,6 +37,8 @@ const api = {
       lookupContextMode: string
       kbAutoMaintain: boolean
       guidanceMarks: boolean
+      beliefNotes: boolean
+      updateCheck: boolean
       theme: string
     } & BoardPreferences
   > => ipcRenderer.invoke('load-settings'),
@@ -49,6 +51,8 @@ const api = {
       lookupContextMode?: string
       kbAutoMaintain?: boolean
       guidanceMarks?: boolean
+      beliefNotes?: boolean
+      updateCheck?: boolean
       theme?: string
     } & Partial<BoardPreferences>
   ): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> =>
@@ -72,6 +76,7 @@ const api = {
     }
     return ipcRenderer.invoke('materials-drop', path)
   },
+  availableUpdate: (): Promise<string | null> => ipcRenderer.invoke('available-update'),
   getHotkeyStatus: (): Promise<{ accelerator: string; mode: 'global' | 'local' }> =>
     ipcRenderer.invoke('hotkey-status'),
   setHotkeyCaptureActive: (active: boolean) => ipcRenderer.send('hotkey-capture-active', active),

@@ -14,6 +14,7 @@ import {
   hasNoConnections
 } from '../../../../shared/models'
 import type { ModelCatalogState } from '../../../../shared/model-catalog'
+import AboutTab from './AboutTab'
 import GeneralTab from './GeneralTab'
 import ModelsTab from '../../components/settings/models/ModelsTab'
 
@@ -439,17 +440,7 @@ function Settings({
             onTryDemo={hydrated && hasNoConnections(modelConfig) ? onTryDemo : undefined}
           />
         )}
-        {activeTab === 'about' && (
-          <div className="settings-section">
-            <h3 className="settings-section-title">Delta Explorer</h3>
-            <p className="settings-about-text">
-              Helps you ease into something new. Ask about it, expand the words you want to know
-              more about, and set up your own order in the new field. It remembers how you learn, in
-              notes you can read and correct, and answers through the model of your choice.
-            </p>
-            <p className="settings-hint">Version {__APP_VERSION__}</p>
-          </div>
-        )}
+        {activeTab === 'about' && <AboutTab />}
       </div>
     </div>
   )

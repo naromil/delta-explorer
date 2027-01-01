@@ -93,6 +93,15 @@
   white-space: nowrap;
 }
 
+/* A newer version is out: a link that looks like the tabs, with the brand's gold on its icon. */
+.sidebar-update {
+  text-decoration: none;
+}
+
+.sidebar-update svg {
+  color: var(--canvas-amber);
+}
+
 .sidebar-divider {
   height: 1px;
   margin: 6px 16px;

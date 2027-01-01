@@ -28,7 +28,7 @@ Delta Explorer lives in two windows: a full **chat** interface and an **always-o
 - **Light and dark themes** — Choose Dark, Light or Match system in Settings → General.
 - **Long chats stay within the model's window** — Chat requests drop the oldest messages when they would exceed the model's context window (as reported by models.dev); when the window is unknown nothing is trimmed.
 - **Wayland-first** — Built-in support for KDE Plasma Wayland via XDG Desktop Portals (GlobalShortcuts + Screenshot). Falls back to Electron's `globalShortcut` / `desktopCapturer` on X11, macOS, and Windows.
-- **Privacy-first** — All data stays on your machine except AI API calls (and the public models.dev model list). API keys are encrypted at rest with the OS keychain and never reach the UI. No telemetry, no accounts.
+- **Privacy-first** — All data stays on your machine except AI API calls (and the public models.dev model list and, once a day, the number of the newest release on GitHub). API keys are encrypted at rest with the OS keychain and never reach the UI. No telemetry, no accounts.
 
 ---
 
@@ -120,7 +120,7 @@ Renderer (React 19)          Preload (contextBridge)        Main process (Node)
 ### Install on Linux
 
 Download the package for your distro from the
-[latest release](https://github.com/naromil/delta-ai/releases/latest) and install it from the
+[latest release](https://github.com/naromil/delta-explorer/releases/latest) and install it from the
 directory you downloaded it to:
 
 | Distro                        | Command                                                                          |
@@ -219,6 +219,7 @@ On Wayland, Electron's `clipboard.readText()` reads from the XWayland clipboard 
 - **All data stays local** except the AI API requests themselves.
 - **Image attachments and copied text files** go to your chat model's provider with the conversation, on every later message in that chat. They are stored unencrypted in the conversation file, like the rest of your chat history.
 - **Memory personalization** sends your notes' index and any notes the model opens to your Assistant model. Curating the notes sends your chat history to the model you assign to the Memory Maintenance role; turn automatic learning off in Settings → General to stop it.
+- **New versions**: about once a day the app reads the number of the newest release from GitHub and names it in the sidebar. Nothing of yours is sent, and nothing is downloaded or installed by itself; switch it off in Settings → About.
 - **No telemetry, no analytics, no accounts.**
 
 ---

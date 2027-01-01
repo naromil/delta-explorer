@@ -67,6 +67,7 @@ import { startKbAutoMaintenance, stopKbAutoMaintenance } from './kb/maintenance'
 import { broadcastNoteReplies } from './kb/note-reply-tool'
 import { forgetConversation, migrateLegacyKbPrompt } from './kb/store'
 import { registerModelCatalogIpcHandlers } from './services/model-catalog'
+import { registerUpdateCheckIpcHandlers } from './services/update-check'
 import { memoryAgentFor, withAutoLoadedMemories } from './memory/tools'
 import { closeRenderWindow, isRenderWindow } from './materials/render'
 import { withMaterials } from './materials/tools'
@@ -358,6 +359,7 @@ if (!hasSingleInstanceLock) {
     registerKbIpcHandlers()
     registerMemoryIpcHandlers()
     registerModelCatalogIpcHandlers()
+    registerUpdateCheckIpcHandlers()
 
     const settings = loadAppSettings()
     applyAppSettings(settings)

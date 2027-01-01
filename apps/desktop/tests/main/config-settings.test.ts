@@ -49,6 +49,7 @@ const DEFAULTS = {
   kbAutoMaintain: true,
   guidanceMarks: true,
   beliefNotes: false,
+  updateCheck: true,
   theme: 'dark',
   ...DEFAULT_BOARD_PREFERENCES
 }
@@ -165,6 +166,7 @@ describe('mergeAppSettings', () => {
     kbAutoMaintain: false,
     guidanceMarks: false,
     beliefNotes: true,
+    updateCheck: false,
     theme: 'dark',
     ...DEFAULT_BOARD_PREFERENCES,
     markDensity: 'more' as const,

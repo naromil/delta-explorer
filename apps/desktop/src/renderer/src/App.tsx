@@ -15,6 +15,7 @@ import { useExpansionHistory } from './hooks/useExpansionHistory'
 import { viewKeyIndex } from './hooks/view-keys'
 import MemoryIndicator from './components/MemoryIndicator'
 import SidebarRecents from './components/SidebarRecents'
+import SidebarUpdate from './components/SidebarUpdate'
 import { ShortcutsDialog } from './components/KeyboardShortcuts'
 import type { FindRequest } from './components/conversation/find-text'
 import type { ImageAttachment } from '@delta/core/attachments'
@@ -438,6 +439,7 @@ function App(): React.JSX.Element {
         />
         <div className="sidebar-divider sidebar-divider--bottom" />
         <nav className="sidebar-nav">
+          <SidebarUpdate />
           <button
             className={`sidebar-nav-item${view === settingsNavEntry.view ? ' active' : ''}`}
             title={`${settingsNavEntry.label} (Ctrl+,)`}

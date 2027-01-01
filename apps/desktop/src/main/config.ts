@@ -72,6 +72,8 @@ interface AppSettings extends BoardPreferences {
    * Delta marks push against it. Off: none are written or read.
    */
   beliefNotes: boolean
+  /** Ask GitHub about once a day for a newer version; see `services/update-check.ts`. */
+  updateCheck: boolean
   theme: ThemeMode
 }
 
@@ -225,6 +227,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   kbAutoMaintain: true,
   guidanceMarks: true,
   beliefNotes: false,
+  updateCheck: true,
   theme: 'dark',
   ...DEFAULT_BOARD_PREFERENCES
 }
@@ -263,6 +266,8 @@ export function normalizeAppSettings(raw: unknown): AppSettings {
         : DEFAULT_SETTINGS.guidanceMarks,
     beliefNotes:
       typeof record.beliefNotes === 'boolean' ? record.beliefNotes : DEFAULT_SETTINGS.beliefNotes,
+    updateCheck:
+      typeof record.updateCheck === 'boolean' ? record.updateCheck : DEFAULT_SETTINGS.updateCheck,
     theme:
       record.theme === 'system' || record.theme === 'light' || record.theme === 'dark'
         ? record.theme

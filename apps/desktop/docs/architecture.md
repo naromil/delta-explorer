@@ -47,6 +47,7 @@ Both windows talk to the same main process. Everything the app knows about the u
 | `src/main/config.ts`                                              | `providers.json` / `settings.json` I/O, hotkey registration (X11 + portal), register-before-save, startup fallback, Wayland detection                                                                                                                                                                                                                        |
 | `src/main/models/config-schema.ts`                                | Zod validation, schema migrations (v1→v3), repair of dangling roles/unknown providers; empty `connectionId` → `null` (unassigned)                                                                                                                                                                                                                            |
 | `src/main/services/model-catalog.ts`                              | models.dev catalog fetch, 24h disk cache, offline fallback, `load-model-catalog` IPC                                                                                                                                                                                                                                                                         |
+| `src/main/services/update-check.ts`                               | Newest GitHub release, asked at most once a day, `available-update` IPC; `src/shared/app-update.ts` reads the answer and compares versions                                                                                                                                                                                                                   |
 | `src/shared/model-catalog.ts`                                     | `CatalogModel`/`ModelCatalog` types, provider-id mapping, flattening and formatting helpers                                                                                                                                                                                                                                                                  |
 | `src/main/conversations.ts`                                       | Conversation record CRUD (atomic) under `{userData}/conversations/`: body + `{id}.meta.json` sidecar, per-id write chain, `saveConversation` / `mutateConversation` (read-modify-write in the same chain), title + content search, KB-fed marking, save notifications                                                                                        |
 | `src/main/lookup/lookup.ts`                                       | Hotkey entry point: clipboard → OCR fallback → popup session                                                                                                                                                                                                                                                                                                 |
@@ -241,6 +242,7 @@ record, and resets `expansionIdCounter` past the max imported id.
 | `load-settings` / `save-settings`                           | R ↔ M        | Save registers hotkey first (`{ success, hotkeyMode, error? }`)       |
 | `load-model-config` / `save-model-config`                   | R ↔ M        | Connections and role assignments                                      |
 | `load-model-catalog`                                        | R ↔ M        | models.dev model catalog (cached, force-refresh)                      |
+| `available-update`                                          | R → M        | A version newer than this app, or `null`                              |
 | `kb-analyze` / `kb-reanalyze`                               | R ↔ M        | Manual Knowledge Base maintenance                                     |
 | `kb-get-status` / `kb-status`                               | R ↔ M        | Automatic maintenance snapshot (invoke) + change push                 |
 
@@ -266,6 +268,7 @@ surfaces a failed save inline (`role="alert"`) instead of a native `alert()`.
   config/settings.json      { hotkey, closeToTray, lookupContextMode, kbAutoMaintain, theme }
   config/window-state.json  { width, height, x?, y?, maximized } of the main window
   cache/models-dev.json     models.dev snapshot (24h TTL, offline fallback)
+  cache/latest-release.json { checkedAt, version } of the last update check (24h TTL)
   conversations/{id}.json   ConversationRecord (image attachments inline, base64)
   conversations/{id}.meta.json  ConversationMeta (list/search sidecar)
   kb/state.json             { lastRunAt, lastLearnedAt, lastAnalyzed, lastError, failedAttempts }

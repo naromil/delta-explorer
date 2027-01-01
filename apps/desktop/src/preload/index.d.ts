@@ -37,6 +37,7 @@ declare global {
           kbAutoMaintain: boolean
           guidanceMarks: boolean
           beliefNotes: boolean
+          updateCheck: boolean
           theme: string
         } & BoardPreferences
       >
@@ -51,6 +52,7 @@ declare global {
           kbAutoMaintain?: boolean
           guidanceMarks?: boolean
           beliefNotes?: boolean
+          updateCheck?: boolean
           theme?: string
         } & Partial<BoardPreferences>
       ) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
@@ -59,6 +61,8 @@ declare global {
        * on keeps and its requests name (no copy, no path in the renderer's hands; T77).
        */
       dropMaterials: (file: File) => Promise<MaterialsDropResult>
+      /** A version newer than this app, or `null`; asks GitHub at most once a day. */
+      availableUpdate: () => Promise<string | null>
       getHotkeyStatus: () => Promise<{ accelerator: string; mode: 'global' | 'local' }>
       setHotkeyCaptureActive: (active: boolean) => void
 

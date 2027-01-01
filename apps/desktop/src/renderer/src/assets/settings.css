@@ -161,6 +161,10 @@
   color: var(--text-2);
 }
 
+.settings-about-link {
+  color: var(--accent);
+}
+
 /* Card used by RoleRow and ConnectionCard */
 .settings-card {
   max-width: 900px;
