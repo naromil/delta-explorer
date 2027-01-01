@@ -11,9 +11,9 @@ const CHANGED_EVENT = 'delta-features-changed'
 /** Off until the stored settings say otherwise: Chat, the linear board, is where people start. */
 export const DEFAULT_FEATURES: Features = { chat: false, lookup: false }
 
-/** Tells every `useFeatures` in this window that a toggle was saved. */
-export function announceFeatures(features: Features): void {
-  window.dispatchEvent(new CustomEvent<Features>(CHANGED_EVENT, { detail: features }))
+/** Tells every `useFeatures` in this window that a toggle was switched. */
+export function announceFeatures(patch: Partial<Features>): void {
+  window.dispatchEvent(new CustomEvent<Partial<Features>>(CHANGED_EVENT, { detail: patch }))
 }
 
 export function featuresOf(settings: { chatEnabled?: boolean; lookupEnabled?: boolean }): Features {
@@ -32,7 +32,8 @@ export function useFeatures(): Features {
     let announced = false
     const onChanged = (e: Event): void => {
       announced = true
-      setFeatures((e as CustomEvent<Features>).detail)
+      const patch = (e as CustomEvent<Partial<Features>>).detail
+      setFeatures((now) => ({ ...now, ...patch }))
     }
     window.addEventListener(CHANGED_EVENT, onChanged)
     window.api

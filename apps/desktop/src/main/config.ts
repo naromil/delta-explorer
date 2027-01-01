@@ -541,11 +541,15 @@ function notifyAppConfigChanged(): void {
 
 /* ---- IPC handlers ---- */
 
-function persistSettings(settings: AppSettings): {
+export interface SaveSettingsResult {
   success: boolean
   hotkeyMode: 'global' | 'local'
   error?: string
-} {
+  /** The new look-up key was refused and nothing was saved; this one is still the key. */
+  keptHotkey?: string
+}
+
+function persistSettings(settings: AppSettings): SaveSettingsResult {
   const ok = saveAppSettings(settings)
   if (ok) {
     applyAppSettings(settings)
@@ -558,51 +562,64 @@ function persistSettings(settings: AppSettings): {
   }
 }
 
-export function registerConfigIpcHandlers(): void {
-  // Settings (hotkey)
-  ipcMain.handle(
-    'save-settings',
-    async (
-      _event,
-      patch: Partial<AppSettings>
-    ): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> => {
-      const previous = loadAppSettings()
-      const normalized = mergeAppSettings(previous, patch)
+/** Binds or releases the look-up key as `patch` asks, then saves the patch. */
+async function saveWithHotkey(patch: Partial<AppSettings>): Promise<SaveSettingsResult> {
+  const previous = loadAppSettings()
+  const wanted = mergeAppSettings(previous, patch)
+  const refused = (error: string): SaveSettingsResult => ({
+    success: false,
+    hotkeyMode: getHotkeyStatus().mode,
+    error,
+    keptHotkey: previous.hotkey
+  })
 
-      if (!normalized.lookupEnabled) {
-        await releaseHotkey()
-        return persistSettings(normalized)
-      }
-
-      let registered: boolean
-      try {
-        registered = await registerHotkey(normalized.hotkey, handleHotkeyPressed)
-      } catch (err) {
-        // The binding attempt may have thrown (e.g. an invalid accelerator).
-        // Put the previous key back and report instead of rejecting the IPC.
-        await registerHotkey(previous.hotkey, handleHotkeyPressed).catch(() => undefined)
-        return {
-          success: false,
-          hotkeyMode: getHotkeyStatus().mode,
-          error: err instanceof Error ? err.message : 'Failed to register the hotkey.'
-        }
-      }
-
-      // registerHotkey keeps the previous binding when the new key is refused.
-      // Do not persist a shortcut that is not actually active.
-      if (!registered && getHotkeyStatus().accelerator !== normalized.hotkey) {
-        return {
-          success: false,
-          hotkeyMode: getHotkeyStatus().mode,
-          error:
-            `The desktop did not accept "${normalized.hotkey}". ` +
-            `The previous shortcut (${previous.hotkey}) is still active.`
-        }
-      }
-
-      return persistSettings(normalized)
+  if (!wanted.lookupEnabled) {
+    await releaseHotkey()
+  } else if (!previous.lookupEnabled || wanted.hotkey !== getHotkeyStatus().accelerator) {
+    let registered: boolean
+    try {
+      registered = await registerHotkey(wanted.hotkey, handleHotkeyPressed)
+    } catch (err) {
+      // Electron throws at a key it has no name for, such as É. Put the previous key back and
+      // report instead of rejecting the IPC.
+      console.warn(`Failed to register the hotkey "${wanted.hotkey}":`, err)
+      const unusable = `"${wanted.hotkey}" cannot be used as a shortcut.`
+      if (!previous.lookupEnabled) return refused(unusable)
+      await registerHotkey(previous.hotkey, handleHotkeyPressed).catch(() => undefined)
+      return refused(`${unusable} The previous one (${previous.hotkey}) is still active.`)
     }
-  )
+
+    // registerHotkey keeps the previous binding when the new key is refused.
+    // Do not persist a shortcut that is not actually active.
+    if (!registered && getHotkeyStatus().accelerator !== wanted.hotkey) {
+      return refused(
+        `The desktop did not accept "${wanted.hotkey}". ` +
+          `The previous shortcut (${previous.hotkey}) is still active.`
+      )
+    }
+  }
+
+  // The desktop can take seconds to answer: merge over what is stored by now, not before.
+  return persistSettings(mergeAppSettings(loadAppSettings(), patch))
+}
+
+let hotkeyQueue: Promise<unknown> = Promise.resolve()
+
+/**
+ * Saves a partial update. One that names the look-up key or its switch waits for the one before
+ * it, so the key that stays bound is the last one asked for; any other is saved at once.
+ */
+function saveSettingsPatch(patch: Partial<AppSettings>): Promise<SaveSettingsResult> {
+  if (patch?.hotkey === undefined && patch?.lookupEnabled === undefined) {
+    return Promise.resolve(persistSettings(mergeAppSettings(loadAppSettings(), patch)))
+  }
+  const saved = hotkeyQueue.then(() => saveWithHotkey(patch))
+  hotkeyQueue = saved.catch(() => undefined)
+  return saved
+}
+
+export function registerConfigIpcHandlers(): void {
+  ipcMain.handle('save-settings', (_event, patch: Partial<AppSettings>) => saveSettingsPatch(patch))
 
   ipcMain.handle('load-settings', (): AppSettings => {
     return loadAppSettings()

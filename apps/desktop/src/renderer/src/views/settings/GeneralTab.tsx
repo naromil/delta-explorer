@@ -10,6 +10,7 @@ interface GeneralTabProps {
   hotkey: string
   onHotkeyChange: (combo: string) => void
   hotkeyMode: 'global' | 'local'
+  onHotkeyModeChange: (mode: 'global' | 'local') => void
   closeToTray: boolean
   onCloseToTrayChange: (value: boolean) => void
   lookupContextMode: LookupContextMode
@@ -40,6 +41,7 @@ function GeneralTab({
   hotkey,
   onHotkeyChange,
   hotkeyMode,
+  onHotkeyModeChange,
   closeToTray,
   onCloseToTrayChange,
   lookupContextMode,
@@ -106,7 +108,7 @@ function GeneralTab({
         </div>
       </SettingsGroup>
       <SettingsGroup title="Other ways to ask">
-        <FeatureToggles />
+        <FeatureToggles onHotkeyMode={onHotkeyModeChange} />
         {features.lookup && (
           <>
             <HotkeyInput value={hotkey} onChange={onHotkeyChange} mode={hotkeyMode} />

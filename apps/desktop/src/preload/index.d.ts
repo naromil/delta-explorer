@@ -9,6 +9,7 @@ import type {
 } from '@delta/core/conversation'
 import type { Connection } from '../shared/models'
 import type { KbMaintenanceStatus, KbRunResult } from '../shared/kb'
+import type { SaveSettingsResult } from '../main/config'
 import type { MemoryResult } from '../main/memory/handlers'
 import type { MemoryFile } from '../main/memory/store'
 import type { ModelCatalogState } from '../shared/model-catalog'
@@ -55,7 +56,7 @@ declare global {
           updateCheck?: boolean
           theme?: string
         } & Partial<BoardPreferences>
-      ) => Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }>
+      ) => Promise<SaveSettingsResult>
       /**
        * A dropped file or folder: main grants it an id, which the conversation it was dropped
        * on keeps and its requests name (no copy, no path in the renderer's hands; T77).

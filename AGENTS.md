@@ -109,7 +109,7 @@ Renderer (React 19) → Preload (contextBridge) → Main process (Node)
 | `load-model-config` / `save-model-config` | Renderer ↔ Main | Model config CRUD (migrated + validated in main)                                                   |
 | `load-model-catalog`                      | Renderer ↔ Main | models.dev catalog (`force` arg refreshes; cached 24h, offline fallback)                           |
 | `available-update`                        | Renderer → Main | A version newer than this app, or `null`; asks GitHub once a day, never while switched off         |
-| `load-settings` / `save-settings`         | Renderer ↔ Main | Settings; save takes a partial patch, registers hotkey first, `{ success, hotkeyMode, error? }`    |
+| `load-settings` / `save-settings`         | Renderer ↔ Main | Settings; save takes a partial patch, binds a new hotkey first (`SaveSettingsResult`)              |
 | `conversation-save` / `-load` / `-delete` | Renderer → Main | Conversation CRUD to `{userData}/conversations/` (atomic writes)                                   |
 | `conversation-list`                       | Renderer → Main | List conversations of every type (metadata sorted by updatedAt desc)                               |
 | `conversation-list-changed`               | Main → Renderer | A conversation was saved or deleted (`onConversationListChanged`); the sidebar's recents refresh   |
@@ -483,6 +483,11 @@ tokens; the desktop `@import`s them from `assets/base.css`, in the order they al
   no New Look-up (`buildTrayMenu`, rebuilt on every config change), and the Look-Up Guide, the
   hotkey field and the context source are hidden. The renderer reads both through `useFeatures`
   (`hooks/useFeatures.ts`), which the toggles update live with `announceFeatures`.
+- **A settings save is merged over what is stored when it is written** (`saveSettingsPatch` in
+  `config.ts`): the desktop can take seconds to bind a key, and a setting changed meanwhile must not be
+  undone by the older save. Patches naming `hotkey` or `lookupEnabled` wait for each other, all others
+  are saved at once, and the desktop is asked only when the key or its switch really changes. A refused
+  key saves nothing and comes back as `keptHotkey`, which the field then shows.
 - **Tray support**: `index.ts` creates a `Tray` with context menu (New Look-up while look-ups are on, Show Delta Explorer, Quit);
   `createTray()` is idempotent, so repeated `whenReady` paths cannot stack trays.
   `config.ts:currentCloseToTray` controls whether closing the main window hides to tray

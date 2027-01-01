@@ -239,7 +239,7 @@ record, and resets `expansionIdCounter` past the max imported id.
 | `conversation-search`                                       | R → M        | Search every type's titles/content; adds `matchedIn`/`snippet`        |
 | `conversation-list-unfed` / `-kb-fed`                       | R ↔ M        | KB integration                                                        |
 | `conversation-export`                                       | R → M        | Save one conversation as markdown; cancel returns `'Canceled.'`       |
-| `load-settings` / `save-settings`                           | R ↔ M        | Save registers hotkey first (`{ success, hotkeyMode, error? }`)       |
+| `load-settings` / `save-settings`                           | R ↔ M        | Save binds a new hotkey first (`SaveSettingsResult`)                  |
 | `load-model-config` / `save-model-config`                   | R ↔ M        | Connections and role assignments                                      |
 | `load-model-catalog`                                        | R ↔ M        | models.dev model catalog (cached, force-refresh)                      |
 | `available-update`                                          | R → M        | A version newer than this app, or `null`                              |

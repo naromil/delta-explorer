@@ -276,6 +276,8 @@ function Settings({
           if (!settingsRes.success) {
             setSaveStatus('error')
             setSaveError(settingsRes.error ?? 'Could not save settings.')
+            // The field shows the key that still works, and the next save no longer carries the other.
+            if (settingsRes.keptHotkey !== undefined) setHotkey(settingsRes.keptHotkey)
             return
           }
           savedSettingsRef.current = settingsJson
@@ -416,6 +418,7 @@ function Settings({
             hotkey={hotkey}
             onHotkeyChange={setHotkey}
             hotkeyMode={hotkeyMode}
+            onHotkeyModeChange={setHotkeyMode}
             closeToTray={closeToTray}
             onCloseToTrayChange={setCloseToTray}
             lookupContextMode={lookupContextMode}

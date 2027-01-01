@@ -26,20 +26,28 @@ const FEATURE_ROWS: ReadonlyArray<{
 
 /**
  * Plain chat and Look-up, both off by default. Each saves as a one-field patch, like the other
- * toggles, and announces itself so the sidebar follows without a reload.
+ * toggles, and announces itself at once so the sidebar follows: binding the look-up key can take
+ * the desktop seconds.
  */
-function FeatureToggles(): React.JSX.Element {
+function FeatureToggles({
+  onHotkeyMode
+}: {
+  /** How the look-up key is bound once its switch was saved. */
+  onHotkeyMode: (mode: 'global' | 'local') => void
+}): React.JSX.Element {
   const features = useFeatures()
   const [error, setError] = useState<string | null>(null)
 
   const change = async (row: (typeof FEATURE_ROWS)[number], next: boolean): Promise<void> => {
+    announceFeatures({ [row.key]: next })
     const result = await window.api.saveSettings({ [row.setting]: next }).catch(() => null)
-    if (!result?.success) {
-      setError(result?.error ?? 'Failed to save settings.')
+    if (result) onHotkeyMode(result.hotkeyMode)
+    if (result?.success) {
+      setError(null)
       return
     }
-    setError(null)
-    announceFeatures({ ...features, [row.key]: next })
+    announceFeatures({ [row.key]: !next })
+    setError(result?.error ?? 'Failed to save settings.')
   }
 
   return (

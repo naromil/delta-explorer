@@ -9,6 +9,7 @@ import type {
 } from '@delta/core/conversation'
 import type { Connection } from '../shared/models'
 import type { KbMaintenanceStatus, KbRunResult } from '../shared/kb'
+import type { SaveSettingsResult } from '../main/config'
 import type { MemoryResult } from '../main/memory/handlers'
 import type { MemoryFile } from '../main/memory/store'
 import type { ModelCatalogState } from '../shared/model-catalog'
@@ -55,8 +56,7 @@ const api = {
       updateCheck?: boolean
       theme?: string
     } & Partial<BoardPreferences>
-  ): Promise<{ success: boolean; hotkeyMode: 'global' | 'local'; error?: string }> =>
-    ipcRenderer.invoke('save-settings', settings),
+  ): Promise<SaveSettingsResult> => ipcRenderer.invoke('save-settings', settings),
   /*
    * The path comes from the dropped `File` itself, never from a string the page passes, so only
    * something the user dragged in from disk can become the materials (a made-up `File` has none).
